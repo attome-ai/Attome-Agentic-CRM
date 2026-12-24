@@ -367,8 +367,11 @@ async fn export_engines(db: &DbPool, bundle: &mut Bundle) -> Result<(), AppError
     bundle.workflows = workflows;
     bundle.case_defs = attome_process::reconcile::export_case_defs(db).await?;
     bundle.data_domains = sqlx::query_as(
-        "SELECT DISTINCT ON (name) name, description FROM data_domain \
-         WHERE is_deleted = false AND owner_layer <> 'platform' ORDER BY name, created_at",
+        "SELECT DISTINCT ON (d.name) d.name, d.description, p.name AS parent \
+         FROM data_domain d \
+         LEFT JOIN data_domain p ON p.id = d.parent_ref AND p.is_deleted = false \
+         WHERE d.is_deleted = false AND d.owner_layer <> 'platform' \
+         ORDER BY d.name, d.created_at",
     )
     .fetch_all(&mut *conn)
     .await

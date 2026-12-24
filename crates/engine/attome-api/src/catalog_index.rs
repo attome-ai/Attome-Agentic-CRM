@@ -601,8 +601,11 @@ pub async fn asset_page(
         Some(d) => fact(
             db,
             "data_domain",
-            "SELECT row_to_json(d) FROM (SELECT id, name, description, steward_ref FROM data_domain \
-              WHERE id = $1::uuid AND is_deleted = false) d",
+            "SELECT row_to_json(d) FROM (SELECT id, name, description, \
+                    ARRAY(SELECT g.user_id FROM governance_role g \
+                           WHERE g.domain_ref = data_domain.id AND g.role = 'steward' \
+                           ORDER BY g.user_id) AS stewards \
+               FROM data_domain WHERE id = $1::uuid AND is_deleted = false) d",
             &[&d.to_string()],
         )
         .await?
@@ -979,8 +982,10 @@ pub async fn owns_asset(
         return Ok(false);
     }
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM data_domain WHERE id = $1 AND is_deleted = false \
-           AND (steward_ref = $2 OR deputy_ref = $2))",
+        "SELECT EXISTS (SELECT 1 FROM data_domain d \
+                          JOIN governance_role g ON g.domain_ref = d.id \
+                         WHERE d.id = $1 AND d.is_deleted = false AND g.user_id = $2 \
+                           AND g.role IN ('owner', 'steward', 'deputy'))",
     )
     .bind(domain)
     .bind(ctx.user_id)

@@ -1,222 +1,101 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, input, signal,
-} from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
-import { LangService, LocalNumberPipe, TranslatePipe } from '@attome/base';
-import { MessageComponent } from '@attome/base/ui';
-import type { ApiError } from '@attome/base';
-import {
-  DataQualityService, RULE_DIMENSIONS, RULE_SEVERITIES, type QualityRule,
-} from '@attome/xrm/core/admin/data';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { TranslatePipe } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { CellDirective, type DataColumn, DataTableComponent, MenuComponent, RowActionsDirective } from '@attome/base/ui';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { type Observable, firstValueFrom } from 'rxjs';
 
-/** The rule being written: a new one, or an edit of `id`. */
-interface RuleDraft {
-  id: string | null;
-  rowVersion: number;
-  entity: string;
-  attribute: string;
-  dimension: string;
-  expression: string;
-  severity: string;
-  weight: number;
-  enabled: boolean;
-}
+import { DataQualityService, type QualityRule, type RuleKind } from './data-quality.service';
+import { QualityRuleFormComponent } from './quality-rule-form.component';
+import { QualityWords } from './quality-words';
 
-const EMPTY: RuleDraft = {
-  id: null, rowVersion: 0, entity: '', attribute: '', dimension: 'validity',
-  expression: '', severity: 'warning', weight: 1, enabled: true,
-};
-
-/**
- * L2-T8: the Rules tab of the data-quality screen. Validity and consistency
- * rules are conditions each record must hold (`amount >= 0`), checked by the
- * quality sweep; the server parses the condition, so a wrong one comes back
- * as its own error.
- */
+/** The rules a record should keep: they are counted in the scores and never stop anybody from saving. */
 @Component({
   selector: 'xrm-quality-rules',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, LocalNumberPipe, MessageComponent, TranslatePipe],
-  styleUrls: ['../governance.css', './data-quality.component.css'],
+  imports: [CellDirective, DataTableComponent, MenuComponent, QualityRuleFormComponent, RowActionsDirective, TranslatePipe],
+  host: { class: 'page-stack' },
   template: `
-    <section class="card" aria-labelledby="dq-rules-title">
-      <div class="section-header">
-        <h3 id="dq-rules-title">{{ 'governance.quality.rules.title' | translate }}</h3>
-        <button type="button" class="btn-sm" data-rule-new (click)="startNew()">
-          <i class="las la-plus" aria-hidden="true"></i> {{ 'governance.quality.rules.new' | translate }}
-        </button>
-      </div>
-
-      @if (draft(); as d) {
-        <form class="dq-rule-form" (ngSubmit)="save()" data-rule-form>
-          <label>{{ 'governance.common.entity' | translate }}
-            <input class="mono-input" name="entity" [(ngModel)]="d.entity" [disabled]="!!d.id" required />
-          </label>
-          <label>{{ 'governance.quality.field' | translate }}
-            <input class="mono-input" name="attribute" [(ngModel)]="d.attribute" [disabled]="!!d.id" />
-          </label>
-          <label>{{ 'governance.quality.dimension' | translate }}
-            <select name="dimension" [(ngModel)]="d.dimension" [disabled]="!!d.id">
-              @for (dim of ruleDimensions; track dim) {
-                <option [value]="dim">{{ 'governance.quality.dimensions.' + dim | translate }}</option>
-              }
-            </select>
-          </label>
-          <label class="dq-rule-form__wide">{{ 'governance.quality.rules.expression' | translate }}
-            <textarea class="mono-input" name="expression" rows="2" [(ngModel)]="d.expression" required
-                      [placeholder]="'governance.quality.rules.expressionHint' | translate"></textarea>
-          </label>
-          <label>{{ 'governance.quality.rules.severity' | translate }}
-            <select name="severity" [(ngModel)]="d.severity">
-              @for (sev of severities; track sev) {
-                <option [value]="sev">{{ 'governance.quality.rules.severities.' + sev | translate }}</option>
-              }
-            </select>
-          </label>
-          <label>{{ 'governance.quality.rules.weight' | translate }}
-            <input type="number" name="weight" min="0" step="0.5" [(ngModel)]="d.weight" />
-          </label>
-          <label class="dq-check"><input type="checkbox" name="enabled" [(ngModel)]="d.enabled" />
-            {{ 'governance.quality.rules.enabled' | translate }}</label>
-          @if (formError(); as message) { <p class="error-msg" role="alert">{{ message | translate }}</p> }
-          <div class="dq-rule-form__actions">
-            <button type="submit" class="btn-primary" [disabled]="saving() || !d.entity.trim() || !d.expression.trim()">
-              {{ 'governance.quality.rules.save' | translate }}
-            </button>
-            <button type="button" class="btn" (click)="cancel()">{{ 'governance.quality.rules.cancel' | translate }}</button>
-          </div>
-        </form>
-      }
-
-      @if (loading()) {
-        <base-message kind="loading" [rows]="2" />
-      } @else if (error()) {
-        <base-message kind="error" [text]="error()" (retry)="load()" />
-      } @else if (rules().length === 0) {
-        <base-message kind="empty" [heading]="'governance.quality.rules.none' | translate" />
-      } @else {
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{{ 'governance.common.entity' | translate }}</th>
-                <th scope="col">{{ 'governance.quality.field' | translate }}</th>
-                <th scope="col">{{ 'governance.quality.dimension' | translate }}</th>
-                <th scope="col">{{ 'governance.quality.rules.expression' | translate }}</th>
-                <th scope="col">{{ 'governance.quality.rules.severity' | translate }}</th>
-                <th scope="col">{{ 'governance.quality.rules.weight' | translate }}</th>
-                <th scope="col">{{ 'governance.quality.rules.enabled' | translate }}</th>
-                <th scope="col"><span class="gov-visually-hidden">{{ 'governance.quality.rules.actions' | translate }}</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (r of rules(); track r.id) {
-                <tr>
-                  <td class="cell-mono">{{ r.entity }}</td>
-                  <td class="cell-mono">{{ r.attribute ?? '—' }}</td>
-                  <td>{{ 'governance.quality.dimensions.' + r.dimension | translate }}</td>
-                  <td class="cell-mono" dir="ltr">{{ r.expression }}</td>
-                  <td><span class="badge">{{ 'governance.quality.rules.severities.' + r.severity | translate }}</span></td>
-                  <td>{{ r.weight | localNumber: { maximumFractionDigits: 2 } }}</td>
-                  <td>{{ (r.enabled ? 'governance.quality.rules.yes' : 'governance.quality.rules.no') | translate }}</td>
-                  <td class="actions">
-                    <button type="button" class="btn-sm" data-rule-edit (click)="edit(r)">
-                      {{ 'governance.quality.rules.edit' | translate }}
-                    </button>
-                    <button type="button" class="btn-sm" data-rule-delete (click)="remove(r)" [disabled]="saving()">
-                      {{ 'governance.quality.rules.delete' | translate }}
-                    </button>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      }
-    </section>
+    <div class="section-header"><p class="muted">{{ 'dataQuality.rulesLead' | translate }}</p>
+      @if (rules.value()?.length) { <button type="button" class="btn btn-primary" data-rule-new (click)="form.set({ rule: null })">{{ 'dataQuality.addRule' | translate }}</button> }</div>
+    @if (done(); as text) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
+    @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+    <base-data-table testId="quality-rules" sort="entity" [columns]="columns()" [rows]="rules.value()" [error]="rules.error()" (retry)="reload()"
+                     [label]="'dataQuality.tab.rules' | translate" [emptyHeading]="'dataQuality.noRules' | translate" [emptyText]="'dataQuality.noRulesText' | translate">
+      <ng-template [baseCell]="rules.value()" column="enabled" let-row>
+        <input type="checkbox" role="switch" data-rule-on [attr.aria-label]="'dataQuality.ruleOn' | translate: { rule: row.expression }" [checked]="row.enabled" [disabled]="busy()" (change)="turnOn(row, $any($event.target))" />
+      </ng-template>
+      <ng-template [baseRowActions]="rules.value()" let-row>
+        <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn icon-btn-small" testId="rule-menu" [label]="'ui.moreActions' | translate">
+          <button type="button" role="menuitem" data-rule-edit (click)="form.set({ rule: row })">{{ 'dataQuality.change' | translate }}</button>
+          <button type="button" role="menuitem" class="danger" data-rule-delete (click)="remove(row)">{{ 'dataQuality.delete' | translate }}</button>
+        </base-menu>
+      </ng-template>
+      <button emptyAction type="button" class="btn btn-primary" data-rule-new (click)="form.set({ rule: null })">{{ 'dataQuality.addRule' | translate }}</button>
+    </base-data-table>
+    @if (form(); as open) { <xrm-quality-rule-form [rule]="open.rule" [type]="type()" (saved)="saved()" (closed)="form.set(null)" /> }
   `,
 })
-export class QualityRulesComponent implements OnInit {
-  private readonly lang = inject(LangService);
-  private readonly svc = inject(DataQualityService);
-  private readonly destroyRef = inject(DestroyRef);
+export class QualityRulesComponent {
+  private readonly service = inject(DataQualityService);
+  private readonly dialogs = inject(DialogService);
+  private readonly words = inject(QualityWords);
 
-  /** The entity filter of the screen; empty for every entity. */
-  readonly entity = input('');
+  /** The only record type to show. */
+  readonly type = input.required<string | null>();
 
-  readonly ruleDimensions = RULE_DIMENSIONS;
-  readonly severities = RULE_SEVERITIES;
+  private readonly turn = signal(0);
+  protected readonly rules = answerTo(() => `${this.type() ?? ''} ${this.turn()}`, () => this.service.rules(this.type()));
+  /** The open form, of a rule to change or of a new one. */
+  protected readonly form = signal<{ rule: QualityRule | null } | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly done = signal<string | null>(null);
+  protected readonly failed = signal<string | null>(null);
 
-  readonly rules = signal<QualityRule[]>([]);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
-  readonly draft = signal<RuleDraft | null>(null);
-  readonly saving = signal(false);
-  readonly formError = signal<string | null>(null);
+  protected readonly columns = computed<DataColumn<QualityRule>[]>(() => [
+    { key: 'entity', label: this.words.say('type'), value: row => this.words.type(row.entity), note: row => (row.attribute ? this.words.field(row.entity, row.attribute) : '') },
+    { key: 'expression', label: this.words.say('condition'), kind: 'code' },
+    { key: 'dimension', label: this.words.say('checks'), value: row => this.words.dimension(row.dimension as RuleKind), choose: this.words.say('everyCheck') },
+    { key: 'enabled', label: this.words.say('on') },
+  ]);
 
-  ngOnInit(): void {
-    this.load();
+  /** The switch saves at once; it shows what the server says, not the click. */
+  protected turnOn(rule: QualityRule, field: HTMLInputElement): void {
+    const enabled = field.checked;
+    field.checked = !enabled;
+    void this.send(this.service.updateRule(rule, { enabled }), enabled ? 'ruleOnNow' : 'ruleOffNow');
   }
 
-  load(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    this.svc.listRules(this.entity().trim() || undefined).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: items => { this.rules.set(items); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
-    });
+  protected async remove(rule: QualityRule): Promise<void> {
+    if (!await this.dialogs.confirm({
+      title: this.words.say('deleteRule'), message: this.words.say('deleteRuleText', { rule: rule.expression }), confirmText: this.words.say('delete'), variant: 'danger',
+    })) return;
+    await this.send(this.service.removeRule(rule.id), 'ruleGone');
   }
 
-  startNew(): void {
-    this.formError.set(null);
-    this.draft.set({ ...EMPTY, entity: this.entity().trim() });
+  protected saved(): void {
+    this.form.set(null);
+    this.failed.set(null);
+    this.done.set(this.words.say('ruleSaved'));
+    this.reload();
   }
 
-  edit(rule: QualityRule): void {
-    this.formError.set(null);
-    this.draft.set({
-      id: rule.id, rowVersion: rule.row_version, entity: rule.entity, attribute: rule.attribute ?? '',
-      dimension: rule.dimension, expression: rule.expression, severity: rule.severity,
-      weight: rule.weight, enabled: rule.enabled,
-    });
-  }
+  protected reload(): void { this.turn.update(turn => turn + 1); }
 
-  cancel(): void {
-    this.draft.set(null);
-  }
-
-  save(): void {
-    const d = this.draft();
-    if (!d) return;
-    this.saving.set(true);
-    this.formError.set(null);
-    const done = {
-      next: () => { this.saving.set(false); this.draft.set(null); this.load(); },
-      error: (e: ApiError) => {
-        this.saving.set(false);
-        this.formError.set(e.status === 409 ? 'governance.quality.rules.conflict' : this.lang.errorText(e));
-      },
-    };
-    if (d.id) {
-      this.svc.updateRule(d.id, {
-        row_version: d.rowVersion, expression: d.expression.trim(), severity: d.severity,
-        weight: Number(d.weight), enabled: d.enabled,
-      }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(done);
-    } else {
-      this.svc.createRule({
-        entity: d.entity.trim(), attribute: d.attribute.trim() || null, dimension: d.dimension,
-        expression: d.expression.trim(), severity: d.severity, weight: Number(d.weight), enabled: d.enabled,
-      }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(done);
+  private async send(request: Observable<unknown>, done: string): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.done.set(null);
+    this.failed.set(null);
+    try {
+      await firstValueFrom(request, { defaultValue: undefined });
+      this.done.set(this.words.say(done));
+    } catch (error) {
+      this.failed.set(this.words.fault(error));
+    } finally {
+      this.busy.set(false);
+      this.reload();
     }
-  }
-
-  remove(rule: QualityRule): void {
-    this.saving.set(true);
-    this.svc.deleteRule(rule.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => { this.saving.set(false); this.load(); },
-      error: (e: ApiError) => { this.saving.set(false); this.error.set(this.lang.errorText(e)); },
-    });
   }
 }

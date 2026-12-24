@@ -1,131 +1,187 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, LangService, LocalNumberPipe, SdkService, TranslatePipe } from '@attome/base';
-import { PageHeaderComponent } from '@attome/base/ui';
-import { GovernanceNavComponent } from '../nav/governance-nav.component';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { type ApiError, LangService, LocalFormat, SdkService, TranslatePipe, compareText } from '@attome/base';
+import { CellDirective, type DataColumn, DataTableComponent, MessageComponent, ModalComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
+import { FieldNames } from '@attome/xrm/core/entity/data';
+import { TypesPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { EntityNames, RecordNameComponent } from '@attome/xrm/core/shipped-names';
+import { firstValueFrom } from 'rxjs';
 
-interface DomainRef { id: string; name: string }
+import { DomainsService } from '../domains/domains.service';
 
-/** `GET /api/v1/admin/governance/coverage` (L3-T6). */
-export interface Coverage {
+/** What `GET /api/v1/admin/governance/coverage` found nobody takes care of. */
+interface Coverage {
+  domains_without_owner: { id: string; name: string }[];
   entities_without_domain: string[];
-  domains_without_owner: DomainRef[];
-  personal_attributes_without_policy: { entity: string; attribute: string; classification: string }[];
+  personal_attributes_without_policy: { entity: string; attribute: string; classification: 'personal' | 'sensitive_special_category' }[];
   policies_without_enforcement: { id: string; domain_id: string; name: string }[];
   stewards_with_overdue_items: { user_id: string; overdue_items: number }[];
+  /** Some of the lists go on. */
   truncated: boolean;
 }
 
-/** `GET /api/v1/admin/governance/domains/{id}/scorecard` (L3-T6). */
-export interface Scorecard {
-  domain: DomainRef;
-  quality: { entity: string; dimension: string; score: number; computed_at: string }[];
-  quality_average?: number | null;
-  open_items: number;
-  overdue_items: number;
-  open_exceptions: number;
-  policies: number;
-  enforced_policies: number;
-}
+/** The gaps, the one that leaves the most open first. */
+const GAPS = ['domains', 'types', 'personal', 'policies', 'stewards'] as const;
+type Gap = (typeof GAPS)[number];
+/** The most rows the server sends of each list. */
+const MOST = 500;
+
+/** One row of any of the lists. */
+interface Row { key: string; name: string; link: string | null; note?: string; person?: string; domain?: string; count?: number }
 
 /**
- * L3-T7 — accountability coverage and a domain's scorecard: entities in no
- * domain, domains with no owner, personal attributes with no policy,
- * policies nothing enforces, stewards with overdue work; any listed domain
- * opens its scorecard. Logical CSS only.
+ * Where nobody looks after the data yet: five counts, and behind each what is
+ * missing (docs/data-governance.md). Record types can be put into a domain here.
  */
 @Component({
   selector: 'xrm-governance-coverage',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [GovernanceNavComponent, LocalNumberPipe, PageHeaderComponent, TranslatePipe],
-  styleUrl: '../governance.css',
-  styles: [`
-    .gc-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
-    .gc-card { padding: 0.75rem; border: 1px solid var(--color-border); border-radius: var(--radius); }
-    .gc-card ul { margin: 0; padding-inline-start: 1rem; }
-    .gc-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
-  `],
+  imports: [CellDirective, DataTableComponent, MessageComponent, ModalComponent, PageHeaderComponent, RecordNameComponent, RouterLink, RowActionsDirective, TranslatePipe, TypesPickerComponent],
   template: `
-    <xrm-governance-nav />
-    <base-page-header [heading]="'governance.coverage.title' | translate" [lead]="'governance.coverage.subtitle' | translate" />
-    @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
-    @if (coverage(); as c) {
-      @if (c.truncated) { <p class="gc-muted" role="status">{{ 'governance.coverage.truncated' | translate }}</p> }
-      <div class="gc-grid">
-        <section class="gc-card" data-testid="gc-unowned">
-          <h2>{{ 'governance.coverage.unowned' | translate }}</h2>
-          @if (c.domains_without_owner.length === 0) { <p class="muted">{{ 'governance.coverage.none' | translate }}</p> }
-          <ul>
-            @for (d of c.domains_without_owner; track d.id) {
-              <li dir="auto">{{ d.name }}
-                <button type="button" (click)="openScorecard(d.id)">{{ 'governance.coverage.scorecard' | translate }}</button>
-              </li>
-            }
-          </ul>
-        </section>
-        <section class="gc-card">
-          <h2>{{ 'governance.coverage.noDomain' | translate }}</h2>
-          @if (c.entities_without_domain.length === 0) { <p class="muted">{{ 'governance.coverage.none' | translate }}</p> }
-          <ul>@for (e of c.entities_without_domain; track e) { <li dir="ltr">{{ e }}</li> }</ul>
-        </section>
-        <section class="gc-card">
-          <h2>{{ 'governance.coverage.personal' | translate }}</h2>
-          @if (c.personal_attributes_without_policy.length === 0) { <p class="muted">{{ 'governance.coverage.none' | translate }}</p> }
-          <ul>@for (a of c.personal_attributes_without_policy; track a.entity + a.attribute) { <li dir="ltr">{{ a.entity }}.{{ a.attribute }}</li> }</ul>
-        </section>
-        <section class="gc-card">
-          <h2>{{ 'governance.coverage.unenforced' | translate }}</h2>
-          @if (c.policies_without_enforcement.length === 0) { <p class="muted">{{ 'governance.coverage.none' | translate }}</p> }
-          <ul>@for (p of c.policies_without_enforcement; track p.id) { <li dir="auto">{{ p.name }}</li> }</ul>
-        </section>
-        <section class="gc-card">
-          <h2>{{ 'governance.coverage.overdue' | translate }}</h2>
-          @if (c.stewards_with_overdue_items.length === 0) { <p class="muted">{{ 'governance.coverage.none' | translate }}</p> }
-          <ul>
-            @for (s of c.stewards_with_overdue_items; track s.user_id) {
-              <li><span dir="ltr">{{ s.user_id }}</span> — {{ s.overdue_items | localNumber }}</li>
-            }
-          </ul>
-        </section>
-      </div>
-    }
-    @if (scorecard(); as s) {
-      <section class="gc-card" data-testid="gc-scorecard" [attr.aria-label]="'governance.coverage.scorecard' | translate">
-        <h2 dir="auto">{{ s.domain.name }}</h2>
-        <p>{{ 'governance.coverage.quality' | translate }}:
-          @if (s.quality_average !== null && s.quality_average !== undefined) {
-            {{ s.quality_average | localNumber }}
-          } @else {
-            {{ 'governance.coverage.notScored' | translate }}
+    <section class="page-stack">
+      <base-page-header [heading]="'governanceCoverage.title' | translate" [lead]="'governanceCoverage.lead' | translate" />
+      @if (done(); as text) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
+      @if (coverage.error(); as text) { <base-message kind="error" [text]="text" (retry)="reload()" /> }
+      @else if (coverage.value(); as found) {
+        <div class="figures" role="group" [attr.aria-label]="'governanceCoverage.title' | translate">
+          @for (one of figures(); track one.key) {
+            <button type="button" class="figure" [attr.data-gap]="one.key" [attr.aria-pressed]="one.key === shown()" (click)="show(one.key)">
+              <span class="figure-name">{{ 'governanceCoverage.gap.' + one.key | translate }}</span><span class="figure-value">{{ one.count }}</span></button>
           }
-        </p>
-        <p>{{ 'governance.coverage.items' | translate: { open: s.open_items, overdue: s.overdue_items } }}</p>
-        <p>{{ 'governance.coverage.policies' | translate: { enforced: s.enforced_policies, total: s.policies } }}</p>
-        <p>{{ 'governance.coverage.exceptions' | translate: { n: s.open_exceptions } }}</p>
-        <button type="button" (click)="scorecard.set(null)">{{ 'governance.coverage.close' | translate }}</button>
-      </section>
-    }
+        </div>
+        @if (found.truncated) { <p class="notice" data-truncated><i class="las la-info-circle" aria-hidden="true"></i>{{ 'governanceCoverage.truncated' | translate: { most: format.number(most) } }}</p> }
+        <h2>{{ 'governanceCoverage.gap.' + shown() | translate }}</h2>
+        <p class="muted">{{ 'governanceCoverage.why.' + shown() | translate }}</p>
+        <base-data-table rowKey="key" sort="name" [testId]="'coverage-' + shown()" [columns]="columns()" [rows]="rows()" [label]="'governanceCoverage.gap.' + shown() | translate"
+                         [emptyHeading]="'governanceCoverage.none' | translate" [emptyText]="'governanceCoverage.noneOf.' + shown() | translate">
+          @if (shown() === 'stewards') { <ng-template [baseCell]="rows()" column="name" let-row><xrm-record-name avatar [id]="row.person" /></ng-template> }
+          @if (shown() === 'types') {
+            <ng-template [baseRowActions]="rows()" let-row>
+              <button type="button" class="btn btn-sm" [attr.data-place]="row.key" (click)="begin(row.key)">{{ 'governanceCoverage.place' | translate }}</button>
+            </ng-template>
+          }
+        </base-data-table>
+      } @else { <base-message kind="loading" /> }
+
+      <base-modal side testId="coverage-place" [open]="placing()" [heading]="'governanceCoverage.place' | translate" (closed)="placing.set(false)">
+        @if (choices(); as domains) {
+          @if (domains.length) {
+            <form id="coverage-place" class="field-stack" (submit)="$event.preventDefault(); place()">
+              <label class="field"><span>{{ 'governanceCoverage.placeIn' | translate }}</span>
+                <select required data-place-in (change)="domain.set($any($event.target).value)">
+                  <option value="" [selected]="!domain()"></option>
+                  @for (one of domains; track one.id) { <option [value]="one.id" [selected]="one.id === domain()">{{ one.name }}</option> }
+                </select></label>
+              <div class="field"><label for="coverage-types">{{ 'governanceCoverage.placeTypes' | translate }}</label>
+                <xrm-types-picker inputId="coverage-types" testId="coverage-types" [(names)]="types" /></div>
+              @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+            </form>
+          } @else { <p>{{ 'governanceCoverage.noDomains' | translate }} <a routerLink="/xrm/admin/governance-domains">{{ 'governanceCoverage.firstDomain' | translate }}</a></p> }
+        } @else if (domains.error(); as text) { <base-message kind="error" [text]="text" (retry)="reload()" /> }
+        @else { <base-message kind="loading" [rows]="3" /> }
+        <ng-container modalActions>
+          <button type="button" class="btn" (click)="placing.set(false)">{{ 'work.keep' | translate }}</button>
+          @if (choices()?.length) { <button type="submit" form="coverage-place" class="btn btn-primary" data-place-save [disabled]="busy() || !types().length">{{ 'governanceCoverage.placeSave' | translate }}</button> }
+        </ng-container>
+      </base-modal>
+    </section>
   `,
 })
-export class GovernanceCoverageComponent implements OnInit {
-  private readonly lang = inject(LangService);
+export class GovernanceCoverageComponent {
   private readonly sdk = inject(SdkService);
+  private readonly lang = inject(LangService);
+  private readonly typeNames = inject(EntityNames);
+  private readonly fields = inject(FieldNames);
+  private readonly service = inject(DomainsService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  protected readonly format = inject(LocalFormat);
 
-  readonly coverage = signal<Coverage | null>(null);
-  readonly scorecard = signal<Scorecard | null>(null);
-  readonly error = signal<string | null>(null);
+  /** The gap that is open, from the address. */
+  readonly gap = input<string>();
 
-  ngOnInit(): void {
-    this.sdk.get<Coverage>('/api/v1/admin/governance/coverage').subscribe({
-      next: c => this.coverage.set(c),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
+  protected readonly most = MOST;
+  private readonly turn = signal(0);
+  protected readonly coverage = answerTo(() => this.turn() + 1, () => this.sdk.get<Coverage>('/api/v1/admin/governance/coverage'));
+  /** Asked for where they are named: beside a policy, and to put a record type into one. */
+  protected readonly domains = answerTo(() => (this.placing() || this.shown() === 'policies' ? this.turn() + 1 : null), () => this.service.list());
+  protected readonly choices = computed(() => {
+    const domains = this.domains.value();
+    return domains && [...domains].sort((a, b) => compareText(a.name, b.name, this.lang.intlLocale()));
+  });
+
+  protected readonly placing = signal(false);
+  protected readonly domain = signal('');
+  protected readonly types = signal<readonly string[]>([]);
+  protected readonly busy = signal(false);
+  protected readonly done = signal<string | null>(null);
+  protected readonly failed = signal<string | null>(null);
+
+  private readonly lists = computed<Record<Gap, readonly Row[]> | null>(() => {
+    const found = this.coverage.value();
+    if (!found) return null;
+    const domain = (id: string, tab: string) => `/xrm/admin/governance-domains?id=${id}&tab=${tab}`;
+    return {
+      domains: found.domains_without_owner.map(({ id, name }) => ({ key: id, name, link: domain(id, 'people') })),
+      types: found.entities_without_domain.map(name => ({ key: name, name: this.typeNames.label(name), link: `/xrm/admin/data-model?type=${name}` })),
+      personal: found.personal_attributes_without_policy.map(({ entity, attribute, classification }) => ({
+        key: `${entity}.${attribute}`, name: this.fields.of(entity, attribute), note: this.typeNames.label(entity), link: null,
+        ...(classification === 'sensitive_special_category' && { count: 1 }),
+      })),
+      policies: found.policies_without_enforcement.map(({ id, domain_id, name }) => ({ key: id, name, domain: domain_id, link: domain(domain_id, 'policies') })),
+      stewards: found.stewards_with_overdue_items.map(({ user_id, overdue_items }) => ({ key: user_id, name: user_id, person: user_id, link: null, count: overdue_items })),
+    };
+  });
+
+  /** The first gap that has something in it, unless the address names one. */
+  protected readonly shown = computed<Gap>(() => GAPS.find(one => one === this.gap()) ?? GAPS.find(one => this.lists()?.[one].length) ?? 'domains');
+  protected readonly rows = computed(() => this.lists()?.[this.shown()] ?? null);
+  protected readonly figures = computed(() => GAPS.map(key => {
+    const count = this.lists()?.[key].length ?? 0;
+    return { key, count: `${this.format.number(count)}${count === MOST && this.coverage.value()?.truncated ? '+' : ''}` };
+  }));
+
+  protected readonly columns = computed<DataColumn<Row>[]>(() => {
+    const say = (key: string) => this.lang.translate(`governanceCoverage.${key}`);
+    const gap = this.shown();
+    const name: DataColumn<Row> = { key: 'name', label: say(`column.${gap}`), link: row => row.link };
+    switch (gap) {
+      case 'personal': return [name, { key: 'note', label: say('column.types') }, { key: 'count', label: say('class'), value: row => say(row.count ? 'sensitive' : 'personal'), choose: say('everyClass') }];
+      case 'stewards': return [{ ...name, sortable: false }, { key: 'count', label: say('overdue'), kind: 'number' }];
+      case 'policies': return [name, { key: 'domain', label: say('column.domains'), value: row => this.domains.value()?.find(one => one.id === row.domain)?.name }];
+      default: return [name];
+    }
+  });
+
+  protected show(gap: Gap): void {
+    this.done.set(null);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { gap }, queryParamsHandling: 'merge' });
   }
 
-  openScorecard(domainId: string): void {
-    this.sdk.get<Scorecard>(`/api/v1/admin/governance/domains/${encodeURIComponent(domainId)}/scorecard`).subscribe({
-      next: s => this.scorecard.set(s),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
+  protected begin(type: string): void {
+    this.types.set([type]);
+    this.failed.set(null);
+    this.placing.set(true);
   }
+
+  protected async place(): Promise<void> {
+    const [id, types] = [this.domain(), this.types()];
+    if (this.busy() || !id || !types.length) return;
+    this.busy.set(true);
+    this.failed.set(null);
+    try {
+      await firstValueFrom(this.service.addTypes(id, types), { defaultValue: null });
+      this.placing.set(false);
+      this.done.set(this.lang.translate('governanceCoverage.placed', { domain: this.choices()?.find(one => one.id === id)?.name ?? '' }));
+      this.reload();
+    } catch (error) {
+      this.failed.set(this.lang.errorText(error as ApiError));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected reload(): void { this.turn.update(turn => turn + 1); }
 }

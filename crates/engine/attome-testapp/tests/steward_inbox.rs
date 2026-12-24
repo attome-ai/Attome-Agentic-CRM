@@ -86,6 +86,16 @@ async fn read_at(app: &TestApp, user: Uuid, entity: &str, level: i16) {
     .unwrap();
 }
 
+async fn hold(app: &TestApp, domain: Uuid, user: Uuid, role: &str) {
+    sqlx::query("INSERT INTO governance_role (domain_ref, user_id, role) VALUES ($1, $2, $3)")
+        .bind(domain)
+        .bind(user)
+        .bind(role)
+        .execute(app.db())
+        .await
+        .unwrap();
+}
+
 async fn record(app: &TestApp, entity: &str) -> Uuid {
     let (code, body) = app
         .request(
@@ -123,13 +133,13 @@ fn inbox_lists_duplicate_and_issue_hides_unreadable() {
         read_at(&app, steward.id, &readable, 3).await;
         read_at(&app, steward.id, &partial, 1).await;
         let domain: Uuid = sqlx::query_scalar(
-            "INSERT INTO data_domain (name, owner_layer, steward_ref) VALUES ($1, 'customer', $2) RETURNING id",
+            "INSERT INTO data_domain (name, owner_layer) VALUES ($1, 'customer') RETURNING id",
         )
         .bind(format!("Inbox domain {}", Uuid::now_v7().simple()))
-        .bind(steward.id)
         .fetch_one(app.db())
         .await
         .unwrap();
+        hold(&app, domain, steward.id, "steward").await;
         sqlx::query("UPDATE entity_info SET domain_ref = $1 WHERE logicalname = ANY($2)")
             .bind(domain)
             .bind(vec![readable.clone(), partial.clone()])
@@ -184,15 +194,58 @@ fn inbox_lists_duplicate_and_issue_hides_unreadable() {
         assert!(!ids.contains(&hidden.to_string().as_str()));
         assert_eq!(inbox["total"], 2, "{inbox}");
         assert_eq!(items[0]["source"], "duplicate");
-        assert_eq!(items[0]["link"], "/xrm/admin/duplicates");
+        assert_eq!(
+            items[0]["link"],
+            format!("/xrm/admin/duplicates?type={readable}")
+        );
         assert_eq!(items[1]["source"], "quality_issue");
+        assert_eq!(items[1]["detail"], "completeness");
+        let (code, only) = app
+            .request_as(
+                &steward.cookie,
+                Method::GET,
+                "/api/v1/governance/inbox?source=quality_issue",
+                None,
+            )
+            .await;
+        assert_eq!(code, StatusCode::OK, "{only}");
+        assert_eq!(only["total"], 1, "one kind only: {only}");
+        // negative: a source nobody has.
+        let (code, _) = app
+            .request_as(
+                &steward.cookie,
+                Method::GET,
+                "/api/v1/governance/inbox?source=gossip",
+                None,
+            )
+            .await;
+        assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
 
         // Someone who stewards nothing sees an empty inbox.
         let other = attome_testapp::seed_user(app.db(), "inbox-other").await;
-        let (code, empty): (StatusCode, Value) = app
-            .request_as(&other.cookie, Method::GET, "/api/v1/governance/inbox", None)
-            .await;
-        assert_eq!(code, StatusCode::OK, "{empty}");
-        assert_eq!(empty["total"], 0);
+        read_at(&app, other.id, &readable, 3).await;
+        let count = async |user: &attome_testapp::TestUser| {
+            let (code, body): (StatusCode, Value) = app
+                .request_as(&user.cookie, Method::GET, "/api/v1/governance/inbox", None)
+                .await;
+            assert_eq!(code, StatusCode::OK, "{body}");
+            body["total"].as_i64().unwrap()
+        };
+        assert_eq!(count(&other).await, 0);
+
+        // regression: a deputy who only held the role saw nothing, ever. They
+        // see the domain's items once its steward is away, and not before.
+        hold(&app, domain, other.id, "deputy").await;
+        assert_eq!(count(&other).await, 0, "the steward is at work");
+        sqlx::query(
+            "INSERT INTO approval_delegation (from_user, to_user, valid_from, valid_to, source, created_by) \
+             VALUES ($1, $2, now() - interval '1 hour', now() + interval '1 day', 'out_of_office', $1)",
+        )
+        .bind(steward.id)
+        .bind(other.id)
+        .execute(app.db())
+        .await
+        .unwrap();
+        assert_eq!(count(&other).await, 2, "the steward is away");
     });
 }

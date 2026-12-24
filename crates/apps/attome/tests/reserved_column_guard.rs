@@ -249,9 +249,9 @@ const ATTRIBUTE_SQL_SITES: &[(&str, &str, Classification, &str)] = &[
     ),
     (
         "crates/engine/attome-api/src/quality_score.rs",
-        "score_entity",
+        "close_settled",
         Projection,
-        "COUNT of NULLs in a required column: a read-only score.",
+        "Tests whether a required column is still NULL, to close its data quality issue: a read.",
     ),
     (
         "crates/engine/attome-core/src/crud.rs",

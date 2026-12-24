@@ -9,19 +9,30 @@ coverage report. Governance is off until the first domain is created.
 A data domain (Customer, Product, Finance, HR) can sit under a parent domain (`parent_ref`). Each entity
 belongs to at most one domain (`entity_info.domain_ref`). Compliance administrators manage them:
 
-- `GET`/`POST /api/v1/admin/governance/domains`, `GET`/`PATCH`/`DELETE .../domains/{id}`;
-- `PUT`/`DELETE .../domains/{id}/entities/{entity_logicalname}` to assign or release an entity;
-- `GET .../domains/{id}/report`, the domain's accountability report.
+- `GET`/`POST /api/v1/admin/governance/domains`, `GET`/`PATCH`/`DELETE .../domains/{id}`. Each answer
+  names the domain's owners and stewards and counts its entities. No two domains share a name. In a
+  `PATCH`, a field left out stays as it is and a `null` `parent_ref` takes the domain out from under its
+  parent; a domain cannot sit under itself or one of its own sub-domains. A domain is deleted once no
+  entity, sub-domain or policy belongs to it;
+- `POST .../domains/{id}/entities` moves the entities named into the domain, and
+  `DELETE .../domains/{id}/entities/{entity_logicalname}` releases one;
+- `GET .../domains/{id}/report`: its entities with the personal attributes each has, the legal holds on
+  them, and the personal data requests that touched them.
 
-Domain and assignment changes are recorded in changesets, so they can be compared and promoted.
+Domains (with the domain they sit under) and assignments are recorded in changesets, so they can be
+compared and promoted. A deletion is not: another environment keeps its own domain. The people of a domain
+belong to one deployment and do not travel either.
+
+In the product: **Administration > Compliance > Data governance > Governance domains**.
 
 ## Roles
 
 `GET`/`PUT`/`DELETE /api/v1/admin/governance/domains/{id}/roles` assign people to a domain as **owner**
-(accountable), **steward** or **deputy** (do the work), **custodian** (changes the model) or
-**consumer**. These are role assignments, not new kinds of user. A domain's owner or steward edits its
-roles and policies and certifies its entities without `system.admin`; anyone holding a role in the
-domain reads its roles, policies and exceptions. Everyone else gets 403, or 404 for a policy they
+(accountable), **steward** (does the work), **deputy** (stands in for the steward), **custodian**
+(changes the model) or **consumer**. These are role assignments, not new kinds of user, and the only
+place that says who looks after a domain. A domain's owner or steward edits its roles and policies and
+certifies its entities, and a compliance administrator does so in every domain; anyone holding a role in
+the domain reads its roles, policies and exceptions. Everyone else gets 403, or 404 for a policy they
 cannot see. A user who still holds governance roles cannot be disabled: the request answers
 `409 governance_roles_held` with the roles to reassign first.
 
@@ -42,12 +53,14 @@ exception and certification change writes a Configuration security event.
 ## The steward inbox
 
 `GET /api/v1/governance/inbox` is one queue of the work waiting on a steward in their domains: open
-duplicates, open quality issues and active legal holds, oldest first, each with a link to the screen
-that owns it. Nothing is edited from the inbox. An entity's items are listed only when the steward may
-read every record of it, so the inbox never names a record they cannot read.
+duplicates and open quality issues, the first due first, then the active legal holds, each with a link to
+the screen that owns it. Nothing is edited from the inbox. An entity's items are listed only when the
+steward may read every record of it, so the inbox never names a record they cannot read. In the
+application it is **Administration > Compliance > Data governance > Stewards' inbox**.
 
-A deputy sees a domain's items while its steward is out of office or the domain has no steward. Once a
-day, items older than two days are escalated to the domain's owners, once each.
+Owners and stewards see a domain's items. A deputy sees them while every steward of the domain is out of
+office, or while it has none. Once a day, items past their due date (two days for a duplicate, the issue's
+own date for a quality issue) are escalated to the domain's owners, once each.
 
 ## Governed change at publish
 

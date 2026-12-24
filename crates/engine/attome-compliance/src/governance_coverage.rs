@@ -5,8 +5,7 @@
 //!   live entities in no domain, domains with no owner (L3-T2's `owner`
 //!   role), personal attributes on entities whose domain has no policy,
 //!   policies with nothing enforcing them, and stewards whose domains have
-//!   items overdue in the steward inbox (L3-T3, older than
-//!   `steward_inbox::OVERDUE_DAYS`).
+//!   items overdue in the steward inbox (L3-T3).
 //! - `GET /api/v1/admin/governance/domains/{id}/scorecard`: one domain's L2
 //!   quality (the newest score per entity and dimension, averaged), its open
 //!   and overdue inbox items, its policy exceptions and its policy coverage.
@@ -30,7 +29,7 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::steward_inbox::{OVERDUE_DAYS, providers};
+use crate::steward_inbox::{items_sql, providers};
 
 /// The most rows one list carries.
 pub const MAX_ROWS: i64 = 500;
@@ -86,15 +85,6 @@ fn cut<T>(mut rows: Vec<T>, truncated: &mut bool) -> Vec<T> {
     rows
 }
 
-/// The inbox items of the domain `$1` names, as one `SELECT` (L3-T3's
-/// providers over the domain's entities), or `None` when no provider has
-/// rows. Pure.
-fn domain_items_sql() -> Option<String> {
-    let all = providers();
-    let selects: Vec<&str> = all.iter().filter_map(|p| p.select()).collect();
-    (!selects.is_empty()).then(|| selects.join(" UNION ALL "))
-}
-
 /// The entities of domain `domain`.
 async fn domain_entities(db: &sqlx::PgPool, domain: Uuid) -> Result<Vec<String>, AppError> {
     sqlx::query_scalar(
@@ -111,7 +101,7 @@ async fn domain_entities(db: &sqlx::PgPool, domain: Uuid) -> Result<Vec<String>,
 /// Accountability coverage and gaps
 ///
 /// L3-T6: live entities in no domain, domains with no owner, personal attributes whose domain has no
-/// policy, policies nothing enforces, and stewards with inbox items overdue by more than two days.
+/// policy, policies nothing enforces, and stewards with overdue inbox items.
 /// Each list holds at most 500 rows (`truncated` says when one was cut). Compliance administrators.
 #[utoipa::path(
     get,
@@ -175,16 +165,15 @@ async fn coverage(
     .fetch_all(db)
     .await
     .map_err(AppError::internal)?;
-    let stewards_with_overdue_items: Vec<OverdueSteward> = match domain_items_sql() {
+    let stewards_with_overdue_items: Vec<OverdueSteward> = match items_sql(&providers()) {
         Some(items) => sqlx::query_as(&format!(
             "WITH overdue AS ( \
-                 SELECT i.entity FROM ({items}) i \
-                  WHERE i.due_at < now() - make_interval(days => $2::int)) \
-             SELECT d.steward_ref AS user_id, count(*) AS overdue_items \
+                 SELECT i.entity FROM ({items}) i WHERE i.due_at < now()) \
+             SELECT g.user_id, count(*) AS overdue_items \
                FROM overdue o JOIN entity_info e ON e.logicalname = o.entity \
-               JOIN data_domain d ON d.id = e.domain_ref \
-              WHERE d.is_deleted = false AND d.steward_ref IS NOT NULL \
-              GROUP BY d.steward_ref ORDER BY overdue_items DESC, d.steward_ref LIMIT $3",
+               JOIN data_domain d ON d.id = e.domain_ref AND d.is_deleted = false \
+               JOIN governance_role g ON g.domain_ref = d.id AND g.role = 'steward' \
+              GROUP BY g.user_id ORDER BY overdue_items DESC, g.user_id LIMIT $2",
         ))
         .bind(
             sqlx::query_scalar::<_, String>(
@@ -194,7 +183,6 @@ async fn coverage(
             .await
             .map_err(AppError::internal)?,
         )
-        .bind(OVERDUE_DAYS)
         .bind(MAX_ROWS + 1)
         .fetch_all(db)
         .await
@@ -229,7 +217,8 @@ pub struct Scorecard {
     pub quality: Vec<QualityLine>,
     /// Their average; none while no entity of the domain has been scored.
     pub quality_average: Option<f64>,
-    /// Steward inbox items open in the domain, and how many are overdue.
+    /// Steward inbox items waiting in the domain, and how many are overdue; a
+    /// legal hold asks for nothing and is not one.
     pub open_items: i64,
     pub overdue_items: i64,
     /// Policy exceptions requested or approved and not expired.
@@ -286,13 +275,11 @@ async fn scorecard(
         quality.iter().map(|q| q.score).sum::<f64>()
             / f64::from(u32::try_from(quality.len()).unwrap_or(u32::MAX))
     });
-    let (open_items, overdue_items): (i64, i64) = match domain_items_sql() {
+    let (open_items, overdue_items): (i64, i64) = match items_sql(&providers()) {
         Some(items) => sqlx::query_as(&format!(
-            "SELECT count(*), count(*) FILTER (WHERE due_at < now() - make_interval(days => $2::int)) \
-               FROM ({items}) i",
+            "SELECT count(due_at), count(*) FILTER (WHERE due_at < now()) FROM ({items}) i",
         ))
         .bind(&entities)
-        .bind(OVERDUE_DAYS)
         .fetch_one(db)
         .await
         .map_err(AppError::internal)?,

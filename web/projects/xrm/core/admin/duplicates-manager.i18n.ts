@@ -4,7 +4,7 @@
  */
 export const duplicatesManagerEn = {
   duplicatesManager: {
-    title: 'Duplicate records',
+    title: 'Duplicates',
     subtitle: 'Records that look like the same person, company or thing. Merge them, or say they are not a match.',
     empty: 'No duplicates to check',
     entity: 'Record type',

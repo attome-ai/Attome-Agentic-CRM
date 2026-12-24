@@ -962,8 +962,8 @@ struct ListCandidatesQuery {
 /// List duplicate pairs
 ///
 /// `GET /api/v1/admin/data/duplicates` — `system.admin` only. The steward
-/// queue's list view — filter `status=open` for candidates awaiting a
-/// decision (the default a UI should request).
+/// queue's list view, the most alike first — filter `status=open` for
+/// candidates awaiting a decision (the default a UI should request).
 #[utoipa::path(
     get,
     path = "/api/v1/admin/data/duplicates",
@@ -999,7 +999,7 @@ async fn list_candidates(
         "SELECT {CANDIDATE_COLUMNS} FROM duplicate_candidate \
           WHERE ($1::text IS NULL OR entity_logicalname = $1) \
             AND ($2::text IS NULL OR status = $2) \
-          ORDER BY detected_at DESC OFFSET $3 LIMIT $4"
+          ORDER BY score DESC, detected_at DESC, id OFFSET $3 LIMIT $4"
     ))
     .bind(&q.entity)
     .bind(&q.status)

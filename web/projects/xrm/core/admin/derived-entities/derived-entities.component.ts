@@ -95,11 +95,13 @@ const NEW: DerivedEntityDef = { name: '', anchor: '', condition: '', mode: 'live
               @if (seen.sample.length) { <ul>@for (record of seen.sample; track record.id) { <li dir="auto">{{ record.name || ('derivedEntitiesPage.unnamed' | translate) }}</li> }</ul> }
             </section>
           }
-          <ng-container modalActions>
+        }
+        <ng-container modalActions>
+          @if (draft(); as one) {
             <button type="button" class="btn" data-testid="derived-try" [disabled]="busy() || !one.anchor || !one.condition.trim()" (click)="look(one)">{{ 'derivedEntitiesPage.preview' | translate }}</button>
             <button type="submit" form="derived-form" class="btn-primary" data-testid="derived-save" [disabled]="busy()">{{ 'derivedEntitiesPage.save' | translate }}</button>
-          </ng-container>
-        }
+          }
+        </ng-container>
       </base-modal>
 
       <base-modal testId="derived-act" [open]="acting() !== null" [heading]="'derivedEntitiesPage.actOn' | translate: { name: acting()?.name ?? '' }" (closed)="acting.set(null)">

@@ -142,7 +142,7 @@ const VERDICTS: Record<UpgradeFinding['verdict'], Tone> = { pass: 'good', warn: 
             <base-status [label]="'ops.upgrades.verdict.' + (old.ok ? 'pass' : 'fail') | translate" [tone]="old.ok ? 'good' : 'danger'" /></li>
         }
         @if (found.customer_tests; as tests) {
-          <li data-testid="ud-customer-tests"><span class="row-text">{{ 'ops.upgrades.customerTests' | translate }}@if (tests.failures?.length) { <span class="row-note" dir="ltr">{{ tests.failures?.join(', ') }}</span> }</span>
+          <li data-testid="ud-customer-tests"><span class="row-text">{{ 'ops.upgrades.customerTests' | translate }}@if (tests.failures?.length) { <span class="row-note" dir="ltr">{{ tests.failures.join(', ') }}</span> }</span>
             <base-status [label]="'ops.upgrades.testsPassed' | translate: { n: format.number(tests.passed ?? 0), all: format.number((tests.passed ?? 0) + (tests.failed ?? 0)) }" [tone]="tests.failed ? 'danger' : 'good'" /></li>
         }
       </ul>
@@ -154,7 +154,7 @@ const VERDICTS: Record<UpgradeFinding['verdict'], Tone> = { pass: 'good', warn: 
       }
       @if (found.schema_changes?.length) {
         <details>
-          <summary>{{ 'ops.upgrades.schemaChanges' | translate: { count: found.schema_changes?.length, n: format.number(found.schema_changes?.length) } }}</summary>
+          <summary>{{ 'ops.upgrades.schemaChanges' | translate: { count: found.schema_changes.length, n: format.number(found.schema_changes.length) } }}</summary>
           <ul>@for (change of found.schema_changes; track $index) { <li><code dir="ltr">{{ change }}</code></li> }</ul>
         </details>
       }

@@ -298,8 +298,8 @@ pub async fn tick(state: &EngineState) -> Result<TickStats, AppError> {
             )
             .await
             {
-                Ok(outcome) => {
-                    budget = (budget - outcome.issues_written).max(0);
+                Ok(opened) => {
+                    budget = (budget - opened).max(0);
                     stats.entities_aggregated += 1;
                 }
                 Err(e) => {

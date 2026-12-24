@@ -1,77 +1,150 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { ApiError, LangService, LocalDatePipe, SdkService, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
-import { GovernanceNavComponent } from '../nav/governance-nav.component';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { LangService, LocalFormat, type Page, SdkService, TranslatePipe } from '@attome/base';
+import { AddressPipe, CellDirective, type DataColumn, DataTableComponent, MenuComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
+import { MenuService } from '@attome/xrm/core/admin/data';
+import { FieldNames } from '@attome/xrm/core/entity/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { EntityNames, RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
 
-/** One item of `GET /api/v1/governance/inbox` (L3-T3). */
-export interface InboxItem {
-  source: string;
+import type { ProblemState } from '../data-quality/data-quality.service';
+import { ProblemMenuComponent } from '../data-quality/problem-menu.component';
+import { DueDayComponent } from '../due-day.component';
+
+const SOURCES = ['duplicate', 'quality_issue', 'legal_hold'] as const;
+type Source = (typeof SOURCES)[number];
+const PAGE = 50;
+
+/** One thing that waits for a steward (`GET /api/v1/governance/inbox`). */
+interface Waiting {
+  source: Source;
   id: string;
   entity: string;
-  record_id?: string | null;
-  related_id?: string | null;
+  /** The record it is about; none for a hold on all of them. */
+  record_id: string | null;
+  related_id: string | null;
+  /** How alike two records are (0 to 1), what a problem is, or the matter a hold belongs to. */
   detail: string;
-  due_at: string;
+  field: string | null;
+  since: string;
+  /** Nobody has to do anything about a hold. */
+  due_at: string | null;
   link: string;
 }
 
-/**
- * L3-T7 — the steward's inbox: open duplicates, quality issues and legal
- * holds in the caller's domains, oldest first, each linking to the screen
- * that handles it. Read only; one column of cards, so it works at 360 px.
- * Logical CSS only.
- */
+/** What waits for whoever looks after a data domain, the most urgent first (docs/data-governance.md). */
 @Component({
   selector: 'xrm-steward-inbox',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [GovernanceNavComponent, LocalDatePipe, MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
-  styleUrl: '../governance.css',
-  styles: [`
-    .si-list { display: flex; flex-direction: column; gap: 0.5rem; padding-inline-start: 0; list-style: none; }
-    .si-item { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline;
-               padding: 0.5rem 0.75rem; border: 1px solid var(--color-border); border-radius: var(--radius); }
-    .si-source { font-weight: 600; }
-    .si-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
-    .si-detail { flex-basis: 100%; overflow-wrap: anywhere; }
-  `],
+  imports: [
+    AddressPipe, CellDirective, DataTableComponent, DueDayComponent, MenuComponent, PageHeaderComponent, ProblemMenuComponent, RecordNameComponent, RouterLink, RowActionsDirective, TranslatePipe,
+  ],
   template: `
-    <xrm-governance-nav />
-    <base-page-header [heading]="'governance.inbox.title' | translate" [lead]="'governance.inbox.subtitle' | translate" />
-    @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
-    @if (items(); as list) {
-      @if (list.length === 0) {
-        <base-message kind="empty" [heading]="'governance.inbox.empty' | translate" />
-      } @else {
-        <ul class="si-list" data-testid="si-list">
-          @for (item of list; track item.source + item.id) {
-            <li class="si-item">
-              <span class="si-source">{{ ('governance.inbox.sources.' + item.source) | translate }}</span>
-              <span class="si-muted" dir="ltr">{{ item.entity }}</span>
-              <span class="si-muted">{{ item.due_at | localDate }}</span>
-              <span class="si-detail" dir="auto">{{ item.detail }}</span>
-              @if (item.link) {
-                <a [routerLink]="item.link">{{ 'governance.inbox.open' | translate }}</a>
-              }
-            </li>
+    <section class="page-stack">
+      <base-page-header [heading]="'governanceInbox.title' | translate" [lead]="'governanceInbox.lead' | translate" />
+      @if (done(); as text) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
+      @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+      <base-data-table testId="steward-inbox" [columns]="columns()" [rows]="found.value()?.items" [error]="found.error()" (retry)="reload()"
+                       [total]="found.value()?.total ?? 0" [at]="page()" [pageSize]="size" (turned)="page.set($event)"
+                       [label]="'governanceInbox.title' | translate" [emptyHeading]="(chosen() ? 'governanceInbox.noneOfThese' : 'governanceInbox.none') | translate"
+                       [emptyText]="chosen() ? '' : ('governanceInbox.noneText' | translate)">
+        <select tableFilter data-source [attr.aria-label]="'governanceInbox.kind' | translate" (change)="narrow($any($event.target).value)">
+          <option value="" [selected]="!chosen()">{{ 'governanceInbox.everyKind' | translate }}</option>
+          @for (one of sources; track one) { <option [value]="one" [selected]="one === chosen()">{{ 'governanceInbox.source.' + one | translate }}</option> }
+        </select>
+        <ng-template [baseCell]="found.value()?.items" column="record_id" let-row>
+          <span class="cell-body">@if (row.record_id) { <xrm-record-name [entity]="row.entity" [id]="row.record_id" link /> } @else { <span>{{ 'governanceInbox.everyRecord' | translate }}</span> }
+            <span class="cell-muted">{{ types.label(row.entity) }}</span></span>
+        </ng-template>
+        <ng-template [baseCell]="found.value()?.items" column="detail" let-row>
+          <span dir="auto">{{ inWords(row) }}</span>@if (row.related_id) { &ngsp;<xrm-record-name [entity]="row.entity" [id]="row.related_id" link /> }
+        </ng-template>
+        <ng-template [baseCell]="found.value()?.items" column="due_at" let-row><xrm-due-day [at]="row.due_at" /></ng-template>
+        <ng-template [baseRowActions]="found.value()?.items" let-row>
+          @let page = pageOf(row);
+          @if (row.source === 'quality_issue') {
+            <xrm-problem-menu [problem]="row.id" [what]="about(row)" (moved)="moved($event)" (refused)="refused($event)">
+              @if (page) { <a role="menuitem" data-open [routerLink]="row.link | address">{{ 'governanceInbox.openIn' | translate: { page } }}</a> }
+            </xrm-problem-menu>
+          } @else if (page) {
+            <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn icon-btn-small" testId="inbox-menu" [label]="'ui.moreActions' | translate">
+              <a role="menuitem" data-open [routerLink]="row.link | address">{{ 'governanceInbox.openIn' | translate: { page } }}</a>
+            </base-menu>
           }
-        </ul>
-      }
-    }
+        </ng-template>
+      </base-data-table>
+    </section>
   `,
 })
-export class StewardInboxComponent implements OnInit {
-  private readonly lang = inject(LangService);
+export class StewardInboxComponent {
   private readonly sdk = inject(SdkService);
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly fields = inject(FieldNames);
+  private readonly names = inject(RecordNames);
+  private readonly menu = inject(MenuService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  protected readonly types = inject(EntityNames);
 
-  readonly items = signal<InboxItem[] | null>(null);
-  readonly error = signal<string | null>(null);
+  /** The only kind of work to show, from the address. */
+  readonly source = input<string>();
 
-  ngOnInit(): void {
-    this.sdk.getAllPages<InboxItem>('/api/v1/governance/inbox').subscribe({
-      next: items => this.items.set(items),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
+  protected readonly sources = SOURCES;
+  protected readonly size = PAGE;
+  protected readonly chosen = computed(() => SOURCES.find(one => one === this.source()) ?? null);
+  protected readonly page = linkedSignal({ source: this.chosen, computation: () => 1 });
+  private readonly turn = signal(0);
+  protected readonly found = answerTo(() => ({ source: this.chosen(), page: this.page(), turn: this.turn() }), ({ source, page }) =>
+    this.sdk.get<Page<Waiting>>('/api/v1/governance/inbox', { query: { ...(source && { source }), page, page_size: PAGE } }));
+  protected readonly done = signal<string | null>(null);
+  protected readonly failed = signal<string | null>(null);
+
+  protected readonly columns = computed<DataColumn<Waiting>[]>(() => {
+    const say = (key: string) => this.lang.translate(`governanceInbox.${key}`);
+    return [
+      { key: 'source', label: say('kind'), value: row => say(`source.${row.source}`) },
+      { key: 'record_id', label: say('record') },
+      { key: 'detail', label: say('detail') },
+      { key: 'since', label: say('since'), kind: 'day', wideOnly: true },
+      { key: 'due_at', label: say('due') },
+    ];
+  });
+
+  protected inWords({ source, entity, detail, field }: Waiting): string {
+    if (source === 'duplicate') return this.lang.translate('governanceInbox.alike', { share: this.format.percent(Number(detail)) });
+    return field ? this.lang.translate('dataQuality.problem.missing', { field: this.fields.of(entity, field) }) : detail;
   }
+
+  /** "Email is empty (Acme)", over the question why it stays so. */
+  protected about(row: Waiting): string {
+    const [problem, record] = [this.inWords(row), this.names.record(row.entity, row.record_id)];
+    return record ? this.lang.translate('dataQuality.problem.of', { problem, record }) : problem;
+  }
+
+  /** The name of the page that handles it, when this person may open that page. */
+  protected pageOf({ link }: Waiting): string | null {
+    const address = (route: string) => route.split('?')[0];
+    return this.menu.pages().find(page => address(page.route) === address(link))?.name ?? null;
+  }
+
+  protected narrow(source: string): void {
+    this.done.set(null);
+    this.failed.set(null);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { source: source || null }, queryParamsHandling: 'merge' });
+  }
+
+  protected moved(state: ProblemState): void {
+    this.failed.set(null);
+    this.done.set(this.lang.translate(`dataQuality.moved.${state}`));
+    this.reload();
+  }
+
+  protected refused(text: string): void {
+    this.done.set(null);
+    this.failed.set(text);
+  }
+
+  protected reload(): void { this.turn.update(turn => turn + 1); }
 }

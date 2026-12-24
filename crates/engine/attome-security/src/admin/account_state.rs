@@ -236,20 +236,14 @@ pub(super) async fn disable_user(
     set_user_active(&state, &ctx, user_id, false).await
 }
 
-/// L3-T4: the data-governance roles `user` holds, as `<role> of <domain>`:
-/// a domain's steward or deputy (`data_domain`) and the owner and steward
-/// roles of L3-T2 (`governance_role`), live domains only.
+/// L3-T4: the data-governance roles `user` holds (`governance_role`), as
+/// `<role> of <domain>`, live domains only.
 async fn governance_roles_of(db: &sqlx::PgPool, user: Uuid) -> Result<Vec<String>, AppError> {
     sqlx::query_scalar(
-        "SELECT held FROM ( \
-             SELECT r.role || ' of ' || d.name AS held FROM governance_role r \
-               JOIN data_domain d ON d.id = r.domain_ref \
-              WHERE r.user_id = $1 AND d.is_deleted = false \
-             UNION \
-             SELECT 'steward of ' || name FROM data_domain WHERE steward_ref = $1 AND is_deleted = false \
-             UNION \
-             SELECT 'deputy of ' || name FROM data_domain WHERE deputy_ref = $1 AND is_deleted = false \
-         ) roles ORDER BY held",
+        "SELECT r.role || ' of ' || d.name AS held FROM governance_role r \
+           JOIN data_domain d ON d.id = r.domain_ref \
+          WHERE r.user_id = $1 AND d.is_deleted = false \
+          ORDER BY held",
     )
     .bind(user)
     .fetch_all(db)

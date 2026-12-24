@@ -9,8 +9,9 @@
 //! describes the whole feature.
 //!
 //! L2-T4: issues carry an owner (the domain steward or the record owner,
-//! `crate::quality::routing`) and a due date; the owner moves an issue
-//! through its statuses (`PATCH .../issues/{id}`, a reason to accept);
+//! `crate::quality::routing`) and a due date; the owner or whoever looks after
+//! the domain moves an issue through its statuses (`PATCH .../issues/{id}`, a
+//! reason to accept) and scoring closes the ones that no longer hold;
 //! `metadata.read` holders list the issues of records they may read; and
 //! rules and targets (weights, threshold, timeliness, record scoring, issue
 //! due days) are authored here, each change a Configuration security event.
@@ -19,11 +20,13 @@ use attome_audit::security::{MandatoryCategory, SecurityEvent, write_security_ev
 use attome_audit::{
     AuditCategory, AuditEvent, AuditOperation, AuditRequestContext, AuditSource, audit_service,
 };
+use attome_compliance::steward_inbox;
 use attome_core::EngineState;
 use attome_records::entity_crud;
 use attome_security::SecurityContextExt;
-use attome_server::authz::{Authorized, Privilege, SelfService, area};
+use attome_server::authz::{AdminArea, Authorized, Privilege, SelfService, area};
 use attome_server::capability::{Available, BatchJobs};
+use attome_server::security::SecurityContext;
 use attome_types::{AppError, ErrorResponse, PaginatedResponse};
 use attome_types::{DEFAULT_PAGE_SIZE, PageBase, PageWindow};
 use axum::{
@@ -37,7 +40,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-const DIMENSIONS: [&str; 2] = ["completeness", "uniqueness"];
+/// The dimensions whose failing checks open issues.
+const ISSUE_DIMENSIONS: [&str; 2] = ["completeness", "uniqueness"];
 
 // ── Scores ───────────────────────────────────────────────────────────────
 
@@ -141,9 +145,8 @@ async fn list_scores(
 struct ScoreHistoryQuery {
     /// Only this entity (its logical name).
     entity: String,
-    /// Must be one of `DIMENSIONS` — validated below rather than by the
-    /// column CHECK constraint alone, so a bad value gets a 422 instead of a
-    /// masked-internal 500 from a constraint violation.
+    /// `completeness`, `uniqueness`, `validity`, `consistency`, `timeliness`
+    /// or `overall`.
     dimension: String,
     /// One-based: page 1 is the first page.
     #[param(minimum = 1)]
@@ -175,9 +178,13 @@ async fn score_history(
     _ctx: Authorized<Privilege<area::DataModel>>,
     Query(q): Query<ScoreHistoryQuery>,
 ) -> Result<Json<PaginatedResponse<QualityScoreView>>, AppError> {
-    if !DIMENSIONS.contains(&q.dimension.as_str()) {
+    if q.dimension != "overall"
+        && crate::quality::dimensions::Dimension::parse(&q.dimension).is_none()
+    {
         return Err(AppError::Validation(
-            "dimension must be one of: completeness, uniqueness".into(),
+            "dimension must be one of: completeness, uniqueness, validity, consistency, \
+             timeliness, overall"
+                .into(),
         ));
     }
     let PageWindow {
@@ -246,8 +253,8 @@ struct ListIssuesQuery {
     entity: Option<String>,
     /// Only this quality dimension.
     dimension: Option<String>,
-    /// `open`, `in_progress`, `fixed`, `accepted` or `resolved`. Omit for
-    /// every status.
+    /// `open`, `in_progress`, `fixed`, `accepted` or `resolved`; several are
+    /// separated by commas (`open,in_progress`). Omit for every status.
     status: Option<String>,
     /// L2-T4: only the issues this person owns.
     owner_id: Option<Uuid>,
@@ -263,8 +270,7 @@ struct ListIssuesQuery {
 /// `GET /api/v1/admin/data/quality/issues` — `metadata.read` (L2-T4): an
 /// administrator sees every issue; anyone else the issues of entities they
 /// may read, without the records they may not read, and a total that counts
-/// only those (L2-T10). A UI requests `status=open` for the steward queue
-/// view.
+/// only those (L2-T10). Newest first.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/data/quality/issues",
@@ -283,12 +289,19 @@ async fn list_issues(
     ctx: Authorized<Privilege<crate::data_profile_admin::MetadataRead>>,
     Query(q): Query<ListIssuesQuery>,
 ) -> Result<Json<PaginatedResponse<QualityIssueView>>, AppError> {
-    if let Some(s) = &q.status
-        && !crate::quality::routing::STATUSES.contains(&s.as_str())
+    let statuses: Option<Vec<String>> = q
+        .status
+        .as_deref()
+        .map(|s| s.split(',').map(|one| one.trim().to_owned()).collect());
+    let known = crate::quality::routing::STATUSES;
+    if statuses
+        .iter()
+        .flatten()
+        .any(|s| !known.contains(&s.as_str()))
     {
         return Err(AppError::Validation(format!(
             "status must be one of: {}",
-            crate::quality::routing::STATUSES.join(", ")
+            known.join(", ")
         )));
     }
     // L2-T4: the entities the caller may read (every one for an admin).
@@ -302,7 +315,7 @@ async fn list_issues(
             .collect()
     });
     if let Some(d) = &q.dimension
-        && !DIMENSIONS.contains(&d.as_str())
+        && !ISSUE_DIMENSIONS.contains(&d.as_str())
     {
         return Err(AppError::Validation(
             "dimension must be one of: completeness, uniqueness".into(),
@@ -379,18 +392,18 @@ async fn list_issues(
     let filters = format!(
         "WHERE ($1::text IS NULL OR entity_logicalname = $1) \
            AND ($2::text IS NULL OR dimension = $2) \
-           AND ($3::text IS NULL OR status = $3) \
+           AND ($3::text[] IS NULL OR status = ANY($3)) \
            AND ($4::uuid IS NULL OR owner_id = $4) {visible}"
     );
     let list_sql = format!(
         "SELECT {ISSUE_COLUMNS} FROM quality_issue {filters} \
-          ORDER BY detected_at DESC OFFSET ${next} LIMIT ${}",
+          ORDER BY detected_at DESC, id DESC OFFSET ${next} LIMIT ${}",
         next + 1
     );
     let mut list = sqlx::query_as::<_, QualityIssueView>(&list_sql)
         .bind(&q.entity)
         .bind(&q.dimension)
-        .bind(&q.status)
+        .bind(&statuses)
         .bind(q.owner_id);
     if readable.is_some() {
         list = list.bind(&full);
@@ -440,7 +453,7 @@ async fn list_issues(
     let mut count = sqlx::query_scalar::<_, i64>(&count_sql)
         .bind(&q.entity)
         .bind(&q.dimension)
-        .bind(&q.status)
+        .bind(&statuses)
         .bind(q.owner_id);
     if readable.is_some() {
         count = count.bind(&full);
@@ -456,93 +469,6 @@ async fn list_issues(
     Ok(Json(PaginatedResponse::new(items, total, page, page_size)))
 }
 
-/// Resolve a quality issue
-///
-/// `POST /api/v1/admin/data/quality/issues/{id}/resolve` — `system.admin`
-/// only. Marks one issue resolved once a steward has fixed (or accepted) the
-/// underlying record — the sweep never reopens a resolved issue on its own
-/// (see migration `0387`'s comment: the upsert's conflict target covers
-/// every status, not just `open`), so this is the only way a resolved issue
-/// re-enters the `open` state is a fresh sweep tick re-detecting the same
-/// (entity, period, dimension, record, field) combination in a *later*
-/// period, a new row rather than a mutation of this one.
-#[utoipa::path(
-    post,
-    path = "/api/v1/admin/data/quality/issues/{id}/resolve",
-    tag = "admin",
-    params(("id" = Uuid, Path, description = "The issue")),
-    responses(
-        (status = 204, description = "Issue marked resolved"),
-        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
-        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
-        (status = 404, description = "Issue not found", body = ErrorResponse),
-        (status = 409, description = "Issue already resolved", body = ErrorResponse),
-    ),
-    security(("session_cookie" = []), ("api_key" = [])),
-    extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(AuditCategory::Entity, AuditOperation::Update)])))),
-)]
-async fn resolve_issue(
-    State(state): State<EngineState>,
-    ctx: Authorized<Privilege<area::DataModel>>,
-    Path(id): Path<Uuid>,
-) -> Result<StatusCode, AppError> {
-    let row: Option<(String, String)> =
-        sqlx::query_as("SELECT status, entity_logicalname FROM quality_issue WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&state.base.db)
-            .await
-            .map_err(AppError::internal)?;
-    let entity_logicalname = match row {
-        None => return Err(AppError::NotFound),
-        Some((status, _)) if status == "resolved" => {
-            return Err(AppError::Conflict("this issue is already resolved"));
-        }
-        Some((_, entity_logicalname)) => entity_logicalname,
-    };
-
-    let mut tx = attome_db::tx::begin(&state.base.db).await?;
-    let result = sqlx::query(
-        "UPDATE quality_issue SET status = 'resolved', resolved_at = NOW() \
-         WHERE id = $1 AND status = 'open'",
-    )
-    .bind(id)
-    .execute(&mut *tx)
-    .await
-    .map_err(AppError::internal)?;
-    if result.rows_affected() == 0 {
-        // Lost a race against a concurrent resolve between the read above
-        // and this write — same outcome as having observed it resolved.
-        return Err(AppError::Conflict("this issue is already resolved"));
-    }
-    let (user_ctx, org_ref) = entity_crud::fetch_audit_ctx(&state, ctx.user_id).await;
-    audit_service(&state)
-        .write_in_tx(
-            &mut tx,
-            AuditEvent {
-                organization_ref: org_ref,
-                category: AuditCategory::Entity,
-                entity_name: Some(entity_logicalname),
-                record_id: Some(id),
-                operation: AuditOperation::Update,
-                version_before: None,
-                version_after: None,
-                user_context: user_ctx,
-                changed_on: Utc::now(),
-                source: AuditSource::Api,
-                request_context: AuditRequestContext::default(),
-                correlation_id: None,
-                batch_id: None,
-                event_name: Some("quality_issue_resolved".to_owned()),
-                event_comment: None,
-                changed_fields: vec![],
-                snapshot_json: None,
-            },
-        )
-        .await?;
-    attome_db::tx::commit(tx).await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
 // ── L2-T4: issue workflow ────────────────────────────────────────────────
 
 /// A status change of one issue.
@@ -554,17 +480,22 @@ struct UpdateIssueBody {
     accepted_reason: Option<String>,
 }
 
-/// The caller may work `owner`'s issue on `entity`: an administrator, or the
-/// issue's owner while they may still read the entity.
-fn require_issue_editor(
-    ctx: &attome_server::security::SecurityContext,
+/// The caller may change an issue on `entity`: an administrator of the data
+/// model, or, while they may read the entity, the issue's owner and whoever
+/// looks after its data domain.
+async fn require_issue_editor(
+    state: &EngineState,
+    ctx: &SecurityContext,
     owner: Option<Uuid>,
     entity: &str,
 ) -> Result<(), AppError> {
-    if ctx.is_admin {
+    if AdminArea::DataModel.held_by(ctx) {
         return Ok(());
     }
-    if owner == Some(ctx.user_id) && ctx.require(entity, "read").is_ok() {
+    if ctx.require(entity, "read").is_ok()
+        && (owner == Some(ctx.user_id)
+            || steward_inbox::looks_after(&state.base.db, ctx.user_id, entity).await?)
+    {
         Ok(())
     } else {
         Err(AppError::Forbidden)
@@ -573,8 +504,10 @@ fn require_issue_editor(
 
 /// Update a quality issue
 ///
-/// `PATCH /api/v1/admin/data/quality/issues/{id}`: the issue's owner (or an
-/// administrator) moves it through its statuses; accepting needs a reason.
+/// `PATCH /api/v1/admin/data/quality/issues/{id}`: the issue's owner, whoever
+/// looks after the entity's data domain, or an administrator of the data model
+/// moves it through its statuses; accepting needs a reason. The change is in
+/// the history of the record the issue is about.
 #[utoipa::path(
     patch,
     path = "/api/v1/admin/data/quality/issues/{id}",
@@ -585,7 +518,7 @@ fn require_issue_editor(
     responses(
         (status = 204, description = "The issue's status changed"),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
-        (status = 403, description = "Neither the issue's owner nor an administrator", body = ErrorResponse),
+        (status = 403, description = "Neither the issue's owner, a steward of its data domain nor an administrator", body = ErrorResponse),
         (status = 404, description = "Issue not found", body = ErrorResponse),
         (status = 422, description = "Unknown status, or accepted without a reason", body = ErrorResponse),
     ),
@@ -600,14 +533,15 @@ async fn update_issue(
 ) -> Result<StatusCode, AppError> {
     crate::quality::routing::check_change(&body.status, body.accepted_reason.as_deref())
         .map_err(AppError::Validation)?;
-    let row: Option<(String, Option<Uuid>)> =
-        sqlx::query_as("SELECT entity_logicalname, owner_id FROM quality_issue WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&state.base.db)
-            .await
-            .map_err(AppError::internal)?;
-    let (entity_logicalname, owner) = row.ok_or(AppError::NotFound)?;
-    require_issue_editor(&ctx, owner, &entity_logicalname)?;
+    let row: Option<(String, Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT entity_logicalname, record_id, owner_id FROM quality_issue WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    let (entity_logicalname, record_id, owner) = row.ok_or(AppError::NotFound)?;
+    require_issue_editor(&state, &ctx, owner, &entity_logicalname).await?;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let changed = sqlx::query(
         "UPDATE quality_issue SET status = $2, \
@@ -634,7 +568,7 @@ async fn update_issue(
                 organization_ref: org_ref,
                 category: AuditCategory::Entity,
                 entity_name: Some(entity_logicalname),
-                record_id: Some(id),
+                record_id: Some(record_id),
                 operation: AuditOperation::Update,
                 version_before: None,
                 version_after: None,
@@ -1120,8 +1054,8 @@ async fn list_targets(
 /// Set a quality target
 ///
 /// `PUT /api/v1/admin/data/quality/targets/{entity}` — `system.admin` only.
-/// Sets the entity's weights, threshold, timeliness, record scoring and
-/// issue due days; an absent field keeps its value (or default).
+/// Replaces the entity's target: its weights, threshold, timeliness, record
+/// scoring and issue due days. What is left out has its default.
 #[utoipa::path(
     put,
     path = "/api/v1/admin/data/quality/targets/{entity}",
@@ -1153,11 +1087,10 @@ async fn put_target(
          VALUES ($1, COALESCE($2, '{{}}'::jsonb), COALESCE($3::numeric, 70), $4, \
                  COALESCE($5, false), $6) \
          ON CONFLICT (entity) DO UPDATE SET \
-             dimension_weights = COALESCE($2, quality_target.dimension_weights), \
-             threshold = COALESCE($3::numeric, quality_target.threshold), \
-             timeliness_days = COALESCE($4, quality_target.timeliness_days), \
-             record_scoring = COALESCE($5, quality_target.record_scoring), \
-             issue_sla_days = COALESCE($6, quality_target.issue_sla_days) \
+             dimension_weights = EXCLUDED.dimension_weights, threshold = EXCLUDED.threshold, \
+             timeliness_days = EXCLUDED.timeliness_days, \
+             record_scoring = EXCLUDED.record_scoring, \
+             issue_sla_days = EXCLUDED.issue_sla_days \
          RETURNING {TARGET_COLUMNS}"
     ))
     .bind(&entity_name)
@@ -1380,10 +1313,6 @@ pub fn routes() -> Router<EngineState> {
         )
         .route("/api/v1/admin/data/quality/issues", get(list_issues))
         .route(
-            "/api/v1/admin/data/quality/issues/{id}/resolve",
-            post(resolve_issue),
-        )
-        .route(
             "/api/v1/admin/data/quality/issues/{id}",
             patch(update_issue),
         )
@@ -1412,7 +1341,6 @@ pub fn routes() -> Router<EngineState> {
     list_scores,
     score_history,
     list_issues,
-    resolve_issue,
     update_issue,
     list_rules,
     create_rule,

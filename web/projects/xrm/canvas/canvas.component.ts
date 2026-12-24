@@ -207,7 +207,7 @@ export class PartDirective<T> {
     .cv-on:not(.cv-root) { outline-color: var(--color-accent); }
     .cv-tools { position: absolute; inset-block-start: -1rem; inset-inline-end: .5rem; z-index: 2; display: inline-flex; border-radius: var(--radius); background: var(--color-accent); color: var(--color-on-accent); box-shadow: var(--shadow-pop); cursor: default; }
     .cv-tools button { display: inline-grid; place-items: center; inline-size: 2rem; block-size: 1.75rem; padding: 0; border: 0; border-radius: var(--radius); background: none; color: inherit; font-size: 1rem; cursor: pointer; }
-    .cv-tools button:hover:not(:disabled) { background: rgb(255 255 255 / .2); }
+    .cv-tools button:hover:not(:disabled) { background: color-mix(in srgb, currentcolor 20%, transparent); }
     .cv-tools button:focus-visible { outline: 2px solid currentcolor; outline-offset: -3px; }
     .cv-tools button:disabled { opacity: .45; cursor: default; }
     .cv-presence { position: absolute; inset-block-start: -.625rem; inset-inline-start: .5rem; z-index: 2; padding-inline: .5rem; border-radius: var(--radius-round); background: var(--color-warning-soft); color: var(--color-text-primary); font-size: var(--text-note); }

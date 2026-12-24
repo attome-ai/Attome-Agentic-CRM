@@ -9,7 +9,7 @@ export type { LinkedRecord } from './linked-list.component';
 export type { RecordRef } from './any-record-picker.component';
 export { RecordPickerComponent } from './record-picker.component';
 export { RecordSearch } from './record-search';
-export { FieldPickerComponent, TypePickerComponent } from './type-pickers.component';
+export { FieldPickerComponent, TypePickerComponent, TypesPickerComponent } from './type-pickers.component';
 export { MentionNames } from './mention-names';
 export { PeoplePickerComponent } from './people-picker.component';
 export { AddRecordComponent } from './add-record.component';

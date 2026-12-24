@@ -1773,12 +1773,10 @@ async fn dispatch_platform_job(
                     subject: Some(format!("Overdue governance work in {}", notice.domain)),
                     body_html: None,
                     body_text: Some(format!(
-                        "{} item(s) in the {} data domain have waited more than {} days in the steward's inbox.",
-                        notice.items,
-                        notice.domain,
-                        attome_compliance::steward_inbox::OVERDUE_DAYS
+                        "{} item(s) in the {} data domain are overdue in the stewards' inbox.",
+                        notice.items, notice.domain
                     )),
-                    route: None,
+                    route: Some("/xrm/admin/governance-inbox".to_owned()),
                     variables: std::collections::HashMap::new(),
                     priority: "normal".to_string(),
                     escalate_after_minutes: None,

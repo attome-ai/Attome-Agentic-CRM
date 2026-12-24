@@ -721,17 +721,10 @@ pub enum EngineJob {
     /// two indexed predicates on every tick rather than replaying an
     /// enqueue-time snapshot of which pages were due.
     ContentScheduledPublishSweep,
-    /// M14 Phase 1 (Data Quality, D-468) — periodic sweep: computes a
-    /// completeness score (`is_required` field metadata + null counts, M12's
-    /// technique) and a uniqueness score (M13's `duplicate_candidate`
-    /// open-candidate count) per active entity, upserting
-    /// `quality_score`/`quality_issue` and raising an M51
-    /// in-app alert when a dimension score crosses a fixed threshold. Bare
-    /// unit variant, same re-derive-current-state shape as `DataMatchSweep`/
-    /// `ContentScheduledPublishSweep` — the handler
-    /// (`attome_server::quality_score::run_sweep`) re-reads every entity's
-    /// current null/duplicate counts on every tick rather than replaying an
-    /// enqueue-time snapshot.
+    /// M14 (Data Quality): the daily run (`attome_api::quality_score::
+    /// run_snapshot`): keeps the day's scores for the trend, scores again the
+    /// entities whose scores age, and tells the stewards of those below their
+    /// target. Scoring itself follows the changes of records (L2-T3).
     DataQualityScoreSweep,
     /// M25 Phase 1 (Report, D-440) — runs one `report_run` row: resolves
     /// `requested_by`'s `SecurityContext` fresh from Postgres

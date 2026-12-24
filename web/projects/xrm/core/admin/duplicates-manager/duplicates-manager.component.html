@@ -1,6 +1,6 @@
 <div class="page-stack">
   <base-page-header [heading]="'duplicatesManager.title' | translate" [lead]="'duplicatesManager.subtitle' | translate">
-    <button type="button" class="btn-primary" data-rule-new (click)="openEditor()"><i class="las la-plus" aria-hidden="true"></i>{{ 'duplicatesManager.newRule' | translate }}</button>
+    <button type="button" class="btn btn-primary" data-rule-new (click)="openEditor()"><i class="las la-plus" aria-hidden="true"></i>{{ 'duplicatesManager.newRule' | translate }}</button>
   </base-page-header>
 
   @if (lastMerge(); as m) {
@@ -14,49 +14,49 @@
 
   <div role="tablist" [attr.aria-label]="'duplicatesManager.title' | translate">
     <button type="button" role="tab" id="duplicates-tab-pairs" aria-controls="duplicates-panel" data-duplicates-tab="pairs"
-            [attr.aria-selected]="tab() === 'pairs'" (click)="tab.set('pairs')">
-      {{ 'duplicatesManager.pairs' | translate }} @if (total()) { <span class="count">{{ format.number(total()) }}</span> }
+            [attr.aria-selected]="shown() === 'pairs'" (click)="show({ tab: null })">
+      {{ 'duplicatesManager.pairs' | translate }} @if (pairs.value()?.total; as count) { <span class="count">{{ format.number(count) }}</span> }
     </button>
     <button type="button" role="tab" id="duplicates-tab-rules" aria-controls="duplicates-panel" data-duplicates-tab="rules"
-            [attr.aria-selected]="tab() === 'rules'" (click)="tab.set('rules')">
-      {{ 'duplicatesManager.rules' | translate }} @if (rules()?.length; as count) { <span class="count">{{ format.number(count) }}</span> }
+            [attr.aria-selected]="shown() === 'rules'" (click)="show({ tab: 'rules' })">
+      {{ 'duplicatesManager.rules' | translate }} @if (rules.value()?.items?.length; as count) { <span class="count">{{ format.number(count) }}</span> }
     </button>
   </div>
 
-  <div class="page-stack" role="tabpanel" id="duplicates-panel" [attr.aria-labelledby]="'duplicates-tab-' + tab()">
-    @if (items()?.length || rules()?.length || entityFilter()) {
+  <div class="page-stack" role="tabpanel" id="duplicates-panel" [attr.aria-labelledby]="'duplicates-tab-' + shown()">
+    @if (pairs.value()?.total || rules.value()?.items?.length || type()) {
       <div class="filter-bar">
-        <xrm-type-picker class="search" [value]="entityFilter()" (valueChange)="filterBy($event)"
+        <xrm-type-picker class="search" testId="duplicates-type" [value]="type() ?? null" (valueChange)="show({ type: $event || null })"
                          [placeholder]="'duplicatesManager.allTypes' | translate" [label]="'duplicatesManager.entity' | translate" />
       </div>
     }
 
-    @if (tab() === 'pairs') {
-      <base-data-table testId="duplicate-pairs" sort="-score" [searchable]="false" [label]="'duplicatesManager.pairs' | translate" [columns]="pairColumns()"
-                       [rows]="items()" [error]="error()" [emptyHeading]="'duplicatesManager.empty' | translate"
-                       [emptyText]="(rules()?.length ? 'duplicatesManager.emptyText' : 'duplicatesManager.emptyNoRules') | translate" (retry)="load()">
-        <ng-template [baseCell]="items()" column="record_a" let-pair><xrm-record-name [entity]="pair.entity_logicalname" [id]="pair.record_a" link /></ng-template>
-        <ng-template [baseCell]="items()" column="record_b" let-pair><xrm-record-name [entity]="pair.entity_logicalname" [id]="pair.record_b" link /></ng-template>
-        <ng-template [baseRowActions]="items()" let-pair>
+    @if (shown() === 'pairs') {
+      <base-data-table testId="duplicate-pairs" [label]="'duplicatesManager.pairs' | translate" [columns]="pairColumns()" [rows]="pairs.value()?.items" [error]="pairs.error()"
+                       [total]="pairs.value()?.total ?? 0" [at]="page()" [pageSize]="size" (turned)="page.set($event)" [emptyHeading]="'duplicatesManager.empty' | translate"
+                       [emptyText]="(rules.value()?.items?.length ? 'duplicatesManager.emptyText' : 'duplicatesManager.emptyNoRules') | translate" (retry)="load()">
+        <ng-template [baseCell]="pairs.value()?.items" column="record_a" let-pair><xrm-record-name [entity]="pair.entity_logicalname" [id]="pair.record_a" link /></ng-template>
+        <ng-template [baseCell]="pairs.value()?.items" column="record_b" let-pair><xrm-record-name [entity]="pair.entity_logicalname" [id]="pair.record_b" link /></ng-template>
+        <ng-template [baseRowActions]="pairs.value()?.items" let-pair>
           <button type="button" class="btn btn-sm" data-pair-merge (click)="merging.set(pair)">{{ 'duplicatesManager.merge' | translate }}</button>
-          <base-menu [label]="'ui.actions' | translate" icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn">
+          <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn icon-btn-small" [label]="'ui.moreActions' | translate">
             <button type="button" role="menuitem" data-pair-explain (click)="explain(pair)"><i class="las la-question-circle" aria-hidden="true"></i>{{ 'duplicatesManager.explain' | translate }}</button>
             <button type="button" role="menuitem" data-pair-dismiss (click)="dismissing.set(pair)"><i class="las la-times" aria-hidden="true"></i>{{ 'duplicatesManager.notAMatch' | translate }}</button>
           </base-menu>
         </ng-template>
       </base-data-table>
-      @if (stats().length) {
+      @if (stats.value(); as counts) {
         <p class="hint" data-duplicate-stats>
-          @for (s of stats(); track s.entity; let last = $last) {
+          @for (s of counts; track s.entity; let last = $last) {
             {{ 'duplicatesManager.statsRow' | translate: { entity: (s.entity | entityName), open: format.number(s.open), merged: format.number(s.merged), dismissed: format.number(s.dismissed) } }}@if (!last) { <br /> }
           }
         </p>
       }
     } @else {
-      <base-data-table testId="duplicate-rules" sort="name" [label]="'duplicatesManager.rules' | translate" [columns]="ruleColumns()" [rows]="rules()"
-                       [error]="rulesError()" [emptyHeading]="'duplicatesManager.noRules' | translate" [emptyText]="'duplicatesManager.noRulesText' | translate" (retry)="load()">
+      <base-data-table testId="duplicate-rules" sort="name" [label]="'duplicatesManager.rules' | translate" [columns]="ruleColumns()" [rows]="rules.value()?.items"
+                       [error]="rules.error()" [emptyHeading]="'duplicatesManager.noRules' | translate" [emptyText]="'duplicatesManager.noRulesText' | translate" (retry)="load()">
         <button emptyAction type="button" class="btn" (click)="openEditor()">{{ 'duplicatesManager.newRule' | translate }}</button>
-        <ng-template [baseRowActions]="rules()" let-rule>
+        <ng-template [baseRowActions]="rules.value()?.items" let-rule>
           <button type="button" class="btn btn-sm" data-rule-scan [disabled]="busyId() === rule.id" (click)="scan(rule)">{{ 'duplicatesManager.scan' | translate }}</button>
         </ng-template>
       </base-data-table>
@@ -115,7 +115,7 @@
   </form>
   <ng-container modalActions>
     <button type="button" class="btn" (click)="closeDismiss()">{{ 'duplicatesManager.cancel' | translate }}</button>
-    <button type="submit" class="btn-primary" form="duplicate-dismiss" [disabled]="!!busyId()">{{ 'duplicatesManager.notAMatch' | translate }}</button>
+    <button type="submit" class="btn btn-primary" form="duplicate-dismiss" [disabled]="!!busyId()">{{ 'duplicatesManager.notAMatch' | translate }}</button>
   </ng-container>
 </base-modal>
 
@@ -126,10 +126,8 @@
       <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
     }
     <div class="form-row-2">
-      <label class="field">
-        <span>{{ 'duplicatesManager.entity' | translate }}</span>
-        <xrm-type-picker required [value]="draftEntity()" (valueChange)="chooseType($event)" />
-      </label>
+      <div class="field"><label for="duplicate-rule-type">{{ 'duplicatesManager.entity' | translate }}</label>
+        <xrm-type-picker required inputId="duplicate-rule-type" [value]="draftEntity()" (valueChange)="chooseType($event)" /></div>
       <label class="field">
         <span>{{ 'duplicatesManager.ruleName' | translate }}</span>
         <input type="text" dir="auto" [value]="draftName()" [placeholder]="'duplicatesManager.ruleNamePlaceholder' | translate" (input)="draftName.set($any($event.target).value)" />
@@ -140,10 +138,8 @@
       <legend>{{ 'duplicatesManager.ruleFields' | translate }}</legend>
       @for (f of draftFields(); track $index; let i = $index) {
         <div class="rule-field">
-          <label class="field">
-            <span>{{ 'duplicatesManager.fieldName' | translate }}</span>
-            <xrm-field-picker [entity]="draftEntity()" [value]="f.field" (valueChange)="setField(i, { field: $event ?? '' })" />
-          </label>
+          <div class="field"><label [for]="'duplicate-rule-field-' + i">{{ 'duplicatesManager.fieldName' | translate }}</label>
+            <xrm-field-picker [inputId]="'duplicate-rule-field-' + i" [entity]="draftEntity()" [value]="f.field" (valueChange)="setField(i, { field: $event ?? '' })" /></div>
           <label class="field">
             <span>{{ 'duplicatesManager.comparator' | translate }}</span>
             <select data-rule-comparator (change)="setField(i, { comparator: $any($event.target).value })">
@@ -202,6 +198,6 @@
   <ng-container modalActions>
     <button type="button" class="btn" (click)="editorOpen.set(false)">{{ 'duplicatesManager.cancel' | translate }}</button>
     <button type="button" class="btn" data-rule-preview [disabled]="!canSubmitRule()" (click)="previewRule()">{{ 'duplicatesManager.previewRule' | translate }}</button>
-    <button type="submit" class="btn-primary" form="duplicate-rule" data-rule-save [disabled]="!canSubmitRule() || !rulePreview()">{{ 'duplicatesManager.saveRule' | translate }}</button>
+    <button type="submit" class="btn btn-primary" form="duplicate-rule" data-rule-save [disabled]="!canSubmitRule() || !rulePreview()">{{ 'duplicatesManager.saveRule' | translate }}</button>
   </ng-container>
 </base-modal>

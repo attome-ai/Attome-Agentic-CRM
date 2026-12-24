@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { LangService, LocalFormat, MomentPipe, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent, PagerComponent, StatusComponent } from '@attome/base/ui';
+import { MessageComponent, PageHeaderComponent, PagerComponent } from '@attome/base/ui';
 import { REPORT_ITEM_KINDS, REPORT_ITEM_STATUSES, ReleaseReportService, type ReportItemKind, type ReportItemStatus, type ReportItemView } from '@attome/xrm/core/admin/data';
 import { TypePickerComponent } from '@attome/xrm/core/entity/pickers';
 import { answerTo } from '@attome/xrm/core/query/data';
@@ -19,7 +19,7 @@ const PAGE_SIZE = 25;
   selector: 'xrm-release-report-detail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MessageComponent, MomentPipe, PageHeaderComponent, PagerComponent, ReportItemComponent, StatusComponent, TranslatePipe, TypePickerComponent],
+  imports: [MessageComponent, MomentPipe, PageHeaderComponent, PagerComponent, ReportItemComponent, TranslatePipe, TypePickerComponent],
   template: `
     <section class="page-stack">
       <base-page-header crumbLink="/xrm/admin/release-reports" [crumb]="'releaseReport.title' | translate" [heading]="heading()" [lead]="'releaseReport.noDeadline' | translate" />

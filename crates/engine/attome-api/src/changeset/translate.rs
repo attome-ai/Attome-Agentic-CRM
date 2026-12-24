@@ -736,14 +736,17 @@ mod tests {
             "upsert_data_domain",
             json!({
                 "id": Uuid::now_v7(), "row_version": 3, "created_at": "2026-09-29T00:00:00Z",
-                "name": "Finance", "description": null, "steward_ref": steward,
+                "name": "Finance", "description": null, "parent": "Company", "steward_ref": steward,
                 "entity_ref": Uuid::now_v7(), "owner_layer": "project",
             }),
             &[],
         );
         let mut c = ctx(&row);
         let def = c.portable();
-        assert_eq!(def, json!({ "name": "Finance", "description": null }));
+        assert_eq!(
+            def,
+            json!({ "name": "Finance", "description": null, "parent": "Company" })
+        );
         assert_eq!(c.warnings.len(), 1);
         assert!(c.warnings[0].contains("`steward_ref`"), "{:?}", c.warnings);
     }

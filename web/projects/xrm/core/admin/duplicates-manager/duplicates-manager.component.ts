@@ -1,15 +1,17 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
 import { ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
 import {
   CellDirective, DataColumn, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, PageHeaderComponent, RowActionsDirective,
 } from '@attome/base/ui';
 import {
-  CandidateExplanation, DuplicateCandidate, DuplicateStats, DuplicatesService, MATCH_COMPARATORS,
+  CandidateExplanation, DuplicateCandidate, DuplicatesService, MATCH_COMPARATORS,
   MatchComparator, MatchField, MatchRule, MergeResponse, ON_SAVE_MODES, OnSave, RulePreview,
 } from '@attome/xrm/core/admin/data';
 import { FieldNamePipe, FieldNames } from '@attome/xrm/core/entity/data';
 import { MergeDialogComponent, MergeUndoBarComponent } from '@attome/xrm/core/entity/duplicates';
 import { FieldPickerComponent, TypePickerComponent } from '@attome/xrm/core/entity/pickers';
+import { answerTo } from '@attome/xrm/core/query/data';
 import { EntityNamePipe, EntityNames, RecordNameComponent } from '@attome/xrm/core/shipped-names';
 
 /** Catalogue keys, spelled out so the catalogue coverage check sees each one. */
@@ -32,6 +34,8 @@ const ON_SAVE_KEYS: Record<OnSave, string> = {
   block: 'duplicatesManager.onSave_block',
 };
 
+const PAGE = 50;
+
 /** One field row of the rule editor. */
 interface DraftField {
   field: string;
@@ -41,6 +45,8 @@ interface DraftField {
 
 /**
  * D-432 / M13, A15-T10 — the duplicate review queue, in two tabs.
+ *
+ * `?type=` narrows both to one record type, `?tab=rules` opens the second.
  *
  * - Pairs the sweep and scans found (`duplicate_candidate`, open only): Merge
  *   opens the side-by-side merge dialog (record A stays unless swapped; the
@@ -76,6 +82,8 @@ export class DuplicatesManagerComponent {
   private readonly lang = inject(LangService);
   private readonly fieldNames = inject(FieldNames);
   private readonly typeNames = inject(EntityNames);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   protected readonly format = inject(LocalFormat);
 
   readonly comparators = MATCH_COMPARATORS;
@@ -83,15 +91,18 @@ export class DuplicatesManagerComponent {
   readonly comparatorKey = (c: MatchComparator): string => COMPARATOR_KEYS[c];
   readonly onSaveKey = (m: OnSave): string => ON_SAVE_KEYS[m];
 
-  readonly tab = signal<'pairs' | 'rules'>('pairs');
-  readonly entityFilter = signal('');
-  /** The pairs, best match first; `null` while they load. */
-  readonly items = signal<DuplicateCandidate[] | null>(null);
-  readonly total = signal(0);
-  readonly error = signal('');
-  readonly stats = signal<DuplicateStats[]>([]);
-  readonly rules = signal<MatchRule[] | null>(null);
-  readonly rulesError = signal('');
+  // Both stand in the address.
+  readonly type = input<string>();
+  readonly tab = input<string>();
+  protected readonly shown = computed(() => this.tab() === 'rules' ? 'rules' : 'pairs');
+
+  protected readonly size = PAGE;
+  protected readonly page = linkedSignal({ source: () => this.type(), computation: () => 1 });
+  private readonly turn = signal(0);
+  /** The pairs nobody decided about yet, the most alike first. */
+  protected readonly pairs = answerTo(() => ({ type: this.type(), page: this.page(), turn: this.turn() }), ({ type, page }) => this.svc.listCandidates(page, PAGE, 'open', type));
+  protected readonly stats = answerTo(() => `${this.type() ?? ''} ${this.turn()}`, () => this.svc.stats(this.type()));
+  protected readonly rules = answerTo(() => `${this.type() ?? ''} ${this.turn()}`, () => this.svc.listMatchRules(1, 200, this.type()));
   readonly busyId = signal<string | null>(null);
   /** What came of the last thing done here. */
   readonly note = signal<{ text: string; failed: boolean } | null>(null);
@@ -143,29 +154,10 @@ export class DuplicatesManagerComponent {
   readonly editorError = signal<string | null>(null);
   readonly canSubmitRule = computed(() => !!this.draftEntity() && this.draftFields().some(f => f.field) && !this.editorBusy());
 
-  constructor() { this.load(); }
+  load(): void { this.turn.update(turn => turn + 1); }
 
-  load(): void {
-    const entity = this.entityFilter() || undefined;
-    this.items.set(null);
-    this.rules.set(null);
-    this.error.set('');
-    this.rulesError.set('');
-    this.svc.listCandidates(1, 200, 'open', entity).subscribe({
-      next: page => { this.items.set(page.items); this.total.set(page.total); },
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
-    this.svc.stats(entity).subscribe({ next: s => this.stats.set(s), error: () => this.stats.set([]) });
-    this.svc.listMatchRules(1, 200, entity).subscribe({
-      next: page => this.rules.set(page.items),
-      error: (e: ApiError) => this.rulesError.set(this.lang.errorText(e)),
-    });
-  }
-
-  filterBy(entity: string | null): void {
-    if ((entity ?? '') === this.entityFilter()) return;
-    this.entityFilter.set(entity ?? '');
-    this.load();
+  protected show(queryParams: { type?: string | null; tab?: 'rules' | null }): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: 'merge' });
   }
 
   // ── Pairs ────────────────────────────────────────────────────────────────
@@ -231,7 +223,7 @@ export class DuplicatesManagerComponent {
     this.editorOpen.set(true);
     this.editorError.set(null);
     this.rulePreview.set(null);
-    if (!this.draftEntity()) this.draftEntity.set(this.entityFilter());
+    if (!this.draftEntity()) this.draftEntity.set(this.type() ?? '');
   }
 
   chooseType(entity: string | null): void {
@@ -306,7 +298,7 @@ export class DuplicatesManagerComponent {
         this.editorOpen.set(false);
         this.draftName.set('');
         this.chooseType('');
-        this.tab.set('rules');
+        this.show({ tab: 'rules' });
         this.load();
       },
       error: (e: ApiError) => this.refuse(this.lang.errorText(e)),

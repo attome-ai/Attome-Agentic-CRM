@@ -22,7 +22,7 @@ const SHOWN = 50;
   template: `
     <base-modal [open]="open()" [heading]="heading()" testId="choose-records" (closed)="closed.emit()">
       <div class="field-stack">
-        <input #text type="search" autofocus [attr.aria-label]="'ui.search' | translate" [placeholder]="'ui.search' | translate"
+        <input #text type="search" [attr.aria-label]="'ui.search' | translate" [placeholder]="'ui.search' | translate"
                (input)="look(text.value)" (keydown.enter)="$event.preventDefault()">
         @if (failed() || problem(); as why) {
           <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ why }}</p>

@@ -112,7 +112,7 @@ export const ARABIC_SIDEBAR_LABELS: Readonly<Record<string, string>> = {
   'Search lab': 'مختبر البحث', 'Compliance': 'الامتثال', 'Audit search': 'البحث في سجل التدقيق',
   'Audit log': 'سجل التدقيق', 'What is audited': 'ما يخضع للتدقيق',
   'Personal data requests': 'طلبات البيانات الشخصية', 'Legal holds': 'الحجوزات القانونية',
-  'Data domains': 'مجالات البيانات', 'Record type settings': 'إعدادات أنواع السجلات',
+  'Record type settings': 'إعدادات أنواع السجلات',
   'Data governance': 'حوكمة البيانات', 'Governance domains': 'مجالات الحوكمة',
   'Stewards\' inbox': 'وارد أمناء البيانات', 'Governance coverage': 'تغطية الحوكمة',
   'Risk and controls': 'المخاطر والضوابط', 'Control matrix': 'مصفوفة الضوابط', 'Internal audit': 'التدقيق الداخلي',

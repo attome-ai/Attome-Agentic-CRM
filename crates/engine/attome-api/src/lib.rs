@@ -269,10 +269,8 @@ pub mod quality_admin;
 pub mod quality_arabic;
 /// L2-T5: data-quality fix transforms (pure).
 pub mod quality_fixes;
-/// M14 Phase 1 (Data Quality) — the scoring sweep
-/// (`EngineJob::DataQualityScoreSweep`'s handler). `pub` only for
-/// `run_sweep`, which `crates/server/src/jobs.rs` calls; everything else
-/// stays module-private, same shape as `duplicates_match`.
+/// M14 (Data Quality): scoring. `pub` only for `run_snapshot`, the daily
+/// job (`EngineJob::DataQualityScoreSweep`).
 pub mod quality_score;
 /// `POST /api/v1/names`: names for the ids a page holds.
 mod record_names;
@@ -328,6 +326,7 @@ pub mod stage_process_api;
 mod storage_local;
 mod system;
 mod system_health;
+mod system_names;
 pub mod table_health;
 /// Core platform tagging (`tag_category`/`tag_item`) — see that
 /// module's own doc comment. No `EngineModel`/licence gate, same posture as

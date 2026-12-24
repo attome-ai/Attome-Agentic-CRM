@@ -25,6 +25,8 @@ export interface DataColumn<T> {
   readonly currency?: (row: T) => string | null | undefined;
   /** A second, quieter line. */
   readonly note?: (row: T) => Shown;
+  /** How many levels under another row this one sits, for rows given in the order of a tree; sorted or searched, they stand side by side. */
+  readonly indent?: (row: T) => number;
   /** Where the cell leads; an address may carry a `?…`. */
   readonly link?: (row: T) => string | readonly unknown[] | null | undefined;
   readonly tone?: (row: T) => Tone;
@@ -158,7 +160,7 @@ export class PagerComponent {
                     @if (cellOf(column.key); as cell) {
                       <ng-container [ngTemplateOutlet]="cell" [ngTemplateOutletContext]="{ $implicit: row }" />
                     } @else {
-                      <span class="cell-body">
+                      <span class="cell-body" [style.padding-inline-start.rem]="indentOf(column, row)">
                         @if (column.link?.(row); as link) {
                           <a class="cell-link" [routerLink]="$any(link | address)" dir="auto">{{ text(column, row) }}</a>
                         } @else if (column.kind === 'status') {
@@ -294,6 +296,10 @@ export class DataTableComponent<T extends object> {
 
   cellOf(key: string): TemplateRef<{ $implicit: T }> | null {
     return this.cells().find(c => c.column() === key)?.template ?? null;
+  }
+
+  indentOf(column: DataColumn<T>, row: T): number | null {
+    return column.indent && !this.sortKey() && !this.query() ? column.indent(row) * 1.25 || null : null;
   }
 
   isAmount(column: DataColumn<T>): boolean {

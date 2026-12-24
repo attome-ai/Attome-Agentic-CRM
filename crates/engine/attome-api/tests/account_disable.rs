@@ -741,13 +741,20 @@ fn deactivation_blocked_while_governance_roles_held() {
         let app = full_app(system);
         let domain_name = format!("Disable domain {}", Uuid::now_v7().simple());
         let domain: Uuid = sqlx::query_scalar(
-            "INSERT INTO data_domain (name, owner_layer, steward_ref) VALUES ($1, 'customer', $2) RETURNING id",
+            "INSERT INTO data_domain (name, owner_layer) VALUES ($1, 'customer') RETURNING id",
         )
         .bind(&domain_name)
-        .bind(target_id)
         .fetch_one(&db)
         .await
         .expect("seed a domain");
+        sqlx::query(
+            "INSERT INTO governance_role (domain_ref, user_id, role) VALUES ($1, $2, 'steward')",
+        )
+        .bind(domain)
+        .bind(target_id)
+        .execute(&db)
+        .await
+        .expect("name its steward");
 
         let disable = || {
             Request::builder()
@@ -772,7 +779,7 @@ fn deactivation_blocked_while_governance_roles_held() {
             "{body}"
         );
 
-        sqlx::query("UPDATE data_domain SET steward_ref = NULL WHERE id = $1")
+        sqlx::query("DELETE FROM governance_role WHERE domain_ref = $1")
             .bind(domain)
             .execute(&db)
             .await

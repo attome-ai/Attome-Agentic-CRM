@@ -1,99 +1,67 @@
-//! M14 Phase 1 (Data Quality) — the scoring engine. Since L2-T3 an entity
-//! is scored as its records change (`crate::quality::incremental`, which
-//! calls [`score_entity`]); `EngineJob::DataQualityScoreSweep` writes the
-//! daily snapshot and alerts ([`run_snapshot`]); [`run_sweep`] still scores
-//! every entity at once on request.
-//! Two dimensions, neither needing M45's not-yet-authorable `kind=quality`
-//! custom-rule mechanism (see the module plan's scope note):
+//! M14 (Data Quality): the scoring engine. Since L2-T3 an entity is scored as
+//! its records change (`crate::quality::incremental`, which calls
+//! [`score_entity`]); `EngineJob::DataQualityScoreSweep` writes the daily
+//! snapshot and sends the alerts ([`run_snapshot`]).
 //!
-//!   * **completeness** — `is_required` field metadata + null counts, the
-//!     same `COUNT(*) FILTER (WHERE col IS NULL)` technique
-//!     `data_profile_admin::profile_field` (M12) already uses. One "check"
-//!     is one (row, required-field) pair; `sample_size` is `row_count *
-//!     required_field_count`.
-//!   * **uniqueness** — `duplicate_candidate` (M13), `status =
-//!     'open'`, not a second dedup-detection pass. `fail_count` is the
-//!     number of *distinct records* named by an open candidate pair (a
-//!     record can appear in more than one pair; it is still one failing
-//!     record), `sample_size` is the entity's row count.
+//! Two dimensions are measured here, the others in
+//! `crate::quality::dimensions`:
+//!
+//!   * **completeness**: `is_required` field metadata and null counts. One
+//!     check is one (record, required field) pair, so `sample_size` is the
+//!     live records times the required fields.
+//!   * **uniqueness**: the open pairs of `duplicate_candidate` (M13), not a
+//!     second search for duplicates. `fail_count` is the number of *distinct
+//!     records* an open pair names (a record can be in several pairs; it is
+//!     still one failing record), `sample_size` the live records.
+//!
+//! Soft-deleted records are not measured and have no issues.
+//!
+//! **Issues say what is wrong now.** A failing check has one issue until it is
+//! closed: a record found lacking again the next day keeps the issue it has,
+//! and one accepted as it is stays quiet. An issue whose check passes (the
+//! value was filled in, its field is no longer required, the pair was settled,
+//! the record is gone) is closed as `resolved` at the next scoring.
 //!
 //! **Concurrency.** No advisory lock. Every write is an idempotent `ON
 //! CONFLICT` upsert keyed by `(entity, period, dimension[, record, field])`
-//! (see migrations `0386`/`0387`) and the sweep always re-derives its
-//! numbers fresh rather than reading its own prior row — same "the upsert
-//! key is the concurrency story" posture `DataMatchSweep`/
-//! `ContentScheduledPublishSweep` already take with no lock of their own.
+//! and every run re-derives its numbers fresh, so two at once agree.
 //!
-//! **Bounding (coding-guidelines §9).** [`MAX_ISSUES_PER_RUN`] caps the
-//! whole sweep's issue-row writes; [`MAX_ISSUES_PER_ENTITY`] caps one
-//! entity's share of that budget so one badly-configured entity (e.g. a
-//! required field left null on every row) cannot consume the whole run and
-//! starve every other entity's issue detail. Scores are still written for
-//! every entity regardless of the issue-row cap — the cap only bounds the
-//! *detail* rows, never the aggregate score.
-//!
-//! **Alerting (M51).** A dimension score at or below [`SCORE_ALERT_THRESHOLD`]
-//! raises a best-effort in-app notification to `system.admin` holders, same
-//! shape as `attome_ai::quality_monitor::alert_significant_drop` (D-435):
-//! a dispatch failure for one recipient (or the whole recipient resolution)
-//! is logged and never fails the sweep. The threshold is a fixed Phase 1
-//! constant, not a per-entity configuration surface — M45's rule-authoring
-//! UI (not built yet) is where a customer-configurable threshold belongs;
-//! see the module plan's scope note.
+//! **Bounding (coding-guidelines §9).** [`MAX_ISSUES_PER_RUN`] caps the issues
+//! one run opens and [`MAX_ISSUES_PER_ENTITY`] one entity's share, so an entity
+//! with a required field empty on every record cannot starve the others. The
+//! caps bound the issues, never the scores.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::BTreeMap;
 
 use attome_config::NotificationSection;
-use attome_core::{AttrInfo, EngineState, EntityMeta, quote_ident};
+use attome_core::{AttrInfo, EngineState, EntityMeta, live_row_predicate, quote_ident};
 use attome_db::DbPool;
-use attome_notification::dispatch::{DispatchRequest, create_dispatch};
 use attome_types::AppError;
 use chrono::Utc;
 use uuid::Uuid;
 
-/// Caps the whole sweep's issue-row writes.
+/// The most issues one run opens.
 pub const MAX_ISSUES_PER_RUN: i64 = 2_000;
-/// Caps one entity's share of [`MAX_ISSUES_PER_RUN`].
+/// One entity's share of [`MAX_ISSUES_PER_RUN`].
 pub const MAX_ISSUES_PER_ENTITY: i64 = 200;
-
-/// A dimension score at or below this value raises an M51 alert.
-const SCORE_ALERT_THRESHOLD: f64 = 70.0;
 
 const COMPLETENESS: &str = "completeness";
 const UNIQUENESS: &str = "uniqueness";
 /// L2-T2: the weighted overall score's dimension row.
 const OVERALL: &str = "overall";
 
-pub struct QualitySweepStats {
-    pub entities_scored: usize,
-    pub scores_written: usize,
-    pub issues_written: i64,
-    pub alerts_sent: usize,
+/// One entity being scored: its table as `t`, its live records only.
+struct Scoring<'a> {
+    db: &'a DbPool,
+    entity: &'a str,
+    period: &'a str,
+    /// What follows `FROM`: the table and its `WHERE`, to which `AND ...` can
+    /// be added.
+    live: String,
 }
 
-impl std::fmt::Debug for QualitySweepStats {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("QualitySweepStats").finish_non_exhaustive()
-    }
-}
-
-struct DimensionAlert {
-    dimension: &'static str,
-    score: f64,
-    fail_count: i64,
-    sample_size: i64,
-}
-
-pub(crate) struct EntityOutcome {
-    scores_written: usize,
-    pub(crate) issues_written: i64,
-    alerts: Vec<DimensionAlert>,
-}
-
-/// Today's UTC calendar date as `YYYY-MM-DD` — the sweep's period key.
-/// Matches the sweep's own once/day cadence, so a period always represents
-/// one calendar day's answer; a re-run within the same day is the
-/// idempotent-upsert case documented above, not a new period.
+/// Today's UTC calendar date as `YYYY-MM-DD`: a period is one day, and scoring
+/// again within it replaces the day's answer.
 pub(crate) fn today_period() -> String {
     Utc::now().date_naive().format("%Y-%m-%d").to_string()
 }
@@ -111,65 +79,6 @@ fn compute_score(fail_count: i64, sample_size: i64) -> (i64, f64) {
     let pass_count = (sample_size - fail_count).max(0);
     let score = (pass_count as f64 / sample_size as f64 * 100.0).clamp(0.0, 100.0);
     (pass_count, score)
-}
-
-/// The job's entry point (`EngineJob::DataQualityScoreSweep`'s handler).
-/// Failure isolation matches `run_scheduled_snapshot_sweep`/
-/// `alert_significant_drop`'s posture: a failure scoring one entity is
-/// logged and skipped, never fails the rest of the sweep.
-pub async fn run_sweep(
-    state: &EngineState,
-    notification_cfg: &NotificationSection,
-) -> Result<QualitySweepStats, AppError> {
-    let period = today_period();
-    // Cloned out of the arc-swap snapshot up front so the loop below never
-    // holds the registry guard across an `.await` point (coding-guidelines
-    // §10) — the registry is read-mostly and cheap to snapshot; a sweep
-    // observing metadata as of the moment it started, rather than a
-    // mid-sweep metadata change, is also the more predictable behavior.
-    let entities: Vec<EntityMeta> = state.entities.load().iter().cloned().collect();
-
-    let mut stats = QualitySweepStats {
-        entities_scored: 0,
-        scores_written: 0,
-        issues_written: 0,
-        alerts_sent: 0,
-    };
-    // L2-T3: the caps are settings (defaults the two constants).
-    let caps = crate::quality::incremental::caps(state);
-    let mut issue_budget = caps.per_run;
-
-    for meta in &entities {
-        let entity_budget = issue_budget.clamp(0, caps.per_entity);
-        match score_entity(&state.base.db, meta, &period, entity_budget).await {
-            Ok(outcome) => {
-                stats.entities_scored += 1;
-                stats.scores_written += outcome.scores_written;
-                stats.issues_written += outcome.issues_written;
-                issue_budget = (issue_budget - outcome.issues_written).max(0);
-
-                for alert in outcome.alerts {
-                    dispatch_score_alert(
-                        &state.base.db,
-                        notification_cfg,
-                        &meta.logicalname,
-                        &alert,
-                    )
-                    .await;
-                    stats.alerts_sent += 1;
-                }
-            }
-            Err(e) => {
-                tracing::warn!(
-                    entity = %meta.logicalname,
-                    error = %e,
-                    "data quality sweep: entity scoring failed, continuing with the rest of the sweep"
-                );
-            }
-        }
-    }
-
-    Ok(stats)
 }
 
 /// L2-T3: what the daily job did.
@@ -205,8 +114,8 @@ pub async fn run_snapshot(
             continue;
         };
         match score_entity(db, &meta, &period, budget.clamp(0, caps.per_entity)).await {
-            Ok(outcome) => {
-                budget = (budget - outcome.issues_written).max(0);
+            Ok(opened) => {
+                budget = (budget - opened).max(0);
                 stats.timeliness_rescored += 1;
             }
             Err(e) => {
@@ -237,72 +146,79 @@ pub async fn run_snapshot(
     Ok(stats)
 }
 
+/// Scores `meta`'s live records for `period`, closes the issues that no longer
+/// hold and opens at most `issue_budget` new ones; how many it opened.
 pub(crate) async fn score_entity(
     db: &DbPool,
     meta: &EntityMeta,
     period: &str,
     issue_budget: i64,
-) -> Result<EntityOutcome, AppError> {
-    let table = quote_ident(&meta.logicalname);
-    let row_count: i64 = sqlx::query_scalar(&format!(
-        "SELECT COUNT(*) FROM {table}",
-        table = quote_ident(&meta.logicalname)
-    ))
-    .fetch_one(db)
-    .await
-    .map_err(AppError::internal)?;
-
-    let mut outcome = EntityOutcome {
-        scores_written: 0,
-        issues_written: 0,
-        alerts: Vec::new(),
+) -> Result<i64, AppError> {
+    let of = Scoring {
+        db,
+        entity: &meta.logicalname,
+        period,
+        live: format!(
+            "{} t WHERE {}",
+            quote_ident(&meta.logicalname),
+            live_row_predicate("t", meta.is_append_only).unwrap_or_else(|| "true".to_owned())
+        ),
     };
-    let mut remaining_budget = issue_budget;
+    let row_count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {}", of.live))
+        .fetch_one(db)
+        .await
+        .map_err(AppError::internal)?;
+    let required: Vec<&AttrInfo> = meta.attrs.iter().filter(|a| a.is_required).collect();
+    close_settled(&of, &required).await?;
 
+    let mut opened = 0;
     if row_count > 0 {
-        let required: Vec<&AttrInfo> = meta.attrs.iter().filter(|a| a.is_required).collect();
         if !required.is_empty() {
-            let written = score_completeness(
-                db,
-                &table,
-                &meta.logicalname,
-                period,
-                &required,
-                row_count,
-                remaining_budget,
-                &mut outcome,
-            )
-            .await?;
-            remaining_budget -= written;
+            opened += score_completeness(&of, &required, row_count, issue_budget).await?;
         }
-
-        score_uniqueness(
-            db,
-            &meta.logicalname,
-            period,
-            row_count,
-            remaining_budget,
-            &mut outcome,
-        )
-        .await?;
+        opened += score_uniqueness(&of, row_count, issue_budget - opened).await?;
     }
 
     // L2-T4: new open issues go to the domain steward or the record owner.
     crate::quality::routing::assign_open(db, meta).await?;
 
     // L2-T2: validity, consistency and timeliness over a sample of recent
-    // records, then the weighted overall score against the threshold.
-    score_rules_and_overall(
-        db,
-        &table,
-        &meta.logicalname,
-        period,
-        row_count,
-        &mut outcome,
-    )
-    .await?;
+    // records, then the weighted overall score.
+    score_rules_and_overall(&of, row_count).await?;
 
-    Ok(outcome)
+    Ok(opened)
+}
+
+/// Closes the issues whose check passes now: the value was filled in, its field
+/// is no longer required, the duplicate pair was settled, or the record is gone.
+async fn close_settled(of: &Scoring<'_>, required: &[&AttrInfo]) -> Result<(), AppError> {
+    let names: Vec<String> = required.iter().map(|a| a.logicalname.clone()).collect();
+    // Never true, and names the bound list when the entity requires nothing.
+    let mut missing = "$2::text[] IS NULL".to_owned();
+    for (at, attr) in required.iter().enumerate() {
+        missing.push_str(&format!(
+            " OR (i.field_logicalname = ($2::text[])[{}] AND t.{} IS NULL)",
+            at + 1,
+            quote_ident(&attr.logicalname)
+        ));
+    }
+    sqlx::query(&format!(
+        "UPDATE quality_issue i SET status = 'resolved', resolved_at = now() \
+          WHERE i.entity_logicalname = $1 AND i.status IN ('open', 'in_progress') \
+            AND NOT EXISTS (SELECT 1 FROM {live} AND t.id = i.record_id AND ( \
+                    (i.dimension = 'completeness' AND ({missing})) \
+                 OR (i.dimension = 'uniqueness' AND EXISTS ( \
+                        SELECT 1 FROM duplicate_candidate c \
+                         WHERE c.entity_logicalname = $1 AND c.status = 'open' \
+                           AND i.record_id IN (c.record_a, c.record_b)))))",
+        live = of.live
+    ))
+    .bind(of.entity)
+    .bind(&names)
+    .execute(of.db)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
 }
 
 /// Records sampled for the rule and timeliness dimensions, newest first.
@@ -310,22 +226,14 @@ const RULE_SAMPLE: i64 = 1_000;
 
 /// L2-T2: the dimensions measured from rules and record age, and the
 /// overall score (`crate::quality::dimensions`).
-async fn score_rules_and_overall(
-    db: &DbPool,
-    table: &str,
-    entity_name: &str,
-    period: &str,
-    row_count: i64,
-    outcome: &mut EntityOutcome,
-) -> Result<(), AppError> {
+async fn score_rules_and_overall(of: &Scoring<'_>, row_count: i64) -> Result<(), AppError> {
     use crate::quality::dimensions::{self, Dimension, Measure};
 
-    let target: Option<(serde_json::Value, f64, Option<i32>)> = sqlx::query_as(
-        "SELECT dimension_weights, threshold::float8, timeliness_days FROM quality_target \
-          WHERE entity = $1",
+    let target: Option<(serde_json::Value, Option<i32>)> = sqlx::query_as(
+        "SELECT dimension_weights, timeliness_days FROM quality_target WHERE entity = $1",
     )
-    .bind(entity_name)
-    .fetch_optional(db)
+    .bind(of.entity)
+    .fetch_optional(of.db)
     .await
     .map_err(AppError::internal)?;
     let rules: Vec<(String, String)> = sqlx::query_as(
@@ -333,33 +241,29 @@ async fn score_rules_and_overall(
           WHERE entity = $1 AND enabled AND dimension IN ('validity', 'consistency') \
           ORDER BY id",
     )
-    .bind(entity_name)
-    .fetch_all(db)
+    .bind(of.entity)
+    .fetch_all(of.db)
     .await
     .map_err(AppError::internal)?;
-    let of = |dimension: &str| -> Vec<String> {
+    let rules_for = |dimension: &str| -> Vec<String> {
         rules
             .iter()
             .filter(|(d, _)| d == dimension)
             .map(|(_, e)| e.clone())
             .collect()
     };
-    let (validity_rules, consistency_rules) = (of("validity"), of("consistency"));
-    let max_age = target.as_ref().and_then(|t| t.2).map(f64::from);
+    let (validity_rules, consistency_rules) = (rules_for("validity"), rules_for("consistency"));
+    let max_age = target.as_ref().and_then(|t| t.1).map(f64::from);
 
     let mut measured: Vec<(Dimension, Measure)> = Vec::new();
     if row_count > 0 && (!rules.is_empty() || max_age.is_some()) {
         let records: Vec<serde_json::Value> = sqlx::query_scalar(&format!(
-            "SELECT row_to_json(t)::jsonb FROM {table} t ORDER BY t.id DESC LIMIT {RULE_SAMPLE}"
+            "SELECT row_to_json(t)::jsonb FROM {} ORDER BY t.id DESC LIMIT {RULE_SAMPLE}",
+            of.live
         ))
-        .fetch_all(db)
+        .fetch_all(of.db)
         .await
         .map_err(AppError::internal)?;
-        // A soft-deleted record is not measured.
-        let records: Vec<serde_json::Value> = records
-            .into_iter()
-            .filter(|r| r.get("is_active").and_then(serde_json::Value::as_bool) != Some(false))
-            .collect();
         let now = Utc::now();
         let ages: Vec<f64> = records
             .iter()
@@ -392,18 +296,7 @@ async fn score_rules_and_overall(
             score,
         } = *measure
         {
-            upsert_score(
-                db,
-                entity_name,
-                period,
-                dimension.as_str(),
-                pass,
-                fail,
-                sample,
-                score,
-            )
-            .await?;
-            outcome.scores_written += 1;
+            upsert_score(of, dimension.as_str(), (pass, fail, sample), score).await?;
         }
     }
     // Accuracy has no verification source yet: not measured.
@@ -413,9 +306,9 @@ async fn score_rules_and_overall(
         "SELECT dimension, score::float8 FROM quality_score \
           WHERE entity_logicalname = $1 AND period = $2 AND dimension <> 'overall'",
     )
-    .bind(entity_name)
-    .bind(period)
-    .fetch_all(db)
+    .bind(of.entity)
+    .bind(of.period)
+    .fetch_all(of.db)
     .await
     .map_err(AppError::internal)?;
     let scores: Vec<(Dimension, Measure)> = today
@@ -438,184 +331,128 @@ async fn score_rules_and_overall(
         .as_ref()
         .map(|t| dimensions::weights_from(&t.0))
         .unwrap_or_default();
-    let threshold = target
-        .as_ref()
-        .map_or(dimensions::DEFAULT_THRESHOLD, |t| t.1);
     if let Some(overall) = dimensions::combine(&scores, &weights) {
         let counted = i64::try_from(scores.len()).unwrap_or(0);
-        upsert_score(
-            db,
-            entity_name,
-            period,
-            OVERALL,
-            counted,
-            0,
-            counted,
-            overall,
-        )
-        .await?;
-        outcome.scores_written += 1;
-        if overall < threshold {
-            outcome.alerts.push(DimensionAlert {
-                dimension: OVERALL,
-                score: overall,
-                fail_count: 0,
-                sample_size: counted,
-            });
-        }
+        upsert_score(of, OVERALL, (counted, 0, counted), overall).await?;
     }
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Scores the required fields and opens at most `budget` issues for records
+/// that lack one; how many it opened.
 async fn score_completeness(
-    db: &DbPool,
-    table: &str,
-    entity_name: &str,
-    period: &str,
+    of: &Scoring<'_>,
     required: &[&AttrInfo],
     row_count: i64,
-    mut remaining_budget: i64,
-    outcome: &mut EntityOutcome,
+    budget: i64,
 ) -> Result<i64, AppError> {
-    let sample_size = row_count * required.len() as i64;
-    let mut fail_total: i64 = 0;
-    let mut issues_written: i64 = 0;
-
+    let sample_size = row_count * i64::try_from(required.len()).unwrap_or(i64::MAX);
+    let mut empty = 0;
+    let mut opened = 0;
     for attr in required {
         let col = quote_ident(&attr.logicalname);
         let nulls: i64 = sqlx::query_scalar(&format!(
-            "SELECT COUNT(*) FILTER (WHERE {col} IS NULL) FROM {table}"
+            "SELECT count(*) FILTER (WHERE t.{col} IS NULL) FROM {}",
+            of.live
         ))
-        .fetch_one(db)
+        .fetch_one(of.db)
         .await
         .map_err(AppError::internal)?;
-        fail_total += nulls;
-
-        if remaining_budget > 0 && nulls > 0 {
-            let cap = remaining_budget.min(nulls);
-            let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
-                "SELECT id FROM {table} WHERE {col} IS NULL ORDER BY id LIMIT {cap}"
+        empty += nulls;
+        if nulls > 0 && opened < budget {
+            opened += sqlx::query(&format!(
+                "INSERT INTO quality_issue \
+                    (entity_logicalname, period, dimension, record_id, field_logicalname, detail) \
+                 SELECT $1, $2, 'completeness', t.id, $3, $4 \
+                   FROM {live} AND t.{col} IS NULL \
+                    AND NOT EXISTS (SELECT 1 FROM quality_issue i \
+                                     WHERE i.entity_logicalname = $1 AND i.record_id = t.id \
+                                       AND i.dimension = 'completeness' AND i.field_logicalname = $3 \
+                                       AND {STANDING}) \
+                  ORDER BY t.id LIMIT $5 \
+                 ON CONFLICT (entity_logicalname, period, dimension, record_id, field_logicalname) \
+                 DO NOTHING",
+                live = of.live
             ))
-            .fetch_all(db)
+            .bind(of.entity)
+            .bind(of.period)
+            .bind(&attr.logicalname)
+            .bind(format!("required field '{}' is null", attr.logicalname))
+            .bind(budget - opened)
+            .execute(of.db)
             .await
-            .map_err(AppError::internal)?;
-
-            let written =
-                upsert_completeness_issues(db, entity_name, period, &attr.logicalname, &ids)
-                    .await?;
-            issues_written += written;
-            remaining_budget -= written;
+            .map_err(AppError::internal)?
+            .rows_affected() as i64;
         }
     }
-
-    let (pass_count, score) = compute_score(fail_total, sample_size);
-    upsert_score(
-        db,
-        entity_name,
-        period,
-        COMPLETENESS,
-        pass_count,
-        fail_total,
-        sample_size,
-        score,
-    )
-    .await?;
-    outcome.scores_written += 1;
-    outcome.issues_written += issues_written;
-    if score <= SCORE_ALERT_THRESHOLD {
-        outcome.alerts.push(DimensionAlert {
-            dimension: COMPLETENESS,
-            score,
-            fail_count: fail_total,
-            sample_size,
-        });
-    }
-
-    Ok(issues_written)
+    let (pass_count, score) = compute_score(empty, sample_size);
+    upsert_score(of, COMPLETENESS, (pass_count, empty, sample_size), score).await?;
+    Ok(opened)
 }
 
-async fn score_uniqueness(
-    db: &DbPool,
-    entity_name: &str,
-    period: &str,
-    row_count: i64,
-    mut remaining_budget: i64,
-    outcome: &mut EntityOutcome,
-) -> Result<(), AppError> {
+/// Scores the open duplicate pairs and opens at most `budget` issues, one per
+/// record in a pair; how many it opened.
+async fn score_uniqueness(of: &Scoring<'_>, row_count: i64, budget: i64) -> Result<i64, AppError> {
     let pairs: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT record_a, record_b FROM duplicate_candidate \
          WHERE entity_logicalname = $1 AND status = 'open' \
          ORDER BY detected_at, record_a, record_b",
     )
-    .bind(entity_name)
-    .fetch_all(db)
+    .bind(of.entity)
+    .fetch_all(of.db)
     .await
     .map_err(AppError::internal)?;
 
-    // A record can appear in more than one open pair; it is still one
-    // failing record, not one per pair — matches this dimension's issue
-    // rows below, which are keyed one-per-record (field_logicalname = '').
-    let mut flagged: HashSet<Uuid> = HashSet::new();
-    let mut related_of: HashMap<Uuid, Uuid> = HashMap::new();
+    // A record can be in more than one open pair; it is still one failing
+    // record, with one issue that names the first of the others.
+    let mut other_of: BTreeMap<Uuid, Uuid> = BTreeMap::new();
     for (a, b) in &pairs {
-        flagged.insert(*a);
-        flagged.insert(*b);
-        related_of.entry(*a).or_insert(*b);
-        related_of.entry(*b).or_insert(*a);
+        other_of.entry(*a).or_insert(*b);
+        other_of.entry(*b).or_insert(*a);
     }
-    let fail_count = flagged.len() as i64;
-    let sample_size = row_count;
-
-    let mut flagged_sorted: Vec<Uuid> = flagged.into_iter().collect();
-    flagged_sorted.sort();
-
-    if remaining_budget > 0 && !flagged_sorted.is_empty() {
-        let cap = remaining_budget.min(flagged_sorted.len() as i64) as usize;
-        let batch: Vec<(Uuid, Uuid)> = flagged_sorted[..cap]
-            .iter()
-            .map(|id| (*id, related_of[id]))
-            .collect();
-        let written = upsert_uniqueness_issues(db, entity_name, period, &batch).await?;
-        outcome.issues_written += written;
-        remaining_budget -= written;
-    }
-    let _ = remaining_budget;
-
-    let (pass_count, score) = compute_score(fail_count, sample_size);
-    upsert_score(
-        db,
-        entity_name,
-        period,
-        UNIQUENESS,
-        pass_count,
-        fail_count,
-        sample_size,
-        score,
-    )
-    .await?;
-    outcome.scores_written += 1;
-    if score <= SCORE_ALERT_THRESHOLD {
-        outcome.alerts.push(DimensionAlert {
-            dimension: UNIQUENESS,
-            score,
-            fail_count,
-            sample_size,
-        });
+    let mut opened = 0;
+    if budget > 0 && !other_of.is_empty() {
+        let (records, others): (Vec<Uuid>, Vec<Uuid>) = other_of.iter().unzip();
+        opened = sqlx::query(&format!(
+            "INSERT INTO quality_issue \
+                (entity_logicalname, period, dimension, record_id, related_record_id, detail) \
+             SELECT $1, $2, 'uniqueness', p.record_id, p.other_id, \
+                    'open duplicate candidate pending review' \
+               FROM unnest($3::uuid[], $4::uuid[]) AS p(record_id, other_id) \
+              WHERE NOT EXISTS (SELECT 1 FROM quality_issue i \
+                                 WHERE i.entity_logicalname = $1 AND i.record_id = p.record_id \
+                                   AND i.dimension = 'uniqueness' AND {STANDING}) \
+              ORDER BY p.record_id LIMIT $5 \
+             ON CONFLICT (entity_logicalname, period, dimension, record_id, field_logicalname) \
+             DO NOTHING"
+        ))
+        .bind(of.entity)
+        .bind(of.period)
+        .bind(&records)
+        .bind(&others)
+        .bind(budget)
+        .execute(of.db)
+        .await
+        .map_err(AppError::internal)?
+        .rows_affected() as i64;
     }
 
-    Ok(())
+    let failing = i64::try_from(other_of.len()).unwrap_or(i64::MAX);
+    let (pass_count, score) = compute_score(failing, row_count);
+    upsert_score(of, UNIQUENESS, (pass_count, failing, row_count), score).await?;
+    Ok(opened)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// An issue `i` that still says what is wrong with its record: no second one is
+/// opened beside it.
+const STANDING: &str = "i.status IN ('open', 'in_progress', 'accepted')";
+
+/// Writes one dimension's score of the period; `counts` are the checks that
+/// passed, that failed, and all of them.
 async fn upsert_score(
-    db: &DbPool,
-    entity_name: &str,
-    period: &str,
+    of: &Scoring<'_>,
     dimension: &str,
-    pass_count: i64,
-    fail_count: i64,
-    sample_size: i64,
+    counts: (i64, i64, i64),
     score: f64,
 ) -> Result<(), AppError> {
     sqlx::query(
@@ -626,77 +463,17 @@ async fn upsert_score(
          DO UPDATE SET pass_count = EXCLUDED.pass_count, fail_count = EXCLUDED.fail_count, \
              sample_size = EXCLUDED.sample_size, score = EXCLUDED.score, computed_at = NOW()",
     )
-    .bind(entity_name)
-    .bind(period)
+    .bind(of.entity)
+    .bind(of.period)
     .bind(dimension)
-    .bind(pass_count)
-    .bind(fail_count)
-    .bind(sample_size)
+    .bind(counts.0)
+    .bind(counts.1)
+    .bind(counts.2)
     .bind(score)
-    .execute(db)
+    .execute(of.db)
     .await
     .map_err(AppError::internal)?;
     Ok(())
-}
-
-/// Returns the number of rows actually written (a re-run within the same
-/// period re-discovers the same nulls and no-ops via `ON CONFLICT DO
-/// NOTHING`, so `rows_affected` — not the input length — is the truthful
-/// count against the sweep's issue budget).
-async fn upsert_completeness_issues(
-    db: &DbPool,
-    entity_name: &str,
-    period: &str,
-    field_logicalname: &str,
-    record_ids: &[Uuid],
-) -> Result<i64, AppError> {
-    let mut written = 0i64;
-    for record_id in record_ids {
-        let result = sqlx::query(
-            "INSERT INTO quality_issue \
-                (entity_logicalname, period, dimension, record_id, field_logicalname, detail) \
-             VALUES ($1, $2, 'completeness', $3, $4, $5) \
-             ON CONFLICT (entity_logicalname, period, dimension, record_id, field_logicalname) \
-             DO NOTHING",
-        )
-        .bind(entity_name)
-        .bind(period)
-        .bind(record_id)
-        .bind(field_logicalname)
-        .bind(format!("required field '{field_logicalname}' is null"))
-        .execute(db)
-        .await
-        .map_err(AppError::internal)?;
-        written += result.rows_affected() as i64;
-    }
-    Ok(written)
-}
-
-async fn upsert_uniqueness_issues(
-    db: &DbPool,
-    entity_name: &str,
-    period: &str,
-    records: &[(Uuid, Uuid)],
-) -> Result<i64, AppError> {
-    let mut written = 0i64;
-    for (record_id, related_record_id) in records {
-        let result = sqlx::query(
-            "INSERT INTO quality_issue \
-                (entity_logicalname, period, dimension, record_id, related_record_id, detail) \
-             VALUES ($1, $2, 'uniqueness', $3, $4, 'open duplicate candidate pending review') \
-             ON CONFLICT (entity_logicalname, period, dimension, record_id, field_logicalname) \
-             DO NOTHING",
-        )
-        .bind(entity_name)
-        .bind(period)
-        .bind(record_id)
-        .bind(related_record_id)
-        .execute(db)
-        .await
-        .map_err(AppError::internal)?;
-        written += result.rows_affected() as i64;
-    }
-    Ok(written)
 }
 
 /// Every active `system.admin` holder — same query shape
@@ -725,69 +502,6 @@ pub(crate) async fn admin_recipients(db: &DbPool) -> Result<Vec<Uuid>, AppError>
     .fetch_all(db)
     .await
     .map_err(AppError::internal)
-}
-
-/// Best-effort: a dispatch failure for one admin (or the whole recipient
-/// resolution) is logged and never fails the sweep, same posture
-/// `attome_ai::quality_monitor::alert_significant_drop` documents.
-async fn dispatch_score_alert(
-    db: &DbPool,
-    notification_cfg: &NotificationSection,
-    entity_name: &str,
-    alert: &DimensionAlert,
-) {
-    // L2-T7: the entity's stewards, not every full administrator.
-    let recipients = match crate::quality::alerts::recipients(db, entity_name).await {
-        Ok(r) => r,
-        Err(e) => {
-            tracing::error!(
-                error = %e,
-                "data quality sweep: failed to resolve the stewards for a threshold alert"
-            );
-            return;
-        }
-    };
-
-    let subject = format!(
-        "Data quality: {} {} score dropped to {:.0}%",
-        entity_name, alert.dimension, alert.score
-    );
-    let body = format!(
-        "The {} dimension for entity '{}' scored {:.0}% ({} failing of {} sampled), at or below \
-         the {:.0}% alert threshold.",
-        alert.dimension,
-        entity_name,
-        alert.score,
-        alert.fail_count,
-        alert.sample_size,
-        SCORE_ALERT_THRESHOLD,
-    );
-
-    for user_id in recipients {
-        let req = DispatchRequest {
-            template_key: None,
-            locale: "en".to_string(),
-            recipient_user_ref: Some(user_id),
-            is_global: false,
-            organization_ref: None,
-            channels: None, // REVIEW-2026-09-02 finding #3: inherit the platform default (in_app+email), not an in-app-only override
-            subject: Some(subject.clone()),
-            body_html: None,
-            body_text: Some(body.clone()),
-            route: Some("/xrm/admin/data/quality".to_string()),
-            variables: HashMap::new(),
-            priority: "high".to_string(),
-            escalate_after_minutes: None,
-            escalate_channels: None,
-        };
-        if let Err(e) = create_dispatch(db, notification_cfg, req).await {
-            tracing::error!(
-                error = %e,
-                user_id = %user_id,
-                "data quality sweep: threshold alert dispatch failed for one recipient"
-            );
-        }
-    }
 }
 
 #[cfg(test)]
@@ -848,7 +562,7 @@ mod tests {
 
     #[test]
     fn per_entity_budget_clamp_never_exceeds_the_per_entity_cap_or_goes_negative() {
-        // Mirrors `run_sweep`'s `issue_budget.clamp(0, MAX_ISSUES_PER_ENTITY)`
+        // Mirrors the callers' `budget.clamp(0, caps.per_entity)`
         // — the budget handed to one entity is never more than
         // MAX_ISSUES_PER_ENTITY and never negative, however much run-wide
         // budget remains, including a budget already exhausted to 0 by
@@ -869,7 +583,7 @@ mod tests {
 
     #[test]
     fn a_sequence_of_entities_each_consuming_their_full_budget_never_exceeds_the_run_cap() {
-        // Simulates `run_sweep`'s running-budget arithmetic across enough
+        // Simulates a run's budget arithmetic across enough
         // entities to exceed MAX_ISSUES_PER_RUN if the per-entity clamp/
         // decrement (coding-guidelines §9's bounding requirement) were wrong
         // — worst case, every entity has enough failing rows to consume its

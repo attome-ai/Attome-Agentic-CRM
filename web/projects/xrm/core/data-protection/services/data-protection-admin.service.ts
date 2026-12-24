@@ -60,35 +60,6 @@ export interface FulfillErasurePending {
  *  `listLegalHolds`'s items simply never populate that one optional field. */
 export type LegalHoldItem = ApiComponents['schemas']['PlaceLegalHoldResult'];
 
-// ── M15 Data Governance (D-413): data domains / accountability register
-// (`crates/engine/attome-compliance/src/governance_admin.rs`) ──
-
-/** Wire schema is `DataDomainSummary`. */
-export type DataDomainItem = ApiComponents['schemas']['DataDomainSummary'];
-
-/** Wire schema is `CreateDomainBody`. */
-export type CreateDataDomainBody = ApiComponents['schemas']['CreateDomainBody'];
-
-/**
- * Wire schema is `UpdateDomainBody`. `row_version` really is a required body
- * field here, not an `If-Match` header — verified against
- * `governance_admin.rs::update_domain`, which binds `body.row_version`
- * straight into its `UPDATE ... WHERE row_version = $6` and has no `If-Match`
- * handling at all. This is a real, deployed divergence from the generic
- * entity engine's `If-Match` convention (guidelines §2 describes that as the
- * default, not as universal) on this one bespoke admin surface — changing it
- * would be a backend wire-contract change, out of scope for this Angular-only
- * pass, and not something to do silently either way (guidelines §15).
- */
-export type UpdateDataDomainBody = ApiComponents['schemas']['UpdateDomainBody'];
-
-/** Wire schema is `DomainEntitySummary`. */
-export type DomainEntityItem = ApiComponents['schemas']['DomainEntitySummary'];
-
-export type ClassificationBreakdown = ApiComponents['schemas']['ClassificationBreakdown'];
-export type DomainLegalHold = ApiComponents['schemas']['DomainLegalHold'];
-export type DomainDsrRequest = ApiComponents['schemas']['DomainDsrRequest'];
-export type DomainReport = ApiComponents['schemas']['DomainReport'];
 export type PlaceLegalHoldBody = ApiComponents['schemas']['PlaceLegalHoldBody'];
 
 @Injectable({ providedIn: 'root' })
@@ -141,45 +112,5 @@ export class DataProtectionAdminService {
 
   releaseLegalHold(id: string): Observable<LegalHoldItem> {
     return this.sdk.post<LegalHoldItem>(`/api/v1/admin/legal-holds/${id}/release`, { body: {} });
-  }
-
-  // ── Data domains (M15 Data Governance, D-413) ─────────────────────────────
-
-  /** `page` is 1-based, like every offset list (D-793). */
-  listDomains(page = 1, pageSize = 50): Observable<Page<DataDomainItem>> {
-    return this.sdk.get<Page<DataDomainItem>>('/api/v1/admin/governance/domains', { query: {
-      page: String(page), page_size: String(pageSize),
-    } });
-  }
-
-  createDomain(body: CreateDataDomainBody): Observable<DataDomainItem> {
-    return this.sdk.post<DataDomainItem>('/api/v1/admin/governance/domains', { body });
-  }
-
-  getDomain(id: string): Observable<DataDomainItem> {
-    return this.sdk.get<DataDomainItem>(`/api/v1/admin/governance/domains/${id}`);
-  }
-
-  /** `row_version` inside the body, not an `If-Match` header — matches
-   *  `governance_admin.rs::update_domain`'s contract. */
-  updateDomain(id: string, body: UpdateDataDomainBody): Observable<DataDomainItem> {
-    return this.sdk.patch<DataDomainItem>(`/api/v1/admin/governance/domains/${id}`, { body });
-  }
-
-  assignEntities(id: string, entityLogicalnames: string[]): Observable<DomainEntityItem[]> {
-    return this.sdk.post<DomainEntityItem[]>(
-      `/api/v1/admin/governance/domains/${id}/entities`,
-      { body: { entity_logicalnames: entityLogicalnames } },
-    );
-  }
-
-  unassignEntity(id: string, entityLogicalname: string): Observable<void> {
-    return this.sdk.delete(
-      `/api/v1/admin/governance/domains/${id}/entities/${encodeURIComponent(entityLogicalname)}`,
-    );
-  }
-
-  getDomainReport(id: string): Observable<DomainReport> {
-    return this.sdk.get<DomainReport>(`/api/v1/admin/governance/domains/${id}/report`);
   }
 }

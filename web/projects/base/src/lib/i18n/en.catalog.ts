@@ -228,5 +228,6 @@ export const en = {
     applying: 'Applying',
     approving: 'Being approved',
     pending_review: 'Waiting for review',
+    released: 'Released',
   },
 };

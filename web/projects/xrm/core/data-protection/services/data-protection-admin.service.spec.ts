@@ -19,7 +19,6 @@ describe('DataProtectionAdminService', () => {
   const API = 'http://localhost:7865';
   const DSR = `${API}/api/v1/admin/dsr/requests`;
   const HOLDS = `${API}/api/v1/admin/legal-holds`;
-  const DOMAINS = `${API}/api/v1/admin/governance/domains`;
 
   const scopes = [{ entity_logicalname: 'contact', match_attribute: 'emailaddress' }];
 
@@ -199,85 +198,6 @@ describe('DataProtectionAdminService', () => {
     const req = httpMock.expectOne(r => r.url === HOLDS);
     expect(req.request.withCredentials).toBe(true);
     req.flush({ items: [], total: 0, page: 1, page_size: 50 });
-    await tick();
-  });
-
-  // ── Data domains (M15 Data Governance, D-413) ─────────────────────────────
-
-  it('lists domains with 1-based paging', async () => {
-    service.listDomains().subscribe();
-    await tick();
-    const req = httpMock.expectOne(r => r.url === DOMAINS);
-    expect(req.request.method).toBe('GET');
-    expect(req.request.params.get('page')).toBe('1');
-    expect(req.request.params.get('page_size')).toBe('50');
-    req.flush({ items: [], total: 0, page: 1, page_size: 50 });
-    await tick();
-  });
-
-  it('creates a domain', async () => {
-    service.createDomain({ name: 'Customer', steward_ref: 'u1' }).subscribe();
-    await tick();
-    const req = httpMock.expectOne(DOMAINS);
-    expect(req.request.method).toBe('POST');
-    expect(req.request.body).toEqual({ name: 'Customer', steward_ref: 'u1' });
-    req.flush({});
-    await tick();
-  });
-
-  it('gets one domain by id', async () => {
-    service.getDomain('d1').subscribe();
-    await tick();
-    const req = httpMock.expectOne(`${DOMAINS}/d1`);
-    expect(req.request.method).toBe('GET');
-    req.flush({});
-    await tick();
-  });
-
-  it('updates a domain carrying row_version in the body, not an If-Match header', async () => {
-    // governance_admin.rs::update_domain's OCC contract is a body field, not
-    // the header-based ETag convention `patch()`'s `etag` param produces —
-    // calling with the default (no etag) is the correct usage here.
-    service.updateDomain('d1', { name: 'renamed', row_version: 3 }).subscribe();
-    await tick();
-    const req = httpMock.expectOne(`${DOMAINS}/d1`);
-    expect(req.request.method).toBe('PATCH');
-    expect(req.request.body).toEqual({ name: 'renamed', row_version: 3 });
-    expect(req.request.headers.has('If-Match')).toBe(false);
-    req.flush({});
-    await tick();
-  });
-
-  it('assigns entities to a domain', async () => {
-    service.assignEntities('d1', ['contact', 'account']).subscribe();
-    await tick();
-    const req = httpMock.expectOne(`${DOMAINS}/d1/entities`);
-    expect(req.request.method).toBe('POST');
-    expect(req.request.body).toEqual({ entity_logicalnames: ['contact', 'account'] });
-    req.flush([]);
-    await tick();
-  });
-
-  it('unassigns an entity, URL-encoding its logicalname', async () => {
-    service.unassignEntity('d1', 'xrm contact/weird').subscribe();
-    await tick();
-    const req = httpMock.expectOne(`${DOMAINS}/d1/entities/${encodeURIComponent('xrm contact/weird')}`);
-    expect(req.request.method).toBe('DELETE');
-    req.flush(null);
-    await tick();
-  });
-
-  it('fetches the accountability report', async () => {
-    service.getDomainReport('d1').subscribe();
-    await tick();
-    const req = httpMock.expectOne(`${DOMAINS}/d1/report`);
-    expect(req.request.method).toBe('GET');
-    expect(req.request.withCredentials).toBe(true);
-    req.flush({
-      domain_id: 'd1', domain_name: 'Customer', steward_ref: null, deputy_ref: null,
-      entities: [], classification_breakdown: { general: 0, personal: 0, sensitive_special_category: 0 },
-      open_issues: [], legal_holds: [], dsr_requests: [], last_review_date: null,
-    });
     await tick();
   });
 });

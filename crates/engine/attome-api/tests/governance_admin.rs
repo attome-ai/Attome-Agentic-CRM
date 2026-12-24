@@ -330,7 +330,7 @@ fn domain_report_reflects_classification_breakdown_entities_and_holds() {
 
         let app = full_app(system);
 
-        // Create the domain with this admin as steward.
+        // A domain, with this admin as its steward.
         let resp = app
             .clone()
             .oneshot(req_json(
@@ -340,7 +340,6 @@ fn domain_report_reflects_classification_breakdown_entities_and_holds() {
                 Some(json!({
                     "name": format!("Test Domain {}", Uuid::now_v7()),
                     "description": "governance report contract test",
-                    "steward_ref": admin_id,
                 })),
             ))
             .await
@@ -348,10 +347,17 @@ fn domain_report_reflects_classification_breakdown_entities_and_holds() {
         assert_eq!(resp.status(), StatusCode::CREATED);
         let domain = body_json(resp).await;
         let domain_id: Uuid = domain["id"].as_str().unwrap().parse().unwrap();
-        assert_eq!(
-            domain["steward_ref"].as_str().unwrap(),
-            admin_id.to_string()
-        );
+        let resp = app
+            .clone()
+            .oneshot(req_json(
+                "PUT",
+                &format!("/api/v1/admin/governance/domains/{domain_id}/roles"),
+                &admin_cookie,
+                Some(json!({ "user_id": admin_id, "role": "steward" })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
 
         // Assign both entities to the domain.
         let resp = app
@@ -407,10 +413,6 @@ fn domain_report_reflects_classification_breakdown_entities_and_holds() {
         let report = body_json(resp).await;
 
         assert_eq!(report["domain_id"].as_str().unwrap(), domain_id.to_string());
-        assert_eq!(
-            report["steward_ref"].as_str().unwrap(),
-            admin_id.to_string()
-        );
 
         let entities = report["entities"].as_array().expect("entities array");
         assert_eq!(entities.len(), 2);
@@ -420,6 +422,10 @@ fn domain_report_reflects_classification_breakdown_entities_and_holds() {
             .collect();
         assert!(entity_names.contains(&entity_general.as_str()));
         assert!(entity_names.contains(&entity_sensitive.as_str()));
+        for entity in entities {
+            let personal = i64::from(entity["logicalname"] == json!(entity_sensitive));
+            assert_eq!(entity["personal_attributes"], personal, "{entity}");
+        }
 
         let breakdown = &report["classification_breakdown"];
         assert_eq!(breakdown["general"], 1, "breakdown: {breakdown}");
@@ -429,18 +435,26 @@ fn domain_report_reflects_classification_breakdown_entities_and_holds() {
             "breakdown: {breakdown}"
         );
 
-        assert_eq!(
-            report["open_issues"].as_array().unwrap().len(),
-            0,
-            "M13/M14 don't exist yet — always empty"
-        );
-
         let holds = report["legal_holds"].as_array().expect("legal_holds array");
         assert_eq!(holds.len(), 1);
         assert_eq!(holds[0]["entity_logicalname"], entity_sensitive);
         assert_eq!(holds[0]["matter_reference"], "gov-test-matter-1");
 
-        assert!(report["last_review_date"].is_string());
+        // The list names its people and counts its entities.
+        let resp = app
+            .clone()
+            .oneshot(req_json(
+                "GET",
+                &format!("/api/v1/admin/governance/domains/{domain_id}"),
+                &admin_cookie,
+                None,
+            ))
+            .await
+            .unwrap();
+        let domain = body_json(resp).await;
+        assert_eq!(domain["stewards"], json!([admin_id]));
+        assert_eq!(domain["owners"], json!([]));
+        assert_eq!(domain["entities"], 2);
     })
 }
 
@@ -481,6 +495,7 @@ fn update_domain_enforces_optimistic_concurrency() {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::CONFLICT);
+        assert_eq!(body_json(resp).await["error"], "version_conflict");
 
         // Correct row_version.
         let resp = app
@@ -695,6 +710,28 @@ fn consumer_cannot_edit_policy_and_exception_waits_for_approval() {
         .await;
         assert_eq!(status, StatusCode::OK, "{edited}");
         assert_eq!(edited["version"], 2);
+        assert_eq!(edited["name_ar"], "حفظ الفواتير عشر سنوات");
+
+        // regression: the Arabic name could be changed but not taken away.
+        let (status, plain) = call(
+            "PATCH",
+            format!("/api/v1/admin/governance/policies/{policy_id}"),
+            steward_cookie.clone(),
+            Some(json!({ "row_version": edited["row_version"], "name_ar": " " })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{plain}");
+        assert_eq!(plain["name_ar"], Value::Null);
+        // negative: an edit of the version before that one.
+        let (status, stale) = call(
+            "PATCH",
+            format!("/api/v1/admin/governance/policies/{policy_id}"),
+            steward_cookie.clone(),
+            Some(json!({ "row_version": edited["row_version"], "body_en": "Eleven years." })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{stale}");
+        assert_eq!(stale["error"], "version_conflict", "{stale}");
 
         // The consumer's exception waits for approval by the steward.
         let (status, exception) = call(

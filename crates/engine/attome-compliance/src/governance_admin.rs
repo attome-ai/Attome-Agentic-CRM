@@ -43,10 +43,16 @@ struct DataDomainSummary {
     id: Uuid,
     name: String,
     description: Option<String>,
-    steward_ref: Option<Uuid>,
-    deputy_ref: Option<Uuid>,
     /// L3-T1: the domain this one is a sub-domain of, if any.
     parent_ref: Option<Uuid>,
+    /// Changes to its entities wait for its owners' or stewards' approval.
+    governed_change: bool,
+    /// Who answers for it (the `owner` role).
+    owners: Vec<Uuid>,
+    /// Who does the work in it (the `steward` role).
+    stewards: Vec<Uuid>,
+    /// How many live entities are in it.
+    entities: i64,
     created_by: Option<Uuid>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -56,9 +62,16 @@ struct DataDomainSummary {
     owner_layer: String,
 }
 
-/// The enumerated columns of a [`DataDomainSummary`].
-const DOMAIN_COLUMNS: &str = "id, name, description, steward_ref, deputy_ref, parent_ref, created_by, \
-     created_at, updated_at, row_version, owner_layer";
+/// The enumerated columns of a [`DataDomainSummary`], read from `data_domain`
+/// or returned by a write to it.
+const DOMAIN_COLUMNS: &str = "id, name, description, parent_ref, governed_change, \
+     ARRAY(SELECT g.user_id FROM governance_role g WHERE g.domain_ref = data_domain.id \
+            AND g.role = 'owner' ORDER BY g.user_id) AS owners, \
+     ARRAY(SELECT g.user_id FROM governance_role g WHERE g.domain_ref = data_domain.id \
+            AND g.role = 'steward' ORDER BY g.user_id) AS stewards, \
+     (SELECT count(*) FROM entity_info e WHERE e.domain_ref = data_domain.id \
+            AND (e.is_active IS NULL OR e.is_active = true)) AS entities, \
+     created_by, created_at, updated_at, row_version, owner_layer";
 
 fn parse_layer(value: &str) -> Result<Layer, AppError> {
     Layer::parse(value).ok_or_else(|| {
@@ -81,7 +94,7 @@ async fn record_domain(
     let snapshot: serde_json::Value = sqlx::query_scalar(
         "SELECT jsonb_build_object( \
              'id', id, 'name', name, 'description', description, \
-             'steward_ref', steward_ref, 'deputy_ref', deputy_ref, \
+             'parent', (SELECT p.name FROM data_domain p WHERE p.id = data_domain.parent_ref), \
              'row_version', row_version, 'owner_layer', owner_layer) \
          FROM data_domain WHERE id = $1",
     )
@@ -119,8 +132,8 @@ async fn fetch_domain(
 
 /// List data domains
 ///
-/// The data domains of the accountability register, with each one's steward and deputy, one-based
-/// pages. Compliance administrators only.
+/// The data domains of the accountability register, with each one's owners, stewards and number of
+/// entities, one-based pages. Compliance administrators only.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/governance/domains",
@@ -170,14 +183,73 @@ async fn list_domains(
 struct CreateDomainBody {
     name: String,
     description: Option<String>,
-    steward_ref: Option<Uuid>,
-    deputy_ref: Option<Uuid>,
+    /// The domain this one is a sub-domain of.
+    parent_ref: Option<Uuid>,
+}
+
+/// A field a PATCH can empty: absent leaves it as it is, `null` empties it.
+fn given<'de, D: serde::Deserializer<'de>>(body: D) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(body).map(Some)
+}
+
+/// Refuses a name another live domain has: a changeset names a domain by it.
+/// Under the metadata write lock, so two writes cannot both pass.
+async fn check_name(
+    tx: &mut attome_db::Tx<'_>,
+    id: Option<Uuid>,
+    name: &str,
+) -> Result<(), AppError> {
+    let used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM data_domain \
+                         WHERE name = $1 AND is_deleted = false AND id IS DISTINCT FROM $2)",
+    )
+    .bind(name)
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    if used {
+        return Err(AppError::Conflict("another domain has this name"));
+    }
+    Ok(())
+}
+
+/// Refuses a parent that is gone, or that is the domain `id` itself or one
+/// below it. Under the metadata write lock, so two moves cannot close a loop.
+async fn check_parent(
+    tx: &mut attome_db::Tx<'_>,
+    id: Option<Uuid>,
+    parent: Uuid,
+) -> Result<(), AppError> {
+    let above: Vec<Uuid> = sqlx::query_scalar(
+        "WITH RECURSIVE above AS ( \
+             SELECT id, parent_ref FROM data_domain WHERE id = $1 AND is_deleted = false \
+             UNION \
+             SELECT d.id, d.parent_ref FROM data_domain d JOIN above ON d.id = above.parent_ref) \
+         SELECT id FROM above",
+    )
+    .bind(parent)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    if above.is_empty() {
+        return Err(AppError::Validation(
+            "the parent domain does not exist".into(),
+        ));
+    }
+    if id.is_some_and(|id| above.contains(&id)) {
+        return Err(AppError::Validation(
+            "a domain cannot be placed under itself or one of its own sub-domains".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Create a data domain
 ///
-/// A named data domain with an optional description, steward and deputy (each an active user).
-/// Compliance administrators only. Audited.
+/// A named data domain with an optional description and the domain it is a sub-domain of; a name
+/// another domain has is refused with 409. Its people are its governance roles. Compliance
+/// administrators only. Audited.
 #[utoipa::path(
     post,
     path = "/api/v1/admin/governance/domains",
@@ -188,6 +260,7 @@ struct CreateDomainBody {
         (status = 201, description = "Success", body = DataDomainSummary),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 409, description = "Another domain has this name", body = ErrorResponse),
         (status = 422, description = "Request failed validation", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
@@ -215,17 +288,20 @@ async fn create_domain(
     let layer = recording.stamp()?;
     let new_id = Uuid::now_v7();
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    attome_core::acquire_metadata_write_lock(&mut tx).await?;
+    check_name(&mut tx, None, name).await?;
+    if let Some(parent) = body.parent_ref {
+        check_parent(&mut tx, None, parent).await?;
+    }
     let row: DataDomainSummary = sqlx::query_as(&format!(
-        "INSERT INTO data_domain \
-             (id, name, description, steward_ref, deputy_ref, created_by, owner_layer) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) \
+        "INSERT INTO data_domain (id, name, description, parent_ref, created_by, owner_layer) \
+         VALUES ($1, $2, $3, $4, $5, $6) \
          RETURNING {DOMAIN_COLUMNS}"
     ))
     .bind(new_id)
     .bind(name)
     .bind(description)
-    .bind(body.steward_ref)
-    .bind(body.deputy_ref)
+    .bind(body.parent_ref)
     .bind(ctx.user_id)
     .bind(layer.as_str())
     .fetch_one(&mut *tx)
@@ -252,8 +328,8 @@ async fn create_domain(
 
 /// Get a data domain
 ///
-/// One domain: its name, description, steward, deputy and `row_version`. Compliance administrators
-/// only.
+/// One domain: its name, description, parent, owners, stewards and `row_version`. Compliance
+/// administrators only.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/governance/domains/{id}",
@@ -286,21 +362,21 @@ struct UpdateDomainBody {
     /// Absent = leave unchanged; empty string clears the description back to
     /// `NULL` (same convention as that handler's `category` field).
     description: Option<String>,
-    /// Absent = leave unchanged. There is deliberately no way to explicitly
-    /// clear an already-set steward/deputy back to unassigned in this pass
-    /// — reassign to a different systemuser, or delete and recreate the
-    /// domain, until a real need for clearing is demonstrated.
-    steward_ref: Option<Uuid>,
-    deputy_ref: Option<Uuid>,
+    /// The domain this one is a sub-domain of. Absent = leave unchanged;
+    /// `null` = none.
+    #[serde(default, deserialize_with = "given")]
+    #[schema(value_type = Option<Uuid>)]
+    parent_ref: Option<Option<Uuid>>,
     /// Optimistic-concurrency guard (guidelines §2).
     row_version: i64,
 }
 
 /// Change a data domain
 ///
-/// Changes the fields given (name, description, steward, deputy) when `row_version` is the stored
-/// one; an empty description clears it, and a steward or deputy can be replaced but not cleared.
-/// Compliance administrators only. Audited.
+/// Changes the fields given (name, description, parent) when `row_version` is the stored one (else
+/// 409 `version_conflict`); an empty description clears it, and a `null` parent makes it a domain of
+/// its own. A domain cannot sit under itself or one of its own sub-domains, nor take the name of
+/// another. Compliance administrators only. Audited.
 #[utoipa::path(
     patch,
     path = "/api/v1/admin/governance/domains/{id}",
@@ -313,7 +389,7 @@ struct UpdateDomainBody {
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
         (status = 404, description = "Domain not found", body = ErrorResponse),
-        (status = 409, description = "row_version conflict", body = ErrorResponse),
+        (status = 409, description = "row_version conflict, or another domain has this name", body = ErrorResponse),
         (status = 422, description = "Request failed validation", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
@@ -341,14 +417,12 @@ async fn update_domain(
         Some(s) => Some(s.to_owned()),
         None => current.description.clone(),
     };
-    let new_steward = body.steward_ref.or(current.steward_ref);
-    let new_deputy = body.deputy_ref.or(current.deputy_ref);
+    let new_parent = body.parent_ref.unwrap_or(current.parent_ref);
     let mut changed = Vec::new();
     for (name, differs) in [
         ("name", current.name != new_name),
         ("description", current.description != new_description),
-        ("steward_ref", current.steward_ref != new_steward),
-        ("deputy_ref", current.deputy_ref != new_deputy),
+        ("parent", current.parent_ref != new_parent),
     ] {
         if differs {
             changed.push(name);
@@ -360,27 +434,31 @@ async fn update_domain(
     recording.check_owner(parse_layer(&current.owner_layer)?)?;
 
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    attome_core::acquire_metadata_write_lock(&mut tx).await?;
+    if current.name != new_name {
+        check_name(&mut tx, Some(id), &new_name).await?;
+    }
+    if let Some(parent) = new_parent.filter(|_| current.parent_ref != new_parent) {
+        check_parent(&mut tx, Some(id), parent).await?;
+    }
     let row: Option<DataDomainSummary> = sqlx::query_as(&format!(
         "UPDATE data_domain \
-            SET name = $2, description = $3, steward_ref = $4, deputy_ref = $5, \
-                updated_at = NOW(), row_version = row_version + 1 \
-          WHERE id = $1 AND row_version = $6 AND is_deleted = false \
+            SET name = $2, description = $3, parent_ref = $4, updated_at = NOW(), \
+                row_version = row_version + 1 \
+          WHERE id = $1 AND row_version = $5 AND is_deleted = false \
           RETURNING {DOMAIN_COLUMNS}"
     ))
     .bind(id)
     .bind(&new_name)
     .bind(&new_description)
-    .bind(new_steward)
-    .bind(new_deputy)
+    .bind(new_parent)
     .bind(body.row_version)
     .fetch_optional(&mut *tx)
     .await
     .map_err(AppError::internal)?;
 
     let Some(row) = row else {
-        return Err(AppError::Conflict(
-            "row_version mismatch, or the domain no longer exists",
-        ));
+        return Err(AppError::VersionConflict);
     };
     // The row_version guard above pins the row the owner check read.
     write_security_event(
@@ -404,15 +482,117 @@ async fn update_domain(
     Ok(Json(row))
 }
 
-/// Creates or updates the data domain `name` for a changeset apply. Its
-/// steward and deputy are people of this deployment and stay as they are.
-/// Answers whether anything changed.
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+struct DeleteDomainQuery {
+    /// Optimistic-concurrency guard (guidelines §2).
+    row_version: i64,
+}
+
+/// Delete a data domain
+///
+/// Deletes a domain nothing belongs to any more: one that still holds entities, sub-domains or
+/// policies is refused with 409. Its role assignments go with it. A changeset carries no deletion, so
+/// another environment keeps its own. Compliance administrators only. Audited.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/admin/governance/domains/{id}",
+    tag = "admin",
+    params(("id" = Uuid, Path, description = "The domain"), DeleteDomainQuery),
+    extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Configuration, AuditOperation::SoftDelete)])))),
+    responses(
+        (status = 204, description = "Success"),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 404, description = "Domain not found", body = ErrorResponse),
+        (status = 409, description = "row_version conflict, or something still belongs to the domain", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+async fn delete_domain(
+    State(state): State<EngineState>,
+    ctx: Authorized<Privilege<area::Compliance>>,
+    recording: RecordingCtx,
+    Path(id): Path<Uuid>,
+    Query(query): Query<DeleteDomainQuery>,
+) -> Result<StatusCode, AppError> {
+    let current = fetch_domain(&state.base.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    recording.check_owner(parse_layer(&current.owner_layer)?)?;
+
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    // Under the lock every assignment takes too, so nothing joins the domain
+    // between the check and the commit.
+    attome_core::acquire_metadata_write_lock(&mut tx).await?;
+    let deleted = sqlx::query(
+        "UPDATE data_domain \
+            SET is_deleted = true, updated_at = NOW(), row_version = row_version + 1 \
+          WHERE id = $1 AND row_version = $2 AND is_deleted = false",
+    )
+    .bind(id)
+    .bind(query.row_version)
+    .execute(&mut *tx)
+    .await
+    .map_err(AppError::internal)?
+    .rows_affected();
+    if deleted == 0 {
+        return Err(AppError::VersionConflict);
+    }
+    let held: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM entity_info \
+                         WHERE domain_ref = $1 AND (is_active IS NULL OR is_active = true)) \
+             OR EXISTS (SELECT 1 FROM data_domain WHERE parent_ref = $1 AND is_deleted = false) \
+             OR EXISTS (SELECT 1 FROM governance_policy WHERE domain_ref = $1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
+    if held {
+        return Err(AppError::Conflict(
+            "the domain still holds entities, sub-domains or policies",
+        ));
+    }
+    // An inactive entity keeps its row; it must not point at a deleted domain.
+    sqlx::query("UPDATE entity_info SET domain_ref = NULL WHERE domain_ref = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+    sqlx::query("DELETE FROM governance_role WHERE domain_ref = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+    write_security_event(
+        &mut tx,
+        &attome_audit::audit_service(&state),
+        SecurityEvent::new(
+            MandatoryCategory::Configuration,
+            AuditOperation::SoftDelete,
+            ctx.user_id,
+            "data_domain",
+            Some(id),
+        )
+        .named("governance_domain.delete")
+        .comment(format!("data domain {:?} deleted", current.name)),
+    )
+    .await?;
+    attome_db::tx::commit(tx).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Creates or updates the data domain `name` for a changeset apply, under
+/// the domain `parent` names. Its people belong to this deployment and stay
+/// as they are. Answers whether anything changed.
 pub async fn upsert_domain(
     state: &EngineState,
     actor: Option<Uuid>,
     layer: Layer,
     name: &str,
     description: Option<&str>,
+    parent: Option<&str>,
 ) -> Result<bool, AppError> {
     let name = name.trim();
     if name.is_empty() {
@@ -423,23 +603,45 @@ pub async fn upsert_domain(
     // The write lock of every metadata change: a domain's name is not unique
     // in the table, so two applies must not both insert it.
     attome_core::acquire_metadata_write_lock(&mut tx).await?;
-    let live: Option<(Uuid, Option<String>)> = sqlx::query_as(
-        "SELECT id, description FROM data_domain WHERE name = $1 AND is_deleted = false \
-         ORDER BY created_at LIMIT 1 FOR UPDATE",
+    let parent: Option<Uuid> = match parent.map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(parent) => Some(
+            sqlx::query_scalar(
+                "SELECT id FROM data_domain WHERE name = $1 AND is_deleted = false \
+                 ORDER BY created_at LIMIT 1",
+            )
+            .bind(parent)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or_else(|| {
+                AppError::Validation(format!("the parent domain {parent:?} does not exist"))
+            })?,
+        ),
+    };
+    let live: Option<(Uuid, Option<String>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, description, parent_ref FROM data_domain \
+          WHERE name = $1 AND is_deleted = false ORDER BY created_at LIMIT 1 FOR UPDATE",
     )
     .bind(name)
     .fetch_optional(&mut *tx)
     .await
     .map_err(AppError::internal)?;
     let (id, operation) = match live {
-        Some((_, current)) if current.as_deref() == description => return Ok(false),
-        Some((id, _)) => {
+        Some((_, current, above)) if current.as_deref() == description && above == parent => {
+            return Ok(false);
+        }
+        Some((id, _, above)) => {
+            if let Some(parent) = parent.filter(|_| above != parent) {
+                check_parent(&mut tx, Some(id), parent).await?;
+            }
             sqlx::query(
-                "UPDATE data_domain SET description = $2, updated_at = NOW(), \
+                "UPDATE data_domain SET description = $2, parent_ref = $3, updated_at = NOW(), \
                      row_version = row_version + 1 WHERE id = $1",
             )
             .bind(id)
             .bind(description)
+            .bind(parent)
             .execute(&mut *tx)
             .await
             .map_err(AppError::internal)?;
@@ -448,12 +650,13 @@ pub async fn upsert_domain(
         None => {
             let id = Uuid::now_v7();
             sqlx::query(
-                "INSERT INTO data_domain (id, name, description, created_by, owner_layer) \
-                 VALUES ($1, $2, $3, $4, $5)",
+                "INSERT INTO data_domain (id, name, description, parent_ref, created_by, owner_layer) \
+                 VALUES ($1, $2, $3, $4, $5, $6)",
             )
             .bind(id)
             .bind(name)
             .bind(description)
+            .bind(parent)
             .bind(actor)
             .bind(layer.as_str())
             .execute(&mut *tx)
@@ -485,6 +688,8 @@ pub async fn upsert_domain(
 struct DomainEntitySummary {
     logicalname: Option<String>,
     name: Option<String>,
+    /// How many of its attributes hold personal or special-category data.
+    personal_attributes: i64,
 }
 
 async fn domain_entities(
@@ -492,9 +697,14 @@ async fn domain_entities(
     domain_id: Uuid,
 ) -> Result<Vec<DomainEntitySummary>, AppError> {
     sqlx::query_as(
-        "SELECT logicalname, name FROM entity_info \
-          WHERE domain_ref = $1 AND (is_active IS NULL OR is_active = true) \
-          ORDER BY logicalname",
+        "SELECT e.logicalname, e.name, \
+                (SELECT count(*) FROM attribute_info a \
+                  WHERE a.entity_ref = e.id AND (a.is_active IS NULL OR a.is_active = true) \
+                    AND a.data_classification IN ('personal', 'sensitive_special_category')) \
+                 AS personal_attributes \
+           FROM entity_info e \
+          WHERE e.domain_ref = $1 AND (e.is_active IS NULL OR e.is_active = true) \
+          ORDER BY e.logicalname",
     )
     .bind(domain_id)
     .fetch_all(db)
@@ -901,15 +1111,8 @@ struct DomainDsrRequest {
 struct DomainReport {
     domain_id: Uuid,
     domain_name: String,
-    steward_ref: Option<Uuid>,
-    deputy_ref: Option<Uuid>,
     entities: Vec<DomainEntitySummary>,
     classification_breakdown: ClassificationBreakdown,
-    /// Always empty today — M13 (duplicate queues) and M14 (quality issues),
-    /// the plan's named sources of "open issues", are not built yet. Kept as
-    /// its own field (rather than omitted) so a future session wires a real
-    /// source in without a breaking response-shape change.
-    open_issues: Vec<serde_json::Value>,
     legal_holds: Vec<DomainLegalHold>,
     /// Best-effort: only a fulfilled/blocked request carries any entity
     /// association at all (via its `evidence_ref`'s scope list, written at
@@ -918,12 +1121,6 @@ struct DomainReport {
     /// request cannot yet be attributed to a domain. See this file's header
     /// note.
     dsr_requests: Vec<DomainDsrRequest>,
-    /// Best-effort proxy: this domain row's own `updated_at` (the last time
-    /// its steward/deputy/membership assignment was edited through this
-    /// admin surface), not a genuine review-cadence tracker — this platform
-    /// has no M03 access-review workflow yet to record an actual review
-    /// event against.
-    last_review_date: Option<DateTime<Utc>>,
 }
 
 /// Raw row shape for the DSR-candidate scan below — factored into a type
@@ -941,8 +1138,8 @@ type DsrCandidateRow = (
 
 /// Read a data domain's accountability report
 ///
-/// The domain's steward and deputy, its entities and their data classification, the legal holds on
-/// them and the data subject requests that touched them. Compliance administrators only.
+/// The domain's entities and their data classification, the legal holds on them and the data subject
+/// requests that touched them. Compliance administrators only.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/governance/domains/{id}/report",
@@ -998,8 +1195,7 @@ async fn get_report(
         }
     }
 
-    // Legal holds touching this domain's entities — these exist today
-    // (0088_data_protection_governance.sql), unlike M13/M14's open issues.
+    // Legal holds touching this domain's entities.
     let legal_holds: Vec<DomainLegalHold> = sqlx::query_as(
         "SELECT h.id, h.entity_logicalname, h.record_id, h.matter_reference, \
                 h.placed_at, h.released_at \
@@ -1066,14 +1262,10 @@ async fn get_report(
     Ok(Json(DomainReport {
         domain_id: domain.id,
         domain_name: domain.name,
-        steward_ref: domain.steward_ref,
-        deputy_ref: domain.deputy_ref,
         entities,
         classification_breakdown,
-        open_issues: Vec::new(),
         legal_holds,
         dsr_requests,
-        last_review_date: Some(domain.updated_at),
     }))
 }
 
@@ -1085,7 +1277,7 @@ pub fn routes() -> Router<EngineState> {
         )
         .route(
             "/api/v1/admin/governance/domains/{id}",
-            get(get_domain).patch(update_domain),
+            get(get_domain).patch(update_domain).delete(delete_domain),
         )
         .route(
             "/api/v1/admin/governance/domains/{id}/entities",
@@ -1112,6 +1304,7 @@ pub fn routes() -> Router<EngineState> {
     create_domain,
     get_domain,
     update_domain,
+    delete_domain,
     assign_entities,
     unassign_entity,
     get_report

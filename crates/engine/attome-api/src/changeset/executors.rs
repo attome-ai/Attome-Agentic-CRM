@@ -190,6 +190,7 @@ pub(super) async fn run(
                 layer,
                 op.t("domain"),
                 def.description.as_deref(),
+                def.parent.as_deref(),
             )
             .await
         }

@@ -5,7 +5,7 @@
 //!
 //! Who may do what:
 //! - a domain's **owner** or **steward** edits its roles and policies,
-//!   certifies its entities, and reads everything in it; `system.admin` does
+//!   certifies its entities, and reads everything in it; a compliance administrator does
 //!   so in every domain;
 //! - anyone holding a governance role in the domain (deputies, custodians
 //!   and consumers included) reads its roles, policies and exceptions, and
@@ -31,7 +31,7 @@
 use attome_audit::AuditOperation;
 use attome_audit::security::{MandatoryCategory, SecurityEvent, write_security_event};
 use attome_core::EngineState;
-use attome_server::authz::{Authorized, SelfService};
+use attome_server::authz::{AdminArea, Authorized, SelfService};
 use attome_server::security::SecurityContext;
 use attome_types::{AppError, ErrorResponse, PaginatedResponse};
 use axum::{
@@ -62,6 +62,12 @@ const LIST_CAP: i64 = 500;
 
 // ── Authorization ────────────────────────────────────────────────────────
 
+/// The caller administers every domain: the compliance area, which creates
+/// domains and assigns record types to them (`system.admin` included).
+fn administers(ctx: &SecurityContext) -> bool {
+    AdminArea::Compliance.held_by(ctx)
+}
+
 async fn roles_in(state: &EngineState, domain: Uuid, user: Uuid) -> Result<Vec<String>, AppError> {
     sqlx::query_scalar("SELECT role FROM governance_role WHERE domain_ref = $1 AND user_id = $2")
         .bind(domain)
@@ -81,7 +87,8 @@ async fn domain_exists(state: &EngineState, domain: Uuid) -> Result<bool, AppErr
     .map_err(AppError::internal)
 }
 
-/// The caller edits `domain`: `system.admin`, or its owner or steward.
+/// The caller edits `domain`: a compliance administrator, or its owner or
+/// steward.
 pub(crate) async fn require_domain_editor(
     state: &EngineState,
     ctx: &SecurityContext,
@@ -90,7 +97,7 @@ pub(crate) async fn require_domain_editor(
     if !domain_exists(state, domain).await? {
         return Err(AppError::NotFound);
     }
-    if ctx.is_admin {
+    if administers(ctx) {
         return Ok(());
     }
     let roles = roles_in(state, domain, ctx.user_id).await?;
@@ -101,7 +108,7 @@ pub(crate) async fn require_domain_editor(
     }
 }
 
-/// The caller reads `domain`: `system.admin`, or any governance role in it.
+/// The caller reads `domain`: a compliance administrator, or any governance role in it.
 async fn require_domain_reader(
     state: &EngineState,
     ctx: &SecurityContext,
@@ -110,7 +117,7 @@ async fn require_domain_reader(
     if !domain_exists(state, domain).await? {
         return Err(AppError::NotFound);
     }
-    if ctx.is_admin || !roles_in(state, domain, ctx.user_id).await?.is_empty() {
+    if administers(ctx) || !roles_in(state, domain, ctx.user_id).await?.is_empty() {
         Ok(())
     } else {
         Err(AppError::Forbidden)
@@ -174,7 +181,7 @@ fn check_role(role: &str) -> Result<(), AppError> {
 /// List a domain's governance roles
 ///
 /// Who holds which governance role in the domain (owner, steward, deputy, custodian, consumer). Anyone
-/// holding a role in the domain, or `system.admin`.
+/// holding a role in the domain, or a compliance administrator.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/governance/domains/{id}/roles",
@@ -210,7 +217,7 @@ async fn list_roles(
 
 /// Gives a person a governance role in a domain.
 ///
-/// The domain's owner or steward, or `system.admin`. Giving a role the
+/// The domain's owner or steward, or a compliance administrator. Giving a role the
 /// person already holds changes nothing.
 #[utoipa::path(
     put,
@@ -274,7 +281,7 @@ async fn put_role(
 /// Take a governance role away
 ///
 /// The person named in the query no longer holds that role in the domain. The domain's owner or
-/// steward, or `system.admin`. Audited.
+/// steward, or a compliance administrator. Audited.
 #[utoipa::path(
     delete,
     path = "/api/v1/admin/governance/domains/{id}/roles",
@@ -436,8 +443,10 @@ pub struct CreatePolicyBody {
 pub struct UpdatePolicyBody {
     pub row_version: i64,
     pub name_en: Option<String>,
+    /// An empty text takes the Arabic name away.
     pub name_ar: Option<String>,
     pub body_en: Option<String>,
+    /// An empty text takes the Arabic text away.
     pub body_ar: Option<String>,
     /// Replaces the links when given.
     pub enforcements: Option<Vec<Enforcement>>,
@@ -464,6 +473,14 @@ fn check_text(name: &str, value: &str, max: usize) -> Result<(), AppError> {
         )));
     }
     Ok(())
+}
+
+/// The Arabic side of a policy as it is stored: trimmed, and none when it is
+/// empty (so an empty text sent with an edit takes it away).
+fn arabic(name: &str, value: &str, max: usize) -> Result<Option<String>, AppError> {
+    let value = value.trim();
+    check_text(name, value, max)?;
+    Ok((!value.is_empty()).then(|| value.to_owned()))
 }
 
 fn check_enforcements(links: &[Enforcement]) -> Result<(), AppError> {
@@ -550,8 +567,8 @@ async fn readable_policy(
 /// Lists governance policies.
 ///
 /// With `domain`, that domain's (the caller holds a role in it, or is
-/// `system.admin`); without, every domain the caller holds a role in (every
-/// domain for `system.admin`).
+/// a compliance administrator); without, every domain the caller holds a role in (every
+/// domain for a compliance administrator).
 #[utoipa::path(
     get,
     path = "/api/v1/admin/governance/policies",
@@ -581,7 +598,7 @@ async fn list_policies(
           ORDER BY p.name_en, p.id LIMIT $4",
     )
     .bind(q.domain)
-    .bind(ctx.is_admin)
+    .bind(administers(&ctx))
     .bind(ctx.user_id)
     .bind(LIST_CAP)
     .fetch_all(&state.base.db)
@@ -597,7 +614,7 @@ async fn list_policies(
 
 /// Writes a governance policy.
 ///
-/// The domain's owner or steward, or `system.admin`.
+/// The domain's owner or steward, or a compliance administrator.
 #[utoipa::path(
     post,
     path = "/api/v1/admin/governance/policies",
@@ -623,7 +640,7 @@ async fn create_policy(
 }
 
 /// Writes a governance policy as `ctx`: the domain's owner or steward, or
-/// `system.admin`. The route and the agent's approved `draft_policy` both
+/// a compliance administrator. The route and the agent's approved `draft_policy` both
 /// write through it.
 pub async fn create(
     state: &EngineState,
@@ -637,9 +654,12 @@ pub async fn create(
     }
     check_text("name_en", name, 200)?;
     check_text("body_en", &body.body_en, 20_000)?;
-    if let Some(ar) = &body.body_ar {
-        check_text("body_ar", ar, 20_000)?;
-    }
+    let name_ar = arabic("name_ar", body.name_ar.as_deref().unwrap_or_default(), 200)?;
+    let body_ar = arabic(
+        "body_ar",
+        body.body_ar.as_deref().unwrap_or_default(),
+        20_000,
+    )?;
     check_enforcements(&body.enforcements)?;
     let id = Uuid::now_v7();
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
@@ -650,9 +670,9 @@ pub async fn create(
     .bind(id)
     .bind(body.domain_ref)
     .bind(name)
-    .bind(body.name_ar.as_deref().map(str::trim))
+    .bind(&name_ar)
     .bind(&body.body_en)
-    .bind(&body.body_ar)
+    .bind(&body_ar)
     .execute(&mut *tx)
     .await
     .map_err(AppError::internal)?;
@@ -674,7 +694,7 @@ pub async fn create(
 /// Get a governance policy
 ///
 /// One policy: its English and Arabic name and text, its version and its enforcement links. Anyone
-/// holding a role in its domain, or `system.admin`; anyone else gets 404.
+/// holding a role in its domain, or a compliance administrator; anyone else gets 404.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/governance/policies/{id}",
@@ -698,7 +718,7 @@ async fn get_policy(
 
 /// Edits a governance policy, raising its version.
 ///
-/// The domain's owner or steward, or `system.admin`. Send the policy's
+/// The domain's owner or steward, or a compliance administrator. Send the policy's
 /// `row_version`.
 #[utoipa::path(
     patch,
@@ -738,11 +758,14 @@ async fn update_policy(
     check_text("name_en", &name, 200)?;
     let body_en = body.body_en.clone().unwrap_or(current.body_en.clone());
     check_text("body_en", &body_en, 20_000)?;
-    let body_ar = body.body_ar.clone().or(current.body_ar.clone());
-    if let Some(ar) = &body_ar {
-        check_text("body_ar", ar, 20_000)?;
-    }
-    let name_ar = body.name_ar.clone().or(current.name_ar.clone());
+    let body_ar = match &body.body_ar {
+        Some(given) => arabic("body_ar", given, 20_000)?,
+        None => current.body_ar.clone(),
+    };
+    let name_ar = match &body.name_ar {
+        Some(given) => arabic("name_ar", given, 200)?,
+        None => current.name_ar.clone(),
+    };
     if let Some(links) = &body.enforcements {
         check_enforcements(links)?;
     }
@@ -763,7 +786,7 @@ async fn update_policy(
     .await
     .map_err(AppError::internal)?;
     if done.rows_affected() == 0 {
-        return Err(AppError::Conflict("row_version mismatch"));
+        return Err(AppError::VersionConflict);
     }
     if let Some(links) = &body.enforcements {
         write_enforcements(&mut tx, id, links).await?;
@@ -829,7 +852,7 @@ async fn delete_policy(
         .await
         .map_err(AppError::internal)?;
     if done.rows_affected() == 0 {
-        return Err(AppError::Conflict("row_version mismatch"));
+        return Err(AppError::VersionConflict);
     }
     event(
         &mut tx,
@@ -899,7 +922,7 @@ pub fn exception_plan(approvers: &[Uuid]) -> attome_approval::ApprovalPlan {
 
 /// Asks for an exception to a policy.
 ///
-/// Anyone with a governance role in the policy's domain, or `system.admin`.
+/// Anyone with a governance role in the policy's domain, or a compliance administrator.
 /// The exception is stored as `requested` and goes to the domain's owners
 /// and stewards for approval (the requester excluded).
 #[utoipa::path(
@@ -1023,7 +1046,7 @@ async fn load_exception(state: &EngineState, id: Uuid) -> Result<PolicyException
 /// List a policy's exceptions
 ///
 /// The exceptions asked for on the policy, with their status (requested, approved, rejected,
-/// expired) and who asked. Anyone holding a role in its domain, or `system.admin`.
+/// expired) and who asked. Anyone holding a role in its domain, or a compliance administrator.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/governance/policies/{id}/exceptions",
@@ -1127,7 +1150,7 @@ pub fn agent_recording(
 }
 
 /// L3-T8: assigns entities that have no domain to `domain`, as `ctx` (the
-/// domain's owner or steward, or `system.admin`). An entity that already
+/// domain's owner or steward, or a compliance administrator). An entity that already
 /// has a domain is refused: a proposal only fills gaps.
 pub async fn assign_unowned(
     state: &EngineState,
@@ -1234,8 +1257,8 @@ pub async fn entity_definition_hash(
 
 /// Certifies an asset against its current definition.
 ///
-/// An entity: its domain's owner or steward, or `system.admin` (for an
-/// entity in no domain, `system.admin` only). Certifying again replaces the
+/// An entity: its domain's owner or steward, or a compliance administrator (for an
+/// entity in no domain, a compliance administrator only). Certifying again replaces the
 /// earlier certification.
 #[utoipa::path(
     post,
@@ -1268,7 +1291,7 @@ async fn certify(
         .ok_or(AppError::NotFound)?;
     match domain {
         Some(domain) => require_domain_editor(&state, &ctx, domain).await?,
-        None if ctx.is_admin => {}
+        None if administers(&ctx) => {}
         None => return Err(AppError::Forbidden),
     }
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
@@ -1311,7 +1334,7 @@ async fn certify(
 ///
 /// Who certified the asset and when, and `stale` when its definition (an entity's columns and
 /// active attributes) has changed since. Anyone holding a role in the asset's domain, or
-/// `system.admin`.
+/// a compliance administrator.
 #[utoipa::path(
     get,
     path = "/api/v1/admin/governance/certifications",
@@ -1345,7 +1368,7 @@ async fn get_certification(
         let current = entity_definition_hash(&state, &row.asset_ref).await?;
         match current.as_ref().and_then(|(_, d)| *d) {
             Some(domain) => require_domain_reader(&state, &ctx, domain).await?,
-            None if ctx.is_admin => {}
+            None if administers(&ctx) => {}
             None => return Err(AppError::Forbidden),
         }
         if row.status == "certified"
@@ -1355,7 +1378,7 @@ async fn get_certification(
         {
             row.status = "stale".into();
         }
-    } else if !ctx.is_admin {
+    } else if !administers(&ctx) {
         return Err(AppError::Forbidden);
     }
     Ok(Json(row))

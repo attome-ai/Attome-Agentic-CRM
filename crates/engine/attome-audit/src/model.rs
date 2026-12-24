@@ -274,6 +274,58 @@ impl AuditCategory {
 }
 
 impl AuditOperation {
+    /// Every operation, in the order of its stored code.
+    const ALL: [Self; 42] = [
+        Self::Create,
+        Self::Update,
+        Self::SoftDelete,
+        Self::HardDelete,
+        Self::Restore,
+        Self::Merge,
+        Self::Clone,
+        Self::Import,
+        Self::Export,
+        Self::Login,
+        Self::Logout,
+        Self::FailedLogin,
+        Self::PermissionChange,
+        Self::RoleChange,
+        Self::OwnerChange,
+        Self::Approved,
+        Self::Rejected,
+        Self::Submitted,
+        Self::Cancelled,
+        Self::Closed,
+        Self::Activated,
+        Self::Erasure,
+        Self::MfaReset,
+        Self::AccountDisabled,
+        Self::AccountEnabled,
+        Self::FileScanned,
+        Self::Escalated,
+        Self::DecisionDigest,
+        Self::Grant,
+        Self::Revoke,
+        Self::Rotate,
+        Self::View,
+        Self::Download,
+        Self::ConfigChange,
+        Self::Execute,
+        Self::PasswordReset,
+        Self::SessionRevoked,
+        Self::MfaEnrolled,
+        Self::MfaDisabled,
+        Self::BulkAccepted,
+        Self::BulkCompleted,
+        Self::Attached,
+    ];
+
+    /// The operation a stored code stands for; none for a code this version
+    /// does not know.
+    pub fn from_code(code: i32) -> Option<Self> {
+        Self::ALL.iter().copied().find(|op| *op as i32 == code)
+    }
+
     /// The snake_case name `x-audit` annotations use (D-542 rule 1).
     pub const fn wire_name(self) -> &'static str {
         match self {
@@ -400,7 +452,9 @@ mod tests {
         }
         for (variant, value) in operations() {
             assert_eq!(variant as i32, value, "AuditOperation::{variant:?}");
+            assert_eq!(AuditOperation::from_code(value), Some(variant));
         }
+        assert_eq!(AuditOperation::from_code(operations().len() as i32), None);
 
         use AuditSource as S;
         let sources = [

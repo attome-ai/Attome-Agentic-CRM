@@ -215,5 +215,6 @@ export const ar = {
     applying: 'يجري التطبيق',
     approving: 'تجري الموافقة',
     pending_review: 'بانتظار المراجعة',
+    released: 'رُفع',
   },
 };

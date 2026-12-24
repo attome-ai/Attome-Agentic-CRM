@@ -1,9 +1,12 @@
-import { ChangeDetectionStrategy, Component, booleanAttribute, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import {
+  ChangeDetectionStrategy, Component, Injector, afterNextRender, booleanAttribute, computed, effect, inject, input, model, output, signal, untracked, viewChild,
+} from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
 import { ChoosesValue, ComboComponent, ComboOption, choosesValue } from '@attome/base/ui';
 import type { FieldSchema } from '@attome/xrm';
 import { AdminService } from '@attome/xrm/core/admin/data';
 import { EntityService } from '@attome/xrm/core/entity/data';
+import { EntityNamePipe, EntityNames } from '@attome/xrm/core/shipped-names';
 import { Subscription } from 'rxjs';
 
 /**
@@ -68,6 +71,48 @@ export class TypePickerComponent extends ChoosesValue {
       onCleanup(() => request.unsubscribe());
     });
   }
+}
+
+/** Several record types, each found by its name: `<xrm-types-picker [(names)]="types" />`. */
+@Component({
+  selector: 'xrm-types-picker',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [EntityNamePipe, TranslatePipe, TypePickerComponent],
+  template: `
+    @if (names().length) {
+      <ul class="chip-list">
+        @for (name of names(); track name) {
+          <li class="chip">{{ name | entityName }}
+            <button type="button" class="chip-remove" [attr.aria-label]="'pickers.remove' | translate: { name: types.label(name) }" (click)="remove(name)">
+              <i class="las la-times" aria-hidden="true"></i>
+            </button>
+          </li>
+        }
+      </ul>
+    }
+    <xrm-type-picker required [label]="label()" [inputId]="inputId()" [testId]="testId()" (chosen)="add($event)" />
+  `,
+  styles: ':host { display: grid; gap: .5rem; min-inline-size: 0; }',
+})
+export class TypesPickerComponent {
+  protected readonly types = inject(EntityNames);
+  private readonly injector = inject(Injector);
+
+  readonly names = model<readonly string[]>([]);
+  readonly label = input('');
+  readonly inputId = input('');
+  readonly testId = input('');
+  private readonly picker = viewChild(TypePickerComponent);
+
+  protected add(option: ComboOption | null): void {
+    if (!option) return;
+    this.names.update(names => names.includes(option.value) ? names : [...names, option.value]);
+    // The field is emptied for the next one once it has shown this choice.
+    afterNextRender(() => this.picker()?.value.set(null), { injector: this.injector });
+  }
+
+  protected remove(name: string): void { this.names.update(names => names.filter(one => one !== name)); }
 }
 
 /** A field of a record type, by its label: `<xrm-field-picker entity="account" [(value)]="field" />`. */

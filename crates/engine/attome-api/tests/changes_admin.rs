@@ -2,7 +2,7 @@
 //! `GET /api/v1/admin/changes` (`crate::changes_admin`).
 //!
 //! Seeds rows directly into three source tables that do NOT depend on the
-//! audit chainer (`metadata_change_log`, `license`,
+//! audit chainer (`metadata_change_log`, `sql_query_version`,
 //! `changeset_apply`) — a deliberate choice: `security`/`ai`/
 //! `settings` read `audit_header`, which under
 //! `audit.chainer_enabled` (default `true`, unset in this test's config)
@@ -259,17 +259,42 @@ async fn body_json(resp: axum::response::Response) -> serde_json::Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
-/// Seeds one row each into `metadata_change_log`,
-/// `license`, and `changeset_apply` (`succeeded`),
-/// at three distinct, strictly increasing timestamps within `window_start`
-/// so the merge/sort/pagination logic under test has real cross-source data
-/// to order — not just one source repeated.
+/// A stored query published once, at `at` by `by`; its id.
+async fn seed_query(db: &attome_db::DbPool, at: DateTime<Utc>, by: Option<Uuid>) -> Uuid {
+    let query = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO sql_query (id, record_no, sql_query, is_active, owner_layer) \
+         VALUES ($1, 'feed test ' || $1::text, 'SELECT 1', true, 'project')",
+    )
+    .bind(query)
+    .execute(db)
+    .await
+    .expect("insert query");
+    sqlx::query(
+        "INSERT INTO sql_query_version \
+         (id, query_id, sql_query, cost_estimate, created_by, created_at) \
+         VALUES ($1, $2, 'SELECT 1', 0, $3, $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(query)
+    .bind(by)
+    .bind(at)
+    .execute(db)
+    .await
+    .expect("insert query version");
+    query
+}
+
+/// Seeds one row each into `metadata_change_log`, `sql_query_version` and
+/// `changeset_apply` (`succeeded`), at three distinct, strictly increasing
+/// timestamps within `window_start` so the merge/sort/pagination logic under
+/// test has real cross-source data to order — not just one source repeated.
 async fn seed_three_sources(
     db: &attome_db::DbPool,
     window_start: DateTime<Utc>,
 ) -> (Uuid, Uuid, Uuid) {
     let t_metadata = window_start + chrono::Duration::minutes(1); // oldest
-    let t_license = window_start + chrono::Duration::minutes(2); // middle
+    let t_query = window_start + chrono::Duration::minutes(2); // middle
     let t_bundle = window_start + chrono::Duration::minutes(3); // newest
 
     let entity_ref = Uuid::now_v7();
@@ -284,18 +309,7 @@ async fn seed_three_sources(
     .await
     .expect("insert throwaway metadata_change_log row");
 
-    let license_id = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO license \
-         (id, deployment_id, domain, tier, max_users, expiry, issued_at, signature) \
-         VALUES ($1, 'changes-admin-test-deployment', 'changes-admin-test.example', 'paid', 10, \
-                 NOW() + interval '1 year', $2, 'test-signature-not-real')",
-    )
-    .bind(license_id)
-    .bind(t_license)
-    .execute(db)
-    .await
-    .expect("insert throwaway license row");
+    let query_id = seed_query(db, t_query, None).await;
 
     let plan_id = Uuid::now_v7();
     sqlx::query(
@@ -312,10 +326,10 @@ async fn seed_three_sources(
     .await
     .expect("insert throwaway succeeded changeset row");
 
-    (entity_ref, license_id, plan_id)
+    (entity_ref, query_id, plan_id)
 }
 
-/// The core aggregation/ordering proof: three sources (metadata, license,
+/// The core aggregation/ordering proof: three sources (metadata, query,
 /// changeset) seeded at distinct timestamps come back in one feed, newest
 /// first, matching the DB insert order's inverse.
 #[test]
@@ -329,7 +343,7 @@ fn feed_aggregates_and_orders_across_sources() {
         // (run with --test-threads=1, per this repo's DB-suite convention)
         // plausibly writes into it.
         let window_start = Utc::now() - chrono::Duration::days(3000);
-        let (entity_ref, license_id, plan_id) = seed_three_sources(&db, window_start).await;
+        let (entity_ref, query_id, plan_id) = seed_three_sources(&db, window_start).await;
         let from = window_start;
         let to = window_start + chrono::Duration::minutes(10);
 
@@ -353,20 +367,151 @@ fn feed_aggregates_and_orders_across_sources() {
         );
         assert_eq!(body["total"], 3);
 
-        // Newest first: bundle (t+3m), then license (t+2m), then metadata (t+1m).
+        // Newest first: changeset (t+3m), then query (t+2m), then metadata (t+1m).
         assert_eq!(items[0]["kind"], "changeset");
         assert_eq!(items[0]["reference"], plan_id.to_string());
-        assert_eq!(items[1]["kind"], "license");
-        assert_eq!(items[1]["reference"], license_id.to_string());
+        assert_eq!(items[1]["kind"], "query");
+        assert_eq!(items[1]["reference"], query_id.to_string());
         assert_eq!(items[2]["kind"], "metadata");
         assert_eq!(items[2]["reference"], entity_ref.to_string());
 
-        // Metadata carries no actor (no column exists); license carries no
-        // actor either (issued outside the app); bundle's actor is the
-        // requesting user when one was recorded (none was bound here, so NULL).
-        assert!(items[0]["actor"].is_null());
-        assert!(items[1]["actor"].is_null());
-        assert!(items[2]["actor"].is_null());
+        // Metadata carries no actor (no column exists), and nobody was named
+        // for the other two.
+        assert!(items.iter().all(|i| i["actor_id"].is_null()));
+        // Each says what changed in parts, not in an English sentence; a
+        // changeset without a title goes by its ref.
+        assert_eq!(items[0]["name"], format!("project/feed/1-{plan_id}"));
+        assert_eq!(items[0]["action"], "applied");
+        assert_eq!(items[0]["changes"], 3);
+        assert_eq!(items[1]["name"], format!("feed test {query_id}"));
+        assert_eq!(items[1]["action"], "published");
+        assert_eq!(items[2]["name"], "changes_admin_test_entity");
+        assert_eq!(items[2]["action"], "upsert");
+    })
+}
+
+/// Every source answers on its own, and a published query and flow carry
+/// their names, their version and who published them.
+#[test]
+fn every_source_answers_and_names_what_changed() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let db = system.state().base.db.clone();
+        let (admin, admin_cookie) = seed_admin(&db).await;
+        let from = Utc::now() - chrono::Duration::days(2900);
+        let at = from + chrono::Duration::minutes(1);
+
+        let query = seed_query(&db, at, Some(admin)).await;
+        let flow = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO workflow_definition (id, logicalname, name, owner_layer) \
+             VALUES ($1, 'feed_test_' || replace($1::text, '-', ''), 'Feed test flow', 'project')",
+        )
+        .bind(flow)
+        .execute(&db)
+        .await
+        .expect("insert flow");
+        sqlx::query(
+            "INSERT INTO workflow_definition_version \
+             (id, definition_id, version_number, status, published_at, published_by) \
+             VALUES ($1, $2, 3, 'published', $3, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(flow)
+        .bind(at)
+        .bind(admin)
+        .execute(&db)
+        .await
+        .expect("insert flow version");
+
+        let app = full_app(system);
+        let mut answers = std::collections::HashMap::new();
+        for kind in [
+            "metadata",
+            "changeset",
+            "query",
+            "workflow",
+            "dashboard",
+            "content",
+            "modules",
+            "security",
+            "ai",
+            "settings",
+        ] {
+            let uri = format!(
+                "/api/v1/admin/changes?kind={kind}&from={}&to={}",
+                from.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+                (from + chrono::Duration::minutes(2))
+                    .to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+            );
+            let resp = app
+                .clone()
+                .oneshot(get_req(&uri, &admin_cookie))
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{kind}");
+            answers.insert(kind, body_json(resp).await["items"].clone());
+        }
+        assert_eq!(answers["query"][0]["name"], format!("feed test {query}"));
+        assert_eq!(answers["query"][0]["actor_id"], admin.to_string());
+        assert_eq!(answers["workflow"][0]["name"], "Feed test flow");
+        assert_eq!(answers["workflow"][0]["version"], 3);
+        assert_eq!(answers["workflow"][0]["action"], "published");
+    })
+}
+
+// regression: access changes are recorded in a category of their own, and the
+// feed read only the older one, so nobody saw who was given what.
+/// A role given to somebody and a module switched off are in the feed; an
+/// export of an access review is not.
+#[test]
+fn access_and_module_changes_are_in_the_feed() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let db = system.state().base.db.clone();
+        let (admin, admin_cookie) = seed_admin(&db).await;
+        let from = private_window_start();
+        // (category, operation, entity, event) as `attome_audit::model` codes them.
+        for (category, operation, entity, event) in [
+            (6, 28, "user_account_mm_role", None),
+            (6, 8, "access_review", Some("access_review_export")),
+            (
+                8,
+                1,
+                "module_configuration",
+                Some("license_modules_disabled"),
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO audit_header \
+                 (id, category, operation, entity_name, record_id, user_id, event_name, changed_on) \
+                 VALUES ($1, $2, $3, $4, $1, $5, $6, $7)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(category)
+            .bind(operation)
+            .bind(entity)
+            .bind(admin)
+            .bind(event)
+            .bind(from + chrono::Duration::seconds(1))
+            .execute(&db)
+            .await
+            .expect("insert audit row");
+        }
+        let window = format!(
+            "from={}&to={}",
+            iso(from),
+            iso(from + chrono::Duration::minutes(1))
+        );
+        let app = full_app(system);
+        let (access, _) = page_all(&app, &admin_cookie, &format!("{window}&kind=security")).await;
+        assert_eq!(access.len(), 1, "{access:?}");
+        assert_eq!(access[0]["entity"], "user_account_mm_role");
+        assert_eq!(access[0]["action"], "grant");
+        assert_eq!(access[0]["actor_id"], admin.to_string());
+        let (modules, _) = page_all(&app, &admin_cookie, &format!("{window}&kind=modules")).await;
+        assert_eq!(modules.len(), 1);
+        assert_eq!(modules[0]["action"], "license_modules_disabled");
     })
 }
 
@@ -379,13 +524,13 @@ fn kind_filter_narrows_to_one_source() {
         let (_, admin_cookie) = seed_admin(&db).await;
 
         let window_start = Utc::now() - chrono::Duration::days(3100);
-        let (_, license_id, _) = seed_three_sources(&db, window_start).await;
+        let (_, query_id, _) = seed_three_sources(&db, window_start).await;
         let from = window_start;
         let to = window_start + chrono::Duration::minutes(10);
 
         let app = full_app(system);
         let uri = format!(
-            "/api/v1/admin/changes?from={}&to={}&kind=license",
+            "/api/v1/admin/changes?from={}&to={}&kind=query",
             from.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
             to.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
         );
@@ -395,8 +540,8 @@ fn kind_filter_narrows_to_one_source() {
 
         let items = body["items"].as_array().expect("items array");
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0]["kind"], "license");
-        assert_eq!(items[0]["reference"], license_id.to_string());
+        assert_eq!(items[0]["kind"], "query");
+        assert_eq!(items[0]["reference"], query_id.to_string());
     })
 }
 
@@ -469,7 +614,7 @@ const BULK_METADATA: i64 = 520;
 ///   (more than the old 500-per-source cap on its own);
 /// - one extra metadata row at `n = 100` (a same-source timestamp tie,
 ///   inserted last so it has the larger bigserial id);
-/// - one license row and one bundle row at each of `n = 0, 100, 200, 300,
+/// - one query row and one changeset row at each of `n = 0, 100, 200, 300,
 ///   400` — identical timestamps across three sources.
 ///
 /// Returns `(t0, tie_entity_ref)`.
@@ -497,17 +642,7 @@ async fn seed_interleaved(db: &attome_db::DbPool) -> (DateTime<Utc>, Uuid) {
     .expect("tie metadata row");
     for n in [0i64, 100, 200, 300, 400] {
         let at = t0 + chrono::Duration::seconds(n);
-        sqlx::query(
-            "INSERT INTO license \
-             (id, deployment_id, domain, tier, max_users, expiry, issued_at, signature) \
-             VALUES ($1, 'changes-keyset-test', 'changes-keyset.example', 'paid', 10, \
-                     NOW() + interval '1 year', $2, 'test-signature-not-real')",
-        )
-        .bind(Uuid::now_v7())
-        .bind(at)
-        .execute(db)
-        .await
-        .expect("license row");
+        seed_query(db, at, None).await;
         sqlx::query(
             "INSERT INTO changeset_apply \
              (id, changeset_id, ref, layer, scope, seq, phase, checksum, document, plan, status, \
@@ -566,7 +701,7 @@ fn kind_rank(kind: &str) -> usize {
         "workflow",
         "dashboard",
         "content",
-        "license",
+        "modules",
         "security",
         "ai",
         "settings",
@@ -631,7 +766,7 @@ fn cursor_paging_returns_every_row_once_in_order() {
         }
 
         // At n = 100: two metadata rows (the later insert, larger id, first),
-        // then bundle, then license.
+        // then changeset, then query.
         let at_100 = t0 + chrono::Duration::seconds(100);
         let same_instant: Vec<&serde_json::Value> =
             items.iter().filter(|i| occurred_at(i) == at_100).collect();
@@ -639,7 +774,7 @@ fn cursor_paging_returns_every_row_once_in_order() {
             .iter()
             .map(|i| i["kind"].as_str().unwrap())
             .collect();
-        assert_eq!(kinds, ["metadata", "metadata", "changeset", "license"]);
+        assert_eq!(kinds, ["metadata", "metadata", "changeset", "query"]);
         assert_eq!(same_instant[0]["reference"], tie_ref.to_string());
     })
 }
@@ -655,18 +790,18 @@ fn cursor_paging_keeps_kind_and_window_filters() {
         let app = full_app(system);
         let end = iso(t0 + chrono::Duration::seconds(BULK_METADATA));
 
-        let (licenses, total) = page_all(
+        let (queries, total) = page_all(
             &app,
             &admin_cookie,
-            &format!("from={}&to={end}&kind=license&page_size=2", iso(t0)),
+            &format!("from={}&to={end}&kind=query&page_size=2", iso(t0)),
         )
         .await;
         assert_eq!(total, 5);
-        assert_eq!(licenses.len(), 5);
-        assert!(licenses.iter().all(|i| i["kind"] == "license"));
+        assert_eq!(queries.len(), 5);
+        assert!(queries.iter().all(|i| i["kind"] == "query"));
 
         // [t0+100s, t0+200s] inclusive: 101 bulk metadata rows + the tie row,
-        // and the license and bundle rows at 100 and 200.
+        // and the query and changeset rows at 100 and 200.
         let (items, total) = page_all(
             &app,
             &admin_cookie,

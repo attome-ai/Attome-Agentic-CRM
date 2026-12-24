@@ -36,18 +36,12 @@
 //!   `status = 'published' AND published_at IS NOT NULL` directly on the page
 //!   row itself (`attome-content/src/admin.rs::publish_page`,
 //!   `scheduling.rs`'s sweep). Read accordingly.
-//! - **license** — likewise no `_version` table: `license` is itself
-//!   append-only (`0006_core_license.sql`'s own header: "a new license
-//!   'replaces' the active one simply by being the newest row"), so every row
-//!   already IS the change event. No actor column exists here either
-//!   (licenses are issued by `license-tool` outside the running app).
-//! - **security** — the audit trail (`attome-audit`), filtered to
-//!   `category = 1` (Security) AND `operation IN (12, 13, 14)`
-//!   (PermissionChange/RoleChange/OwnerChange) — narrower than all of
-//!   `AuditCategory::Security`, which also covers Login/Logout/FailedLogin
-//!   (not grant changes). The table is `audit_header` (0092 renamed it
-//!   from `audit_header`; this file read the old name until the
-//!   keyset rework, so every unfiltered request failed).
+//! - **modules** — the audit trail, `entity_name = 'module_configuration'`:
+//!   which modules were switched on or off (`license_admin.rs`).
+//! - **security** — the audit trail (`attome-audit`): who may do what. That is
+//!   the whole `Access` category (roles, grants, shares, teams) without its
+//!   exports and views, and the `Security` category's PermissionChange,
+//!   RoleChange and OwnerChange — not its sign-ins and sign-outs.
 //! - **ai** — the module plan states `prompt_registry`/`model_registry`
 //!   "have their own change tracking already"; reading both found that is
 //!   only true for one of them. `model_registry`'s approval gate reads
@@ -100,6 +94,7 @@
 //! The response is the shared `attome_types::CursorPage<ChangeFeedEntry>`
 //! (`items`, `next_cursor`, first-page `total`; D-793).
 
+use attome_audit::AuditOperation;
 use attome_core::EngineState;
 use attome_db::DbPool;
 use attome_server::authz::{Authorized, Privilege, area};
@@ -124,29 +119,27 @@ const DEFAULT_WINDOW_DAYS: i64 = 30;
 /// cursor explicitly instead of misreading it.
 const CURSOR_VERSION: &str = "v1";
 
-/// Security-category audit operations that represent a grant change, not
-/// merely session activity — `attome_audit::model::AuditOperation` discriminants
-/// (mirrored here because this file reads `audit_header` directly rather
-/// than through `attome-audit`'s Rust API, same as every other raw read of that
-/// table in this crate). Compile-time constants, formatted into the static
-/// SQL below — no request value is ever interpolated.
-const OP_PERMISSION_CHANGE: i32 = 12;
-const OP_ROLE_CHANGE: i32 = 13;
-const OP_OWNER_CHANGE: i32 = 14;
-const CATEGORY_SECURITY: i32 = 1;
+/// A change to who may do what: every `Access` event that is not an export, a
+/// view or a download, and the permission, role and owner changes recorded
+/// under `Security`. The codes are `attome_audit::model`'s `AuditCategory` and
+/// `AuditOperation`; `idx_audit_header_change_feed_security` has this very
+/// predicate, so the two change together.
+const ACCESS_CHANGES: &str = "((category = 6 AND operation NOT IN (8, 31, 32)) \
+     OR (category = 1 AND operation IN (12, 13, 14)))";
 
 /// One source this feed aggregates. The wire value (`kind` filter and each
 /// entry's own `kind` field) is this variant's snake_case name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ChangeKind {
+    #[default]
     Metadata,
     Changeset,
     Query,
     Workflow,
     Dashboard,
     Content,
-    License,
+    Modules,
     Security,
     Ai,
     Settings,
@@ -162,7 +155,7 @@ const ALL_KINDS: [ChangeKind; 10] = [
     ChangeKind::Workflow,
     ChangeKind::Dashboard,
     ChangeKind::Content,
-    ChangeKind::License,
+    ChangeKind::Modules,
     ChangeKind::Security,
     ChangeKind::Ai,
     ChangeKind::Settings,
@@ -177,7 +170,7 @@ impl ChangeKind {
             Self::Workflow => "workflow",
             Self::Dashboard => "dashboard",
             Self::Content => "content",
-            Self::License => "license",
+            Self::Modules => "modules",
             Self::Security => "security",
             Self::Ai => "ai",
             Self::Settings => "settings",
@@ -225,17 +218,35 @@ struct ChangeFeedQuery {
     page_size: Option<i64>,
 }
 
-/// One row of the unified feed. `reference` is always the id of the actual
-/// source record (not this feed's own bookkeeping), so a caller can follow up
-/// against that source's own admin surface.
-#[derive(Clone, Debug, Serialize, ToSchema)]
+/// One row of the unified feed, in parts a client can put into its reader's
+/// words. `reference` is always the id of the actual source record (not this
+/// feed's own bookkeeping), so a caller can follow up against that source's
+/// own admin surface.
+#[derive(Clone, Debug, Default, Serialize, ToSchema)]
 struct ChangeFeedEntry {
+    #[schema(required)]
     kind: ChangeKind,
+    #[schema(required)]
     occurred_at: DateTime<Utc>,
-    /// Best-effort — `None` when the source records no actor at all (see the
-    /// module doc's per-source notes), never fabricated.
-    actor: Option<String>,
-    description: String,
+    /// Who did it; none when the source records no person (see the module
+    /// doc's per-source notes), never fabricated.
+    actor_id: Option<Uuid>,
+    /// What changed, by its own name: the logical name of an entity, the
+    /// title of a changeset or a page, the name of a query, a workflow or a
+    /// dashboard, the key of a setting.
+    name: Option<String>,
+    /// The entity `reference` is a record of, for a security grant or an AI
+    /// model.
+    entity: Option<String>,
+    /// `upsert` or `delete` (metadata), `applied` (changeset), `published`,
+    /// or, from the audit trail, the event's name, else its operation.
+    #[schema(required)]
+    action: String,
+    /// The version that was published.
+    version: Option<i64>,
+    /// How many changes a changeset made.
+    changes: Option<i32>,
+    #[schema(required)]
     reference: String,
 }
 
@@ -344,8 +355,8 @@ struct SourceSql {
     ts: &'static str,
 }
 
-const AUDIT_COLUMNS: &str = "id, operation, entity_name, record_id, user_id, user_display_name, \
-     event_comment, changed_on";
+const AUDIT_COLUMNS: &str = "id, operation, entity_name, record_id, user_id, event_name, \
+     changed_on, (SELECT s.key FROM setting s WHERE s.id = audit_header.record_id) AS setting_key";
 
 fn source_sql(kind: ChangeKind) -> SourceSql {
     match kind {
@@ -356,7 +367,8 @@ fn source_sql(kind: ChangeKind) -> SourceSql {
         },
         // `succeeded` only: a failed or in-flight apply is not a change.
         ChangeKind::Changeset => SourceSql {
-            columns: "id, ref AS changeset_ref, requested_by, applied_count, finished_at",
+            columns: "id, COALESCE(NULLIF(document->>'title', ''), ref) AS title, requested_by, \
+                      applied_count, finished_at",
             from_where: "FROM changeset_apply \
                          WHERE status = 'succeeded' AND finished_at IS NOT NULL \
                            AND layer <> 'platform'"
@@ -364,12 +376,15 @@ fn source_sql(kind: ChangeKind) -> SourceSql {
             ts: "finished_at",
         },
         ChangeKind::Query => SourceSql {
-            columns: "id, query_id, created_by, created_at",
+            columns: "id, query_id, created_by, created_at, (SELECT q.record_no::text \
+                      FROM sql_query q WHERE q.id = sql_query_version.query_id) AS name",
             from_where: "FROM sql_query_version WHERE TRUE".into(),
             ts: "created_at",
         },
         ChangeKind::Workflow => SourceSql {
-            columns: "id, definition_id, version_number, published_by, published_at",
+            columns: "id, definition_id, version_number, published_by, published_at, \
+                      (SELECT d.name FROM workflow_definition d \
+                        WHERE d.id = workflow_definition_version.definition_id) AS name",
             from_where: "FROM workflow_definition_version \
                          WHERE status = 'published' AND published_at IS NOT NULL"
                 .into(),
@@ -380,7 +395,8 @@ fn source_sql(kind: ChangeKind) -> SourceSql {
         // `do_publish_dashboard` casts it.
         ChangeKind::Dashboard => SourceSql {
             columns: "id, dashboard_id, version_number::bigint AS version_number, \
-                      published_by, published_at",
+                      published_by, published_at, (SELECT d.name::text FROM attome_dashboard d \
+                        WHERE d.id = dashboard_version.dashboard_id) AS name",
             from_where: "FROM dashboard_version WHERE published_at IS NOT NULL".into(),
             ts: "published_at",
         },
@@ -393,20 +409,17 @@ fn source_sql(kind: ChangeKind) -> SourceSql {
                 .into(),
             ts: "published_at",
         },
-        // Append-only (0006's header): every row already IS the change.
-        ChangeKind::License => SourceSql {
-            columns: "id, domain, tier, issued_at",
-            from_where: "FROM license WHERE TRUE".into(),
-            ts: "issued_at",
+        ChangeKind::Modules => SourceSql {
+            columns: AUDIT_COLUMNS,
+            from_where: "FROM audit_header \
+                         WHERE entity_name = 'module_configuration' AND changed_on IS NOT NULL"
+                .into(),
+            ts: "changed_on",
         },
-        // Narrower than all of `AuditCategory::Security` — excludes
-        // Login/Logout/FailedLogin (session activity, not a grant change).
         ChangeKind::Security => SourceSql {
             columns: AUDIT_COLUMNS,
             from_where: format!(
-                "FROM audit_header WHERE category = {CATEGORY_SECURITY} \
-                 AND operation IN ({OP_PERMISSION_CHANGE}, {OP_ROLE_CHANGE}, {OP_OWNER_CHANGE}) \
-                 AND changed_on IS NOT NULL"
+                "FROM audit_header WHERE {ACCESS_CHANGES} AND changed_on IS NOT NULL"
             ),
             ts: "changed_on",
         },
@@ -531,27 +544,16 @@ struct FeedRow {
     entry: ChangeFeedEntry,
 }
 
-fn feed_row(
-    kind: ChangeKind,
-    at: DateTime<Utc>,
-    id: RowId,
-    actor: Option<String>,
-    description: String,
-    reference: String,
-) -> FeedRow {
+/// The row's place in the feed's order, from the entry and the source's own
+/// primary key.
+fn feed_row(id: RowId, entry: ChangeFeedEntry) -> FeedRow {
     FeedRow {
         key: SortKey {
-            at,
-            rank: kind.rank(),
+            at: entry.occurred_at,
+            rank: entry.kind.rank(),
             id,
         },
-        entry: ChangeFeedEntry {
-            kind,
-            occurred_at: at,
-            actor,
-            description,
-            reference,
-        },
+        entry,
     }
 }
 
@@ -567,7 +569,7 @@ struct MetadataRow {
 #[derive(sqlx::FromRow)]
 struct ChangesetRow {
     id: Uuid,
-    changeset_ref: String,
+    title: String,
     requested_by: Option<Uuid>,
     applied_count: i32,
     finished_at: DateTime<Utc>,
@@ -579,6 +581,7 @@ struct QueryVersionRow {
     query_id: Uuid,
     created_by: Option<Uuid>,
     created_at: DateTime<Utc>,
+    name: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -588,6 +591,7 @@ struct WorkflowVersionRow {
     version_number: i32,
     published_by: Option<Uuid>,
     published_at: DateTime<Utc>,
+    name: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -597,6 +601,7 @@ struct DashboardVersionRow {
     version_number: i64,
     published_by: Option<Uuid>,
     published_at: DateTime<Utc>,
+    name: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -608,82 +613,63 @@ struct ContentPageRow {
 }
 
 #[derive(sqlx::FromRow)]
-struct LicenseRow {
-    id: Uuid,
-    domain: String,
-    tier: String,
-    issued_at: DateTime<Utc>,
-}
-
-#[derive(sqlx::FromRow)]
 struct AuditRow {
     id: Uuid,
     operation: Option<i32>,
     entity_name: Option<String>,
     record_id: Option<Uuid>,
     user_id: Option<Uuid>,
-    user_display_name: Option<String>,
-    event_comment: Option<String>,
+    event_name: Option<String>,
     changed_on: DateTime<Utc>,
+    /// The key, when the audited record is a setting.
+    setting_key: Option<String>,
 }
 
 impl AuditRow {
-    fn actor(&self) -> Option<String> {
-        self.user_display_name
-            .clone()
-            .or_else(|| self.user_id.map(|u| u.to_string()))
-    }
-
-    /// The audited record when there is one, else the audit row itself.
-    fn reference(&self) -> String {
-        self.record_id.unwrap_or(self.id).to_string()
-    }
-
-    fn into_feed_row(self, kind: ChangeKind, fallback: impl FnOnce(&Self) -> String) -> FeedRow {
-        let description = self
-            .event_comment
-            .clone()
-            .unwrap_or_else(|| fallback(&self));
-        let (actor, reference) = (self.actor(), self.reference());
+    /// `reference` is the audited record when there is one, else the audit
+    /// row itself; an event without a name goes by its operation.
+    fn into_feed_row(self, kind: ChangeKind) -> FeedRow {
+        let operation = self.operation.and_then(AuditOperation::from_code);
+        let action = self.event_name.unwrap_or_else(|| {
+            operation
+                .unwrap_or(AuditOperation::Update)
+                .wire_name()
+                .to_owned()
+        });
         feed_row(
-            kind,
-            self.changed_on,
             RowId::Uuid(self.id),
-            actor,
-            description,
-            reference,
+            ChangeFeedEntry {
+                kind,
+                occurred_at: self.changed_on,
+                actor_id: self.user_id,
+                name: self.setting_key,
+                entity: self.record_id.and(self.entity_name),
+                action,
+                reference: self.record_id.unwrap_or(self.id).to_string(),
+                ..Default::default()
+            },
         )
     }
-}
-
-fn security_operation_label(operation: Option<i32>) -> &'static str {
-    match operation {
-        Some(OP_PERMISSION_CHANGE) => "permission change",
-        Some(OP_ROLE_CHANGE) => "role change",
-        Some(OP_OWNER_CHANGE) => "owner change",
-        _ => "security grant change",
-    }
-}
-
-fn opt_uuid(u: Option<Uuid>) -> Option<String> {
-    u.map(|u| u.to_string())
 }
 
 async fn fetch_kind(db: &DbPool, kind: ChangeKind, w: &Window) -> Result<Vec<FeedRow>, AppError> {
     use ChangeKind as K;
     let rows = match kind {
+        // No actor column exists on this table.
         K::Metadata => fetch_source::<MetadataRow>(db, kind, w)
             .await?
             .into_iter()
             .map(|r| {
                 feed_row(
-                    kind,
-                    r.created_at,
                     RowId::Big(r.id),
-                    // No actor column exists on this table.
-                    None,
-                    format!("metadata {} on {}", r.change_kind, r.logicalname),
-                    r.entity_ref.to_string(),
+                    ChangeFeedEntry {
+                        kind,
+                        occurred_at: r.created_at,
+                        name: Some(r.logicalname),
+                        action: r.change_kind,
+                        reference: r.entity_ref.to_string(),
+                        ..Default::default()
+                    },
                 )
             })
             .collect(),
@@ -692,12 +678,17 @@ async fn fetch_kind(db: &DbPool, kind: ChangeKind, w: &Window) -> Result<Vec<Fee
             .into_iter()
             .map(|r| {
                 feed_row(
-                    kind,
-                    r.finished_at,
                     RowId::Uuid(r.id),
-                    opt_uuid(r.requested_by),
-                    format!("{} applied ({} changes)", r.changeset_ref, r.applied_count),
-                    r.id.to_string(),
+                    ChangeFeedEntry {
+                        kind,
+                        occurred_at: r.finished_at,
+                        actor_id: r.requested_by,
+                        name: Some(r.title),
+                        action: "applied".into(),
+                        changes: Some(r.applied_count),
+                        reference: r.id.to_string(),
+                        ..Default::default()
+                    },
                 )
             })
             .collect(),
@@ -706,12 +697,16 @@ async fn fetch_kind(db: &DbPool, kind: ChangeKind, w: &Window) -> Result<Vec<Fee
             .into_iter()
             .map(|r| {
                 feed_row(
-                    kind,
-                    r.created_at,
                     RowId::Uuid(r.id),
-                    opt_uuid(r.created_by),
-                    "stored query published a new version".to_string(),
-                    r.query_id.to_string(),
+                    ChangeFeedEntry {
+                        kind,
+                        occurred_at: r.created_at,
+                        actor_id: r.created_by,
+                        name: r.name,
+                        action: "published".into(),
+                        reference: r.query_id.to_string(),
+                        ..Default::default()
+                    },
                 )
             })
             .collect(),
@@ -720,15 +715,17 @@ async fn fetch_kind(db: &DbPool, kind: ChangeKind, w: &Window) -> Result<Vec<Fee
             .into_iter()
             .map(|r| {
                 feed_row(
-                    kind,
-                    r.published_at,
                     RowId::Uuid(r.id),
-                    opt_uuid(r.published_by),
-                    format!(
-                        "workflow definition published as version {}",
-                        r.version_number
-                    ),
-                    r.definition_id.to_string(),
+                    ChangeFeedEntry {
+                        kind,
+                        occurred_at: r.published_at,
+                        actor_id: r.published_by,
+                        name: r.name,
+                        action: "published".into(),
+                        version: Some(i64::from(r.version_number)),
+                        reference: r.definition_id.to_string(),
+                        ..Default::default()
+                    },
                 )
             })
             .collect(),
@@ -737,12 +734,17 @@ async fn fetch_kind(db: &DbPool, kind: ChangeKind, w: &Window) -> Result<Vec<Fee
             .into_iter()
             .map(|r| {
                 feed_row(
-                    kind,
-                    r.published_at,
                     RowId::Uuid(r.id),
-                    opt_uuid(r.published_by),
-                    format!("dashboard published as version {}", r.version_number),
-                    r.dashboard_id.to_string(),
+                    ChangeFeedEntry {
+                        kind,
+                        occurred_at: r.published_at,
+                        actor_id: r.published_by,
+                        name: r.name,
+                        action: "published".into(),
+                        version: Some(r.version_number),
+                        reference: r.dashboard_id.to_string(),
+                        ..Default::default()
+                    },
                 )
             })
             .collect(),
@@ -754,55 +756,23 @@ async fn fetch_kind(db: &DbPool, kind: ChangeKind, w: &Window) -> Result<Vec<Fee
             .into_iter()
             .map(|r| {
                 feed_row(
-                    kind,
-                    r.published_at,
                     RowId::Uuid(r.id),
-                    Some(r.updated_by.to_string()),
-                    format!("content page \"{}\" published", r.title),
-                    r.id.to_string(),
+                    ChangeFeedEntry {
+                        kind,
+                        occurred_at: r.published_at,
+                        actor_id: Some(r.updated_by),
+                        name: Some(r.title),
+                        action: "published".into(),
+                        reference: r.id.to_string(),
+                        ..Default::default()
+                    },
                 )
             })
             .collect(),
-        // Issued by `license-tool` outside the running app — no actor column.
-        K::License => fetch_source::<LicenseRow>(db, kind, w)
+        K::Modules | K::Security | K::Ai | K::Settings => fetch_source::<AuditRow>(db, kind, w)
             .await?
             .into_iter()
-            .map(|r| {
-                feed_row(
-                    kind,
-                    r.issued_at,
-                    RowId::Uuid(r.id),
-                    None,
-                    format!("license issued for domain {} ({})", r.domain, r.tier),
-                    r.id.to_string(),
-                )
-            })
-            .collect(),
-        K::Security => fetch_source::<AuditRow>(db, kind, w)
-            .await?
-            .into_iter()
-            .map(|r| {
-                r.into_feed_row(kind, |r| {
-                    format!(
-                        "{}{}",
-                        security_operation_label(r.operation),
-                        r.entity_name
-                            .as_deref()
-                            .map(|e| format!(" on {e}"))
-                            .unwrap_or_default()
-                    )
-                })
-            })
-            .collect(),
-        K::Ai => fetch_source::<AuditRow>(db, kind, w)
-            .await?
-            .into_iter()
-            .map(|r| r.into_feed_row(kind, |_| "AI model catalog entry changed".to_string()))
-            .collect(),
-        K::Settings => fetch_source::<AuditRow>(db, kind, w)
-            .await?
-            .into_iter()
-            .map(|r| r.into_feed_row(kind, |_| "runtime setting changed".to_string()))
+            .map(|r| r.into_feed_row(kind))
             .collect(),
     };
     Ok(rows)
@@ -1070,12 +1040,12 @@ mod tests {
 
     #[test]
     fn feed_order_is_newest_then_rank_then_id_desc() {
-        let a = key(10, ChangeKind::License, RowId::Uuid(Uuid::nil()));
+        let a = key(10, ChangeKind::Modules, RowId::Uuid(Uuid::nil()));
         let newer = key(11, ChangeKind::Settings, RowId::Uuid(Uuid::nil()));
         let lower_rank = key(10, ChangeKind::Metadata, RowId::Big(1));
         let bigger_id = key(
             10,
-            ChangeKind::License,
+            ChangeKind::Modules,
             RowId::Uuid(Uuid::from_u128(u128::MAX)),
         );
         assert_eq!(newer.feed_cmp(&a), Ordering::Less);

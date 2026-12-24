@@ -1,129 +1,114 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal,
-} from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
-import { LangService, LocalNumberPipe, MomentPipe, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
-import type { ApiError } from '@attome/base';
-import {
-  CHANGE_KINDS, ChangeFeedService,
-  type ChangeFeedEntry, type ChangeFeedFilter, type ChangeKind,
-} from '@attome/xrm/core/admin/data';
-import { GovernanceNavComponent } from '../nav/governance-nav.component';
-import { ChangeConsumersComponent } from './change-consumers.component';
+import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, signal } from '@angular/core';
+import { LangService, LocalFormat, TranslatePipe, addDays } from '@attome/base';
+import { type DataColumn, DataTableComponent, PageHeaderComponent } from '@attome/base/ui';
+import { CHANGE_KINDS, type ChangeFeedEntry, ChangeFeedService, type ChangeKind, settingName } from '@attome/xrm/core/admin/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { EntityNames, PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
+import { auditAction } from '@attome/xrm/audit/words';
+
+const PAGE_SIZE = 50;
 
 /**
- * `<input type="date">` value (`YYYY-MM-DD`, the viewer's calendar day) to
- * the ISO instant the route expects. `endOfDay` makes the upper bound
- * inclusive of the whole chosen day.
- */
-export function dateInputToIso(value: string, endOfDay: boolean): string | undefined {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return undefined;
-  const d = endOfDay
-    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999)
-    : new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0);
-  return d.toISOString();
-}
-
-/**
- * U19 / M89 — the change feed over `GET /api/v1/admin/changes`: metadata,
- * bundle, query/workflow/dashboard/content publishes, licence, security
- * grant, AI model and settings changes merged newest-first.
+ * M89: what was changed in how this system is set up, newest first: record
+ * types, changesets, queries, flows, dashboards, web pages, modules, access,
+ * AI models and settings. Each line says what, by whom, and leads to it.
  *
- * Keyset paged (see `ChangeFeedService`): "Next" follows the page's
- * `next_cursor`, "Previous" pops a stack of the cursors that led here. The
- * filter is resolved once per Apply — an empty "To" is pinned to that
- * moment — so every page reads the same window and the first page's exact
- * `total` stays true while paging.
+ * The server hands out one page and where the next one starts, so going back
+ * follows the starts already seen.
  */
 @Component({
   selector: 'xrm-change-feed',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    ChangeConsumersComponent, FormsModule, GovernanceNavComponent, LocalNumberPipe, MessageComponent, MomentPipe, PageHeaderComponent, TranslatePipe,
-  ],
-  styleUrls: ['../governance.css', './change-feed.component.css'],
-  templateUrl: './change-feed.component.html',
+  imports: [DataTableComponent, PageHeaderComponent, TranslatePipe],
+  template: `
+    <section class="page-stack">
+      <base-page-header [heading]="'changeFeed.title' | translate" [lead]="'changeFeed.lead' | translate" />
+      <base-data-table testId="changes" [columns]="columns()" [rows]="changes.value()?.items" [error]="changes.error()" [total]="total()" [at]="page()" [pageSize]="pageSize" (turned)="turn($event)"
+                       [label]="'changeFeed.title' | translate" [emptyHeading]="'changeFeed.none' | translate" [emptyText]="'changeFeed.noneText' | translate" (retry)="again.set(again() + 1)">
+        <select tableFilter [attr.aria-label]="'changeFeed.what' | translate" data-testid="kind" [value]="kind()" (change)="kind.set($any($event.target).value)">
+          <option value="">{{ 'changeFeed.all' | translate }}</option>
+          @for (one of kinds; track one) { <option [value]="one">{{ 'changeFeed.kinds.' + one | translate }}</option> }
+        </select>
+        <label tableFilter class="inline-field"><span>{{ 'changeFeed.from' | translate }}</span>
+          <input type="date" data-testid="from" [value]="from()" [max]="to()" (change)="from.set($any($event.target).value)" /></label>
+        <label tableFilter class="inline-field"><span>{{ 'changeFeed.to' | translate }}</span>
+          <input type="date" data-testid="to" [value]="to()" [min]="from()" (change)="to.set($any($event.target).value)" /></label>
+      </base-data-table>
+    </section>
+  `,
 })
-export class ChangeFeedComponent implements OnInit {
-  private readonly lang = inject(LangService);
+export class ChangeFeedComponent {
   private readonly svc = inject(ChangeFeedService);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly types = inject(EntityNames);
+  private readonly names = inject(RecordNames);
 
-  readonly kinds = CHANGE_KINDS;
+  protected readonly kinds = CHANGE_KINDS;
+  protected readonly pageSize = PAGE_SIZE;
+  protected readonly kind = signal<ChangeKind | ''>('');
+  /** Whole days on the person's own clock. */
+  protected readonly to = signal(this.format.today());
+  protected readonly from = signal(addDays(this.to(), -30));
 
-  readonly kind = signal<ChangeKind | ''>('');
-  /** `YYYY-MM-DD`, empty for the server default (the last 30 days). */
-  readonly from = signal('');
-  readonly to = signal('');
+  protected readonly again = signal(0);
+  private readonly wanted = computed(() => ({
+    kind: this.kind() || undefined,
+    from: this.format.fromInput(`${this.from()}T00:00`) ?? undefined,
+    to: this.format.fromInput(`${addDays(this.to() || this.format.today(), 1)}T00:00`) ?? undefined,
+    turn: this.again(),
+  }));
+  /** Where each page seen so far starts; other wishes start over. */
+  private readonly starts = linkedSignal<unknown, (string | undefined)[]>({ source: this.wanted, computation: () => [undefined] });
+  protected readonly page = computed(() => this.starts().length);
+  protected readonly changes = answerTo(() => ({ ...this.wanted(), start: this.starts().at(-1) }), ({ kind, from, to, start }) =>
+    this.svc.listChanges({ kind, from, to }, start, PAGE_SIZE));
+  /** Only a first page says how many there are. */
+  protected readonly total = linkedSignal<number | null | undefined, number>({
+    source: () => this.changes.value()?.total,
+    computation: (total, before) => total ?? before?.value ?? 0,
+  });
 
-  readonly items = signal<ChangeFeedEntry[]>([]);
-  /** Exact count for the applied window, from its first page. */
-  readonly total = signal(0);
-  readonly pageSize = 50;
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
+  protected readonly columns = computed<DataColumn<ChangeFeedEntry>[]>(() => {
+    const say = (key: string, values?: Record<string, string>) => this.lang.translate(`changeFeed.${key}`, values);
+    const amount = (change: ChangeFeedEntry) => change.version ? say('version', { n: this.format.number(change.version) })
+      : change.changes ? say('changes', { count: String(change.changes), n: this.format.number(change.changes) }) : null;
+    return [
+      { key: 'occurred_at', label: say('when'), kind: 'moment' },
+      { key: 'name', label: say('what'), value: change => this.nameOf(change) || say(`one.${change.kind}`), note: change => this.nameOf(change) ? say(`one.${change.kind}`) : null, link: change => this.linkTo(change) },
+      { key: 'action', label: say('done'), value: change => auditAction(change.action, null, this.lang), note: amount },
+      { key: 'actor_id', label: say('by'), value: change => change.actor_id ? this.names.record(PERSON, change.actor_id) : null },
+    ];
+  });
 
-  /** The window every page of the current listing reads. */
-  private filter: ChangeFeedFilter = {};
-  /** Cursor of each visited page; `undefined` is the first page. */
-  private readonly cursors = signal<(string | undefined)[]>([undefined]);
-  private readonly nextCursor = signal<string | null>(null);
-
-  /** One-based position of the page on screen. */
-  readonly page = computed(() => this.cursors().length);
-  readonly pages = computed(() => Math.max(this.page(), Math.ceil(this.total() / this.pageSize)));
-  readonly hasPrevious = computed(() => this.page() > 1);
-  readonly hasNext = computed(() => this.nextCursor() !== null);
-
-  ngOnInit(): void { this.apply(); }
-
-  apply(): void {
-    this.filter = {
-      kind: this.kind() || undefined,
-      from: dateInputToIso(this.from(), false),
-      to: dateInputToIso(this.to(), true) ?? new Date().toISOString(),
-    };
-    this.cursors.set([undefined]);
-    this.load();
+  protected turn(page: number): void {
+    const next = this.changes.value()?.next_cursor;
+    if (this.changes.loading()) return;
+    this.starts.update(starts => page < starts.length ? starts.slice(0, page) : next ? [...starts, next] : starts);
   }
 
-  reset(): void {
-    this.kind.set('');
-    this.from.set('');
-    this.to.set('');
-    this.apply();
+  /** What was changed, by name; empty when only its kind is known. */
+  private nameOf(change: ChangeFeedEntry): string {
+    if (change.kind === 'metadata') return this.types.label(change.name ?? '');
+    if (change.kind === 'settings') return change.name ? settingName(change.name, this.lang.current()) : '';
+    if (change.name) return this.types.shipped(change.name);
+    return change.entity ? this.names.record(change.entity, change.reference) ?? '' : '';
   }
 
-  next(): void {
-    const cursor = this.nextCursor();
-    if (cursor === null || this.loading()) return;
-    this.cursors.update(stack => [...stack, cursor]);
-    this.load();
-  }
-
-  previous(): void {
-    if (!this.hasPrevious() || this.loading()) return;
-    this.cursors.update(stack => stack.slice(0, -1));
-    this.load();
-  }
-
-  load(): void {
-    const stack = this.cursors();
-    this.loading.set(true);
-    this.error.set(null);
-    this.svc.listChanges(this.filter, stack[stack.length - 1], this.pageSize)
-      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: res => {
-          this.items.set(res.items);
-          if (res.total !== null && res.total !== undefined) this.total.set(res.total);
-          this.nextCursor.set(res.next_cursor ?? null);
-          this.loading.set(false);
-        },
-        error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
-      });
+  /** Where it can be looked at; nothing for what is gone or has no page of its own. */
+  private linkTo({ kind, action, entity, name, reference }: ChangeFeedEntry): string | null {
+    if (/(^|[._])delete$/.test(action)) return null;
+    switch (kind) {
+      case 'metadata': return `/xrm/admin/entity?id=${reference}`;
+      case 'query': return `/xrm/admin/queries/${reference}`;
+      case 'workflow': return `/xrm/entity/workflow_definition/form?id=${reference}`;
+      case 'dashboard': return `/xrm/dashboard/view?id=${reference}`;
+      case 'content': return `/xrm/admin/content/pages/${reference}`;
+      case 'modules': return '/xrm/admin/license/modules';
+      case 'settings': return `/xrm/admin/settings?q=${encodeURIComponent(name ?? '')}`;
+      // Of the platform's own tables only those that are record types have a page.
+      default: return entity && this.types.of(entity) && this.names.record(entity, reference) ? `/xrm/entity/${entity}/form?id=${reference}` : null;
+    }
   }
 }

@@ -1,303 +1,340 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DataQualityService } from '@attome/xrm/core/admin/data';
-import type { QualityIssue, QualityRule, QualityScore } from '@attome/xrm/core/admin/data';
+import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { Router } from '@angular/router';
+import { apiErrorOf } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { ExpressionEditorComponent } from '@attome/xrm/core/admin/expression-editor';
+import { FieldPickerComponent, TypePickerComponent } from '@attome/xrm/core/entity/pickers';
+import { BulkJobRunner } from '@attome/xrm/core/entity/shared';
+import { DashboardChartComponent } from '@attome/xrm/dashboard/chart';
+import { type Observable, of, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { pageProviders } from '../../../../testing/page-providers';
 import { DataQualityComponent } from './data-quality.component';
-import { QualityFixesComponent } from './quality-fixes.component';
-import { QualityRulesComponent } from './quality-rules.component';
+import { QualityWords } from './quality-words';
 
-type Mocked = Record<string, ReturnType<typeof vi.fn>>;
+const BASE = '/api/v1/admin/data/quality';
+const NOTHING = { items: [], total: 0, fields: [], relationships: [] };
 
-const score = (over: Partial<QualityScore> = {}): QualityScore => ({
-  id: 's1', entity_logicalname: 'contact', period: '2026-09-22', dimension: 'completeness',
-  pass_count: 90, fail_count: 10, sample_size: 100, score: 90, computed_at: '2026-09-22T02:00:00Z',
-  ...over,
+const score = (entity_logicalname: string, dimension: string, value: number, counts: [number, number] = [0, 0], period = '2026-12-24') => ({
+  id: `${entity_logicalname}-${dimension}-${period}`, entity_logicalname, dimension, score: value, period, pass_count: counts[0], fail_count: counts[1], sample_size: counts[0] + counts[1],
+  computed_at: `${period}T06:00:00Z`,
 });
-const issue = (over: Partial<QualityIssue> = {}): QualityIssue => ({
-  id: 'i1', entity_logicalname: 'contact', period: '2026-09-22', dimension: 'completeness',
-  record_id: 'r1', field_logicalname: 'email', related_record_id: null, detail: 'email is empty',
-  status: 'open', detected_at: '2026-09-22T02:00:00Z', resolved_at: null,
-  ...over,
+const SCORES = [
+  score('account', 'overall', 82, [240, 60]), score('account', 'completeness', 90, [180, 20]), score('account', 'uniqueness', 98, [196, 4]), score('account', 'validity', 60, [60, 40]),
+  score('contact', 'overall', 65, [130, 70]), score('contact', 'completeness', 100),
+];
+const TARGET = { entity: 'account', threshold: 90, timeliness_days: 30, issue_sla_days: 3, record_scoring: true, dimension_weights: { completeness: 2 } };
+const RULE = { id: 'q-1', entity: 'account', attribute: 'credit_limit', dimension: 'validity', expression: 'credit_limit >= 0', enabled: true, severity: 'warning', weight: 1, row_version: 4 };
+const problem = (id: string, over = {}) => ({
+  id, entity_logicalname: 'account', record_id: 'r-1', dimension: 'completeness', field_logicalname: 'email', related_record_id: null, status: 'open',
+  detected_at: '2026-12-10T08:00:00Z', due_at: '2026-12-17T08:00:00Z', owner_id: 'u-1', accepted_reason: null, ...over,
 });
-const rule = (over: Partial<QualityRule> = {}): QualityRule => ({
-  id: 'q1', entity: 'deal', attribute: 'amount', dimension: 'validity', expression: 'amount >= 0',
-  severity: 'error', weight: 2, enabled: true, row_version: 3,
-  ...over,
-});
+const PROBLEMS = [
+  problem('p-1'),
+  problem('p-2', { record_id: 'r-2', dimension: 'uniqueness', field_logicalname: '', related_record_id: 'r-3', status: 'in_progress', due_at: '2026-12-30T08:00:00Z' }),
+  problem('p-3', { record_id: 'r-4', status: 'accepted', accepted_reason: 'They have none', owner_id: null }),
+];
 
-function service(): Mocked {
-  return {
-    listScores: vi.fn().mockReturnValue(of([
-      score(),
-      score({ id: 's2', dimension: 'uniqueness', score: 60 }),
-      score({ id: 's3', dimension: 'overall', score: 65 }),
-    ])),
-    scoreHistory: vi.fn().mockReturnValue(of({
-      items: [score({ id: 'h2', period: '2026-09-22', score: 90 }), score({ id: 'h1', period: '2026-09-21', score: 80 })],
-      total: 2, page: 1, page_size: 30,
-    })),
-    listTargets: vi.fn().mockReturnValue(of([
-      { entity: 'contact', dimension_weights: {}, threshold: 80, record_scoring: false },
-    ])),
-    listIssues: vi.fn().mockReturnValue(of({
-      items: [issue(), issue({ id: 'i2', record_id: 'r2' }), issue({ id: 'i3', field_logicalname: 'phone', record_id: 'r3' })],
-      total: 3, page: 1, page_size: 50,
-    })),
-    resolveIssue: vi.fn().mockReturnValue(of(undefined)),
-    setIssueStatus: vi.fn().mockReturnValue(of(undefined)),
-    listRules: vi.fn().mockReturnValue(of([rule()])),
-    createRule: vi.fn().mockReturnValue(of(rule())),
-    updateRule: vi.fn().mockReturnValue(of(rule())),
-    deleteRule: vi.fn().mockReturnValue(of(undefined)),
-    previewFix: vi.fn().mockReturnValue(of({
-      matched: 2, to_change: 1, unchanged: 1,
-      samples: [{ id: 'r1', before: { email: ' a@b.sa ' }, after: { email: 'a@b.sa' } }],
-    })),
-    applyFix: vi.fn().mockReturnValue(of({
-      total: 2, matched: 2, unchanged: 1, record_ids: ['r1'], id: 'b1', approval_request_id: null,
-      undo: [{ id: 'r1', row_version: 5, values: { email: ' a@b.sa ' } }],
-    })),
-    undoFix: vi.fn().mockReturnValue(of({})),
-  };
-}
+describe('DataQualityComponent (U19, B18)', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T09:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); document.body.innerHTML = ''; });
 
-function lang(rtl = false) {
-  return { translate: (key: string) => key, intlLocale: () => 'en-US', isRtl: () => rtl };
-}
-
-describe('DataQualityComponent', () => {
-  let fixture: ComponentFixture<DataQualityComponent>;
-  let svc: Mocked;
-
-  async function render() {
-    await TestBed.configureTestingModule({
-      imports: [DataQualityComponent],
-      providers: [
-        ...pageProviders({}),
-        { provide: DataQualityService, useValue: svc },
-      ],
-    }).compileComponents();
-    fixture = TestBed.createComponent(DataQualityComponent);
-    fixture.detectChanges();
+  async function open(address: Record<string, string> = {}, over: Record<string, unknown> = {}) {
+    const answers: Record<string, unknown> = {
+      [`${BASE}/scores`]: SCORES.filter(one => !address['type'] || one.entity_logicalname === address['type']), [`${BASE}/targets`]: [TARGET], [`${BASE}/rules`]: [RULE],
+      [`${BASE}/issues`]: { items: PROBLEMS, total: 3, page: 1, page_size: 50 }, ...over,
+    };
+    const api = {
+      get: vi.fn((path: string, _query?: Record<string, unknown>) => of(answers[path] ?? NOTHING)),
+      getAllPages: vi.fn((path: string, _query?: Record<string, unknown>) => of(answers[path] ?? [])),
+      post: vi.fn((..._: unknown[]) => of<unknown>({})), put: vi.fn((..._: unknown[]) => of<unknown>({})), patch: vi.fn((..._: unknown[]) => of<unknown>(null)), delete: vi.fn((..._: unknown[]) => of<unknown>(null)),
+    };
+    const confirm = vi.fn(async (_: { message: string }) => true);
+    TestBed.configureTestingModule({ providers: [...pageProviders(api), { provide: DialogService, useValue: { confirm } }, { provide: BulkJobRunner, useValue: { poll: (read: () => Observable<unknown>) => read() } }] });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(DataQualityComponent);
+    for (const [name, value] of Object.entries(address)) fixture.componentRef.setInput(name, value);
+    const page: HTMLElement = fixture.nativeElement;
+    document.body.append(page);
+    const settle = async (): Promise<void> => { await fixture.whenStable(); fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges(); };
+    await settle();
+    const click = async (selector: string): Promise<void> => { document.querySelector<HTMLElement>(selector)!.click(); await settle(); };
+    const fill = async (selector: string, value: string): Promise<void> => {
+      const field = page.querySelector<HTMLInputElement>(selector)!;
+      field.value = value;
+      field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input'));
+      await settle();
+    };
+    const submit = async (form: string): Promise<void> => { page.querySelector(form)!.dispatchEvent(new Event('submit', { cancelable: true })); await settle(); };
+    const text = (selector: string): string => (page.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const rows = (table: string): string[] => [...page.querySelectorAll(`[data-testid="${table}"] tbody tr`)].map(row => (row.textContent ?? '').replace(/\s+/g, ' ').trim());
+    /** What was asked of the list of problems, the count beside the tab left out. */
+    const asked = () => api.get.mock.calls.filter(([path, query]) => path === `${BASE}/issues` && query?.['page_size'] !== 1).at(-1)?.[1];
+    return { api, confirm, fixture, navigate, page, click, fill, submit, rows, text, asked, settle };
   }
 
-  const el = () => fixture.nativeElement as HTMLElement;
-  const openTab = (tab: string) => {
-    el().querySelector<HTMLButtonElement>(`[data-tab="${tab}"]`)!.click();
-    fixture.detectChanges();
-  };
-
-  beforeEach(() => {
-    TestBed.resetTestingModule();
-    svc = service();
+  it('never writes a score just short of it as 100%', () => {
+    TestBed.configureTestingModule({ providers: pageProviders({}) });
+    const words = TestBed.inject(QualityWords);
+    expect([words.score(100), words.score(99.97), words.score(99.2), words.score(82.4), words.score(0)]).toEqual(['100%', '99.9%', '99.2%', '82%', '0%']);
   });
 
-  it('lists the latest scores and asks for the open issue queue by default', async () => {
-    await render();
-    expect(el().querySelectorAll('section')[0].querySelectorAll('tbody tr').length).toBe(3);
-    expect(svc['listIssues']).toHaveBeenCalledWith({ entity: undefined, status: 'open', dimension: undefined }, 1, 50);
-    openTab('issues');
-    expect(el().textContent).toContain('email is empty');
+  it('counts the problems that wait beside their tab, and keeps tab and record type in the address', async () => {
+    const { api, fixture, navigate, page, click, text } = await open({ type: 'account' });
+    expect(api.get).toHaveBeenCalledWith(`${BASE}/issues`, { entity: 'account', status: 'open,in_progress', page: 1, page_size: 1 });
+    expect(text('[data-tab="problems"]')).toBe('dataQuality.tab.problems 3');
+    expect(page.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute('data-tab')).toBe('overview');
+    await click('[data-tab="rules"]');
+    expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { tab: 'rules', state: null, kind: null, mine: null }, queryParamsHandling: 'merge' }));
+    fixture.debugElement.query(By.directive(TypePickerComponent)).componentInstance.value.set('contact');
+    await fixture.whenStable();
+    expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { type: 'contact' } }));
   });
 
-  it('shows a card per dimension, overall last, and the entities below their target', async () => {
-    await render();
-    const cards = fixture.componentInstance.dimensionCards();
-    expect(cards.map(c => c.dimension)).toEqual(['completeness', 'uniqueness', 'overall']);
-    expect(el().querySelectorAll('[data-dimension-cards] .dq-card').length).toBe(3);
-    expect(fixture.componentInstance.belowTarget()).toEqual([{ entity: 'contact', score: 65, threshold: 80 }]);
-    expect(el().querySelector('[data-below-target]')?.textContent).toContain('contact');
-    // email has two open issues, phone one.
-    expect(fixture.componentInstance.worstFields()).toEqual([
-      { field: 'contact.email', count: 2 }, { field: 'contact.phone', count: 1 },
-    ]);
-  });
-
-  it('colours the score bar by band', async () => {
-    await render();
-    const fills = el().querySelectorAll('.dq-bar__fill--good, .dq-bar__fill--poor');
-    expect(fills.length).toBe(3);
-  });
-
-  it('opens a trend for one entity+dimension and draws it oldest first', async () => {
-    await render();
-    fixture.componentInstance.toggleTrend(score());
-    fixture.detectChanges();
-    expect(svc['scoreHistory']).toHaveBeenCalledWith('contact', 'completeness');
-    const points = fixture.componentInstance.trendPoints();
-    expect(points.map(p => p.period)).toEqual(['2026-09-21', '2026-09-22']);
-    // A higher score sits higher on the chart (smaller y).
-    expect(points[1].y).toBeLessThan(points[0].y);
-    expect(el().querySelector('svg[role="img"]')).not.toBeNull();
-    // The overall score has no history to draw.
-    expect(fixture.componentInstance.canTrend(score({ dimension: 'overall' }))).toBe(false);
-  });
-
-  it('resolves an issue and reloads the queue', async () => {
-    await render();
-    fixture.componentInstance.resolve(issue());
-    expect(svc['resolveIssue']).toHaveBeenCalledWith('i1');
-    expect(svc['listIssues']).toHaveBeenCalledTimes(2);
-    expect(fixture.componentInstance.notice()).toBe('governance.quality.resolvedNotice');
-  });
-
-  it('treats a 409 on resolve as already resolved, not an error', async () => {
-    svc['resolveIssue'].mockReturnValue(throwError(() => ({ status: 409, kind: 'conflict', message: 'already' })));
-    await render();
-    fixture.componentInstance.resolve(issue());
-    expect(fixture.componentInstance.notice()).toBe('governance.quality.alreadyResolved');
-    expect(fixture.componentInstance.issuesError()).toBeNull();
-  });
-
-  it('moves an issue through its workflow and asks why before accepting it', async () => {
-    await render();
-    openTab('issues');
-    el().querySelector<HTMLButtonElement>('[data-issue-start]')!.click();
-    expect(svc['setIssueStatus']).toHaveBeenCalledWith('i1', 'in_progress', undefined);
-
-    const c = fixture.componentInstance;
-    c.moveIssue(issue(), 'accepted');
-    expect(c.acceptingId()).toBe('i1');
-    expect(svc['setIssueStatus']).toHaveBeenCalledTimes(1);
-    c.acceptReason.set('a shared mailbox, on purpose');
-    c.moveIssue(issue(), 'accepted');
-    expect(svc['setIssueStatus']).toHaveBeenLastCalledWith('i1', 'accepted', 'a shared mailbox, on purpose');
-  });
-
-  it('re-queries issues from page 1 when a filter changes', async () => {
-    await render();
-    fixture.componentInstance.issuesPage.set(3);
-    fixture.componentInstance.setIssueDimension('uniqueness');
-    expect(svc['listIssues']).toHaveBeenLastCalledWith({ entity: undefined, status: 'open', dimension: 'uniqueness' }, 1, 50);
-  });
-
-  it('opens the rules and fixes tabs', async () => {
-    await render();
-    openTab('rules');
-    expect(el().querySelector('xrm-quality-rules')).not.toBeNull();
-    expect(el().textContent).toContain('amount >= 0');
-    openTab('fixes');
-    expect(el().querySelector('xrm-quality-fixes')).not.toBeNull();
-  });
-});
-
-describe('QualityRulesComponent', () => {
-  let svc: Mocked;
-
-  async function render() {
-    await TestBed.configureTestingModule({
-      imports: [QualityRulesComponent],
-      providers: [
-        ...pageProviders({}),
-        { provide: DataQualityService, useValue: svc },
-      ],
-    }).compileComponents();
-    const fixture = TestBed.createComponent(QualityRulesComponent);
-    fixture.componentRef.setInput('entity', 'deal');
-    fixture.detectChanges();
-    return fixture;
-  }
-
-  beforeEach(() => {
-    TestBed.resetTestingModule();
-    svc = service();
-  });
-
-  it('lists the entity rules, creates one and edits one against its version', async () => {
-    const fixture = await render();
-    expect(svc['listRules']).toHaveBeenCalledWith('deal');
-    const c = fixture.componentInstance;
-    c.startNew();
-    c.draft()!.expression = 'close_date >= created_at';
-    c.draft()!.dimension = 'consistency';
-    c.save();
-    expect(svc['createRule']).toHaveBeenCalledWith(expect.objectContaining({
-      entity: 'deal', dimension: 'consistency', expression: 'close_date >= created_at',
-    }));
-    c.edit(rule());
-    c.draft()!.weight = 4;
-    c.save();
-    expect(svc['updateRule']).toHaveBeenCalledWith('q1', expect.objectContaining({ row_version: 3, weight: 4 }));
-  });
-
-  it('says a stale edit is a conflict', async () => {
-    svc['updateRule'].mockReturnValue(throwError(() => ({ status: 409, message: 'version_conflict' })));
-    const fixture = await render();
-    const c = fixture.componentInstance;
-    c.edit(rule());
-    c.save();
-    expect(c.formError()).toBe('governance.quality.rules.conflict');
-    expect(c.draft()).not.toBeNull();
-  });
-});
-
-describe('QualityFixesComponent', () => {
-  let svc: Mocked;
-
-  async function render(rtl = false) {
-    await TestBed.configureTestingModule({
-      imports: [QualityFixesComponent],
-      providers: [
-        ...pageProviders({}),
-        { provide: DataQualityService, useValue: svc },
-      ],
-    }).compileComponents();
-    const fixture = TestBed.createComponent(QualityFixesComponent);
-    fixture.componentRef.setInput('entity', 'contact');
-    fixture.detectChanges();
-    return fixture;
-  }
-
-  beforeEach(() => {
-    TestBed.resetTestingModule();
-    svc = service();
-  });
-
-  it('previews a fix over the records with open issues on the field, applies it and undoes it', async () => {
-    const fixture = await render();
-    const c = fixture.componentInstance;
-    c.attribute.set('email');
-    c.preview();
-    expect(svc['listIssues']).toHaveBeenCalledWith({ entity: 'contact', status: 'open' }, 1, 200);
-    expect(svc['previewFix']).toHaveBeenCalledWith({
-      entity: 'contact', attribute: 'email', fix: 'trim_spaces', ids: ['r1', 'r2'],
+  describe('the overview', () => {
+    it('lists the record types with the weakest first, each against its own target', async () => {
+      const { page, rows, text } = await open();
+      const [contact, account] = rows('quality-scores');
+      expect(contact).toContain('contact');
+      expect(contact).toContain('65%');
+      expect(contact).toContain('dataQuality.wanted 70%');
+      expect(account).toContain('82%');
+      expect(account).toContain('dataQuality.wanted 90%');
+      expect(page.querySelectorAll('[data-testid="quality-scores"] base-status')).toHaveLength(2);
+      expect(page.querySelector('[data-testid="quality-scores"] tbody a')?.getAttribute('href')).toBe('/xrm/admin/data/quality?type=contact');
+      // The mean of all types, and how many of them fall short.
+      expect(text('[data-figure="overall"]')).toBe('dataQuality.dimension.overall74%dataQuality.note.below 2 2');
+      expect(text('[data-figure="timeliness"]')).toBe('dataQuality.dimension.timeliness—dataQuality.note.types 0 0');
     });
-    fixture.detectChanges();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('[data-fix-result]')?.textContent).toContain('a@b.sa');
 
-    el.querySelector<HTMLButtonElement>('[data-fix-apply]')!.click();
-    expect(svc['applyFix']).toHaveBeenCalledTimes(1);
-    fixture.detectChanges();
-    el.querySelector<HTMLButtonElement>('[data-fix-undo]')!.click();
-    expect(svc['undoFix']).toHaveBeenCalledWith('contact', [{ id: 'r1', row_version: 5, values: { email: ' a@b.sa ' } }]);
-    expect(c.undone()).toBe(true);
+    it('says for one record type what each score counts, and draws the one that is chosen', async () => {
+      const history = [score('account', 'overall', 90, [0, 0], '2026-12-23'), score('account', 'overall', 80, [0, 0], '2026-12-20')];
+      const { api, fixture, click, text } = await open({ type: 'account' }, { [`${BASE}/scores/history`]: { items: history } });
+      expect(text('[data-figure="overall"]')).toContain('dataQuality.wanted 90%');
+      expect(text('[data-figure="completeness"]')).toContain('dataQuality.note.completeness 180 200 200');
+      expect(text('[data-figure="uniqueness"]')).toContain('dataQuality.note.twice 4 4');
+      expect(text('[data-figure="consistency"]')).toBe('dataQuality.dimension.consistency—dataQuality.note.no.consistency');
+      const chart = () => fixture.debugElement.query(By.directive(DashboardChartComponent)).componentInstance as DashboardChartComponent;
+      // Four days, two scores: a score holds until the next one.
+      expect(chart().series()[0].points.map(point => point?.value)).toEqual([80, 80, 80, 90, 90]);
+      expect(chart().categories().map(day => day.trackKey)).toEqual(['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24']);
+      expect(chart().threshold()).toBe(90);
+      await click('[data-figure="validity"]');
+      expect(api.get).toHaveBeenLastCalledWith(`${BASE}/scores/history`, { entity: 'account', dimension: 'validity', page: 1, page_size: 90 });
+      expect(chart().threshold()).toBeNull();
+    });
+
+    it('draws no line of one day, and says when nothing was measured', async () => {
+      const { page, text } = await open({ type: 'account' }, { [`${BASE}/scores/history`]: { items: [score('account', 'overall', 90)] } });
+      expect(page.querySelector('attome-dashboard-chart')).toBeNull();
+      expect(text('[data-trend]')).toContain('dataQuality.trendLater');
+      TestBed.resetTestingModule();
+      expect((await open({ type: 'lead' })).page.textContent).toContain('dataQuality.noneOf lead');
+      TestBed.resetTestingModule();
+      expect((await open({}, { [`${BASE}/scores`]: [] })).page.textContent).toContain('dataQuality.none');
+    });
   });
 
-  it('names the country for a phone fix and says when there is nothing to fix', async () => {
-    const fixture = await render();
-    const c = fixture.componentInstance;
-    c.attribute.set('phone');
-    c.fix.set('phone_e164');
-    c.country.set('ae');
-    c.preview();
-    expect(svc['previewFix']).toHaveBeenCalledWith(expect.objectContaining({
-      fix: { fix: 'phone_e164', country: 'AE' }, ids: ['r3'],
-    }));
-    c.attribute.set('website');
-    c.preview();
-    expect(c.error()).toBe('governance.quality.fixes.nothing');
+  describe('the problems', () => {
+    it('lists what still has to be solved, with who, until when and why not', async () => {
+      const { page, rows, asked } = await open({ tab: 'problems' });
+      expect(asked()).toEqual({ status: 'open,in_progress', page: 1, page_size: 50 });
+      const [empty, twice, accepted] = rows('quality-problems');
+      expect(empty).toContain('name of r-1');
+      expect(empty).toContain('dataQuality.problem.missing');
+      expect(empty).toContain('name of u-1');
+      // regression: a day that has passed says so, unless nobody waits for it.
+      expect(page.querySelectorAll('[data-testid="quality-problems"] xrm-due-day base-status')).toHaveLength(1);
+      expect(empty).toContain('17 Dec 2026');
+      expect(twice).toContain('dataQuality.problem.twiceWith name of r-3');
+      expect(accepted).toContain('dataQuality.state.accepted');
+      expect(accepted).toContain('They have none');
+    });
+
+    it('asks for other problems through the address', async () => {
+      const { navigate, page, click, fill, asked } = await open({ tab: 'problems', type: 'account', state: 'all', kind: 'uniqueness', mine: '1' });
+      expect(asked()).toEqual({ entity: 'account', dimension: 'uniqueness', owner_id: 'u-9', page: 1, page_size: 50 });
+      expect(page.querySelector<HTMLSelectElement>('[data-show]')!.value).toBe('all');
+      await fill('[data-show]', 'accepted');
+      expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { state: 'accepted' } }));
+      await fill('[data-show]', 'waiting');
+      expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { state: null } }));
+      await click('[data-mine]');
+      expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { mine: null } }));
+    });
+
+    it('moves a problem on, says so and lists them again', async () => {
+      const { api, page, click, text } = await open({ tab: 'problems' });
+      const before = api.get.mock.calls.length;
+      await click('[data-testid="quality-problems"] tbody tr:first-child base-menu button');
+      expect(page.querySelector('[data-testid="quality-problems"] tbody tr:first-child [data-reopen]')).toBeNull();
+      await click('[data-fixed]');
+      expect(api.patch).toHaveBeenCalledExactlyOnceWith(`${BASE}/issues/p-1`, { status: 'fixed', accepted_reason: null });
+      expect(text('[role="status"]')).toContain('dataQuality.moved.fixed');
+      // The list, and the number beside the tab.
+      expect(api.get.mock.calls.slice(before).filter(([path]) => path === `${BASE}/issues`)).toHaveLength(2);
+    });
+
+    it('asks why before it leaves a record as it is', async () => {
+      const { api, page, click, fill, submit, text } = await open({ tab: 'problems' });
+      await click('[data-testid="quality-problems"] tbody tr:first-child base-menu button');
+      await click('[data-accept]');
+      expect(text('[data-testid="problem-accept"]')).toContain('dataQuality.problem.of dataQuality.problem.missing');
+      await submit('#problem-accept-form');
+      expect(api.patch).not.toHaveBeenCalled();
+      await fill('[data-reason]', ' They have no email ');
+      api.patch.mockReturnValueOnce(throwError(() => apiErrorOf(403, { error: 'forbidden', message: '…' }, null)));
+      await submit('#problem-accept-form');
+      expect(text('#problem-accept-form [role="alert"]')).toContain('words for the error');
+      await submit('#problem-accept-form');
+      expect(api.patch).toHaveBeenLastCalledWith(`${BASE}/issues/p-1`, { status: 'accepted', accepted_reason: 'They have no email' });
+      expect(page.querySelector('[data-testid="problem-accept"]')).toBeNull();
+    });
   });
 
-  it('reads before and after in the page direction (RTL)', async () => {
-    const fixture = await render(true);
-    const c = fixture.componentInstance;
-    expect(c.arrow()).toBe('←');
-    c.attribute.set('email');
-    c.preview();
-    fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).querySelector('.dq-arrow')?.textContent?.trim()).toBe('←');
+  describe('the rules', () => {
+    it('turns a rule on and off at once, and shows what the server says', async () => {
+      const { api, page, click, text } = await open({ tab: 'rules' });
+      const on = () => page.querySelector<HTMLInputElement>('[data-rule-on]')!;
+      expect(on().checked).toBe(true);
+      api.patch.mockReturnValueOnce(throwError(() => apiErrorOf(409, { error: 'version_conflict', message: '…' }, null)));
+      await click('[data-rule-on]');
+      expect(api.patch).toHaveBeenLastCalledWith(`${BASE}/rules/q-1`, { enabled: false, row_version: 4 });
+      expect(on().checked).toBe(true);
+      expect(text('[role="alert"]')).toContain('dataQuality.changedMeanwhile');
+      await click('[data-rule-on]');
+      expect(text('[role="status"]')).toContain('dataQuality.ruleOffNow');
+    });
+
+    it('writes a rule for the record type that is open', async () => {
+      const { api, fixture, page, click, submit, text } = await open({ tab: 'rules', type: 'account' });
+      await click('[data-rule-new]');
+      await submit('#rule-form');
+      expect(text('#rule-form [role="alert"]')).toContain('dataQuality.conditionNeeded');
+      fixture.debugElement.query(By.directive(ExpressionEditorComponent)).componentInstance.value.set(' end_date >= start_date ');
+      await click('#rule-form input[value="consistency"]');
+      await submit('#rule-form');
+      expect(api.post).toHaveBeenLastCalledWith(`${BASE}/rules`, { entity: 'account', attribute: null, dimension: 'consistency', expression: 'end_date >= start_date' });
+      expect(page.querySelector('#rule-form')).toBeNull();
+      expect(text('[role="status"]')).toContain('dataQuality.ruleSaved');
+    });
+
+    it('changes only the condition of a rule, and asks before it deletes one', async () => {
+      const { api, confirm, fixture, page, click, submit } = await open({ tab: 'rules' });
+      await click('[data-testid="rule-menu"] button, button[data-testid="rule-menu"]');
+      await click('[data-rule-edit]');
+      expect(page.querySelector('#rule-form xrm-type-picker')).toBeNull();
+      fixture.debugElement.query(By.directive(ExpressionEditorComponent)).componentInstance.value.set('credit_limit > 0');
+      await submit('#rule-form');
+      expect(api.patch).toHaveBeenLastCalledWith(`${BASE}/rules/q-1`, { expression: 'credit_limit > 0', row_version: 4 });
+      confirm.mockResolvedValueOnce(false);
+      await click('[data-rule-delete]');
+      expect(api.delete).not.toHaveBeenCalled();
+      await click('[data-rule-delete]');
+      expect(api.delete).toHaveBeenCalledExactlyOnceWith(`${BASE}/rules/q-1`);
+    });
+  });
+
+  describe('the targets', () => {
+    it('shows the standard and what differs from it', async () => {
+      const { rows, text } = await open({ tab: 'targets' });
+      expect(text('.section-header')).toContain('dataQuality.targetsLead 70% dataQuality.days 7 7');
+      expect(rows('quality-targets')[0]).toContain('account90%dataQuality.days 3 3dataQuality.days 30 30');
+    });
+
+    it('sends the whole target, with only the weights that are not one', async () => {
+      const { api, fixture, page, click, fill, submit } = await open({ tab: 'targets' });
+      await click('[data-target-new]');
+      fixture.debugElement.query(By.css('#target-form xrm-type-picker')).componentInstance.value.set('contact');
+      await fixture.whenStable();
+      expect([...page.querySelectorAll<HTMLInputElement>('#target-form input[type="number"]')].map(field => field.value)).toEqual(['70', '7', '', '1', '1', '1', '1', '1']);
+      await fill('[data-threshold]', '85.5');
+      await fill('[data-weight="timeliness"]', '0');
+      await submit('#target-form');
+      expect(api.put).toHaveBeenCalledExactlyOnceWith(`${BASE}/targets/contact`, {
+        threshold: 85.5, issue_sla_days: 7, timeliness_days: null, record_scoring: false, dimension_weights: { timeliness: 0 },
+      });
+    });
+
+    it('changes the target a chosen record type has already instead of writing over it unseen', async () => {
+      const { api, fixture, page, click, submit } = await open({ tab: 'targets' });
+      await click('[data-target-new]');
+      fixture.debugElement.query(By.css('#target-form xrm-type-picker')).componentInstance.value.set('account');
+      await fixture.whenStable();
+      expect(page.querySelector('[data-known]')).not.toBeNull();
+      await submit('#target-form');
+      expect(api.put).toHaveBeenCalledExactlyOnceWith(`${BASE}/targets/account`, { threshold: 90, issue_sla_days: 3, timeliness_days: 30, record_scoring: true, dimension_weights: { completeness: 2 } });
+    });
+
+    it('goes back to the standard after a question', async () => {
+      const { api, confirm, click, text } = await open({ tab: 'targets' });
+      confirm.mockResolvedValueOnce(false);
+      await click('[data-target-standard]');
+      expect(api.delete).not.toHaveBeenCalled();
+      await click('[data-target-standard]');
+      expect(api.delete).toHaveBeenCalledExactlyOnceWith(`${BASE}/targets/account`);
+      expect(text('[role="status"]')).toContain('dataQuality.targetGone account');
+    });
+  });
+
+  describe('the clean-up', () => {
+    const PREVIEW = { matched: 3, to_change: 2, unchanged: 1, samples: [{ id: 'r-1', before: { name: 'Acme  ' }, after: { name: 'Acme' } }, { id: 'r-2', before: { name: ' Beta' }, after: { name: 'Beta' } }] };
+    const APPLIED = { id: 'b-1', total: 2, matched: 3, unchanged: 1, approval_request_id: null, record_ids: ['r-1', 'r-2'], undo: [{ id: 'r-1', row_version: 2, values: { name: 'Acme  ' } }] };
+    const asked = { entity: 'account', attribute: 'name', fix: 'trim_spaces', filters: [{ field: 'name', op: 'is_not_null' }] };
+
+    async function openClean(over: Record<string, unknown> = {}) {
+      const opened = await open({ tab: 'cleanup', type: 'account' }, { '/api/v1/account/bulk/b-1': { status: 'completed', succeeded: 2, total: 2 }, ...over });
+      opened.fixture.debugElement.query(By.directive(FieldPickerComponent)).componentInstance.value.set('name');
+      await opened.settle();
+      opened.api.post.mockImplementation((path: unknown) => of(String(path).endsWith('/preview') ? PREVIEW : APPLIED));
+      return opened;
+    }
+
+    it('needs a record type first', async () => {
+      const { page, text } = await open({ tab: 'cleanup' });
+      expect(text('#quality-panel')).toContain('dataQuality.cleanTypeFirst');
+      expect(page.querySelector('#quality-panel form')).toBeNull();
+    });
+
+    it('shows what would change before it changes anything, and can put it back', async () => {
+      const { api, page, click, submit, rows, text } = await openClean();
+      await submit('#quality-panel form');
+      expect(api.post).toHaveBeenLastCalledWith(`${BASE}/fixes/preview`, asked);
+      expect(text('[data-clean-counts]')).toBe('dataQuality.toChange 2 2');
+      expect(rows('clean-samples')[0]).toContain('name of r-1');
+      expect(page.querySelector('[data-testid="clean-samples"] .before')?.textContent).toBe('Acme  ');
+      await click('[data-clean-apply]');
+      expect(api.post).toHaveBeenLastCalledWith(`${BASE}/fixes/apply`, asked);
+      expect(text('[data-clean-done]')).toContain('dataQuality.cleaned 2 2');
+      await click('[data-clean-undo]');
+      expect(api.post).toHaveBeenLastCalledWith('/api/v1/account/bulk-edit/undo', { undo: APPLIED.undo, quiet: false });
+      expect(text('[data-clean-done]')).toBe('dataQuality.putBack 2 2');
+    });
+
+    it('forgets the preview as soon as something else is asked for, and names the country of a phone', async () => {
+      const { api, page, click, fill, submit } = await openClean();
+      await submit('#quality-panel form');
+      await click('#quality-panel input[value="phone_e164"]');
+      expect(page.querySelector('[data-clean-apply]')).toBeNull();
+      await fill('[data-country]', 'AE');
+      await submit('#quality-panel form');
+      expect(api.post).toHaveBeenLastCalledWith(`${BASE}/fixes/preview`, { ...asked, fix: { fix: 'phone_e164', country: 'AE' } });
+    });
+
+    it('says when it waits for approval, when some records stayed as they were, and when there are too many', async () => {
+      const { api, submit, click, text } = await openClean({ '/api/v1/account/bulk/b-1': { status: 'completed', succeeded: 1, total: 2 } });
+      await submit('#quality-panel form');
+      await click('[data-clean-apply]');
+      expect(text('[data-clean-done]')).toContain('dataQuality.cleaned 1 1 dataQuality.leftAsIs 1 1');
+      await submit('#quality-panel form');
+      api.post.mockReturnValueOnce(of({ ...APPLIED, id: null, approval_request_id: 'a-1', undo: [] }));
+      await click('[data-clean-apply]');
+      expect(text('[data-clean-done]')).toBe('dataQuality.awaitsApproval');
+      api.post.mockReturnValueOnce(throwError(() => apiErrorOf(422, { error: 'validation', message: 'more than 500 records match; narrow the filters' }, null)));
+      await submit('#quality-panel form');
+      expect(text('#quality-panel form [role="alert"]')).toContain('dataQuality.tooMany 500');
+    });
   });
 });

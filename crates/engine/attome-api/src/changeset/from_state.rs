@@ -897,9 +897,23 @@ fn records(b: &mut Builder, wanted: &Bundle) {
     }
 }
 
+/// The data domains, each after the one it sits under: applying a domain
+/// looks its parent up by name.
 fn data_domains(b: &mut Builder, live: &Bundle, wanted: &Bundle) {
     let found = matched(&live.data_domains, &wanted.data_domains, |d| d.name.clone());
-    for (old, new) in found.wanted {
+    let depth = |of: &DataDomainDef| {
+        let above = |d: &DataDomainDef| {
+            let parent = d.parent.as_ref()?;
+            wanted.data_domains.iter().find(|p| p.name == *parent)
+        };
+        // No walk up is longer than the list, even where parents form a loop.
+        std::iter::successors(above(of), |d| above(d))
+            .take(wanted.data_domains.len())
+            .count()
+    };
+    let mut domains = found.wanted;
+    domains.sort_by_key(|(_, new)| depth(new));
+    for (old, new) in domains {
         if differs(old, new, &[]) {
             b.add(
                 Op::UpsertDataDomain,
@@ -1176,6 +1190,24 @@ mod tests {
         let found = difference(&one, &other, true);
         assert!(found.operations.is_empty(), "{:?}", found.operations);
         assert!(found.kept.is_empty());
+    }
+
+    #[test]
+    fn a_data_domain_comes_after_the_one_it_sits_under() {
+        let wanted = bundle(json!({ "data_domains": [
+            { "name": "Accounts", "parent": "Customer" },
+            { "name": "Customer", "parent": "People" },
+            { "name": "Loop", "parent": "Loop" },
+            { "name": "People" },
+        ] }));
+        let found = difference(&bundle(json!({})), &wanted, true);
+        let order: Vec<&str> = found
+            .operations
+            .iter()
+            .filter_map(|op| op["target"]["domain"].as_str())
+            .collect();
+        assert_eq!(order, ["People", "Customer", "Accounts", "Loop"]);
+        assert!(difference(&wanted, &wanted, true).operations.is_empty());
     }
 
     #[test]

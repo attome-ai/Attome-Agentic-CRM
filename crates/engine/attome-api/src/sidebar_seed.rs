@@ -929,12 +929,6 @@ const COMPLIANCE: &[Entry] = &[
         "/xrm/admin/data-protection/legal-holds",
     ),
     page(
-        60,
-        "Data domains",
-        "las la-sitemap",
-        "/xrm/admin/data-protection/domains",
-    ),
-    page(
         70,
         "Record type settings",
         "las la-shield-alt",

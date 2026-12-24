@@ -19,7 +19,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::my_work_names::{people, subjects};
+use crate::{
+    my_work_names::{people, subjects},
+    system_names,
+};
 
 /// Most ids one request may name.
 const MAX_REFS: usize = 500;
@@ -104,7 +107,9 @@ pub(crate) fn type_name(state: &EngineState, entity: &str, locale: Option<&str>)
 ///
 /// Names a list of records by their ids, each under the caller's own read
 /// access, and record types by their API names. A colleague's name is given to
-/// every signed-in person.
+/// every signed-in person. A row that gives access, such as a role given to a
+/// person (`user_account_mm_role`), is named by both of its sides for whoever
+/// looks after access or reads the audit trail.
 #[utoipa::path(
     post,
     path = "/api/v1/names",
@@ -136,16 +141,22 @@ async fn names(
     }
     let mut person_ids = HashSet::new();
     let mut records = Vec::new();
+    let mut system = Vec::new();
     for wanted in request.refs {
         if wanted.entity == PERSON {
             person_ids.insert(wanted.id);
+        } else if system_names::covers(&wanted.entity) {
+            system.push((wanted.entity, wanted.id));
         } else {
             records.push((wanted.entity, wanted.id));
         }
     }
     let person_ids: Vec<Uuid> = person_ids.into_iter().collect();
-    let (persons, found) =
-        tokio::join!(people(&state, &person_ids), subjects(&state, &ctx, records));
+    let (persons, found, system) = tokio::join!(
+        people(&state, &person_ids),
+        subjects(&state, &ctx, records),
+        system_names::names(&state, &ctx, system),
+    );
     let mut names: Vec<RecordName> = persons?
         .into_iter()
         .map(|(id, name)| RecordName {
@@ -158,6 +169,11 @@ async fn names(
         entity: subject.entity,
         id: subject.record_id,
         name: subject.name,
+    }));
+    names.extend(system?.into_iter().map(|((entity, id), name)| RecordName {
+        entity,
+        id,
+        name: Some(name).filter(|name| !name.trim().is_empty()),
     }));
     let types = request
         .types

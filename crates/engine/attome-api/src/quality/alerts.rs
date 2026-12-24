@@ -234,7 +234,7 @@ pub async fn after_snapshot(
                 subject: Some(subject.clone()),
                 body_html: None,
                 body_text: Some(body.clone()),
-                route: Some("/xrm/admin/data/quality".to_string()),
+                route: Some(format!("/xrm/admin/data/quality?type={entity}")),
                 variables: HashMap::new(),
                 priority: "high".to_string(),
                 escalate_after_minutes: None,

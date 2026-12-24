@@ -1,0 +1,122 @@
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import { TranslatePipe } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { type DataColumn, DataTableComponent, ModalComponent, RowActionsDirective } from '@attome/base/ui';
+import { TypesPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { EntityNames } from '@attome/xrm/core/shipped-names';
+import { firstValueFrom } from 'rxjs';
+
+import { DomainWords } from './domain-words';
+import { type DataDomain, type DomainReport, type DomainType, DomainsService } from './domains.service';
+
+/** The record types of a data domain, and whether changes to them wait for its owner. */
+@Component({
+  selector: 'xrm-domain-types',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [DataTableComponent, ModalComponent, RowActionsDirective, TranslatePipe, TypesPickerComponent],
+  host: { class: 'page-stack' },
+  template: `
+    @if (done(); as text) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
+    @if (!adding() && failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+    @if (rows()?.length) {
+      <div class="btn-row-inline"><button type="button" class="btn btn-primary" data-add-types (click)="begin()">{{ 'governanceDomains.addTypes' | translate }}</button></div>
+    }
+    <base-data-table rowKey="logicalname" testId="domain-types" sort="name" [columns]="columns()" [rows]="rows()" [error]="error()" (retry)="retry.emit()"
+                     [label]="'governanceDomains.tab.types' | translate" [emptyHeading]="'governanceDomains.noTypes' | translate" [emptyText]="'governanceDomains.noTypesText' | translate">
+      <ng-template [baseRowActions]="rows()" let-row>
+        <button type="button" class="btn btn-sm" [attr.data-take-out]="row.logicalname" [disabled]="busy()" (click)="takeOut(row)">{{ 'governanceDomains.takeOut' | translate }}</button>
+      </ng-template>
+      <button emptyAction type="button" class="btn btn-primary" data-add-types (click)="begin()">{{ 'governanceDomains.addTypes' | translate }}</button>
+    </base-data-table>
+    <div class="card">
+      <label class="checkbox-row"><input type="checkbox" role="switch" data-approval [checked]="domain().governed_change" [disabled]="busy() || (!domain().governed_change && !canDecide())" (change)="govern($any($event.target))" />
+        <span class="row-text">{{ 'governanceDomains.approvalNeeded' | translate }}<span class="row-note">{{ (canDecide() ? 'governanceDomains.approvalText' : 'governanceDomains.approvalNobody') | translate }}</span></span></label>
+    </div>
+
+    <base-modal side testId="domain-types-form" [open]="adding()" [heading]="'governanceDomains.addTypes' | translate" (closed)="adding.set(false)">
+      <form id="domain-types-form" class="field-stack" (submit)="$event.preventDefault(); add()">
+        <div class="field"><label for="domain-types">{{ 'governanceDomains.tab.types' | translate }}</label>
+          <xrm-types-picker inputId="domain-types" testId="domain-add-type" [(names)]="types" /></div>
+        <p class="hint">{{ 'governanceDomains.typesHint' | translate }}</p>
+        @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+      </form>
+      <ng-container modalActions>
+        <button type="button" class="btn" (click)="adding.set(false)">{{ 'work.keep' | translate }}</button>
+        <button type="submit" form="domain-types-form" class="btn btn-primary" data-types-save [disabled]="busy() || !types().length">{{ 'governanceDomains.addThem' | translate }}</button>
+      </ng-container>
+    </base-modal>
+  `,
+})
+export class DomainTypesComponent {
+  private readonly service = inject(DomainsService);
+  private readonly dialogs = inject(DialogService);
+  private readonly names = inject(EntityNames);
+  private readonly words = inject(DomainWords);
+
+  readonly domain = input.required<DataDomain>();
+  /** The domain's report, once it is here. */
+  readonly report = input.required<DomainReport | null>();
+  readonly error = input<string | null | undefined>(null);
+  readonly changed = output();
+  readonly retry = output();
+
+  protected readonly rows = computed(() => this.report()?.entities ?? null);
+  /** Somebody is there who can approve a change. */
+  protected readonly canDecide = computed(() => this.domain().owners.length + this.domain().stewards.length > 0);
+  protected readonly adding = signal(false);
+  protected readonly types = signal<readonly string[]>([]);
+  protected readonly busy = signal(false);
+  protected readonly done = signal<string | null>(null);
+  protected readonly failed = signal<string | null>(null);
+
+  protected readonly columns = computed<DataColumn<DomainType>[]>(() => [
+    { key: 'name', label: this.words.say('name'), value: row => this.names.label(row.logicalname), link: row => `/xrm/admin/entity-settings?entity=${row.logicalname}` },
+    { key: 'personal_attributes', label: this.words.say('personalFields'), kind: 'number' },
+  ]);
+
+  protected begin(): void {
+    this.types.set([]);
+    this.failed.set(null);
+    this.adding.set(true);
+  }
+
+  protected add(): void {
+    const types = this.types();
+    if (!types.length) return;
+    void this.send(async () => {
+      await firstValueFrom(this.service.addTypes(this.domain().id, types));
+      this.adding.set(false);
+    });
+  }
+
+  protected async takeOut(row: DomainType): Promise<void> {
+    if (!await this.dialogs.confirm({
+      title: this.words.say('takeOutAsk', { type: this.names.label(row.logicalname), domain: this.domain().name }), message: this.words.say('takeOutText'), confirmText: this.words.say('takeOut'),
+    })) return;
+    void this.send(() => firstValueFrom(this.service.removeType(this.domain().id, row.logicalname), { defaultValue: undefined }));
+  }
+
+  /** The switch saves at once; it shows what the server says, not the click. */
+  protected govern(field: HTMLInputElement): void {
+    const on = field.checked;
+    field.checked = !on;
+    void this.send(() => firstValueFrom(this.service.govern(this.domain().id, on)));
+  }
+
+  private async send(ask: () => Promise<unknown>): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.done.set(null);
+    this.failed.set(null);
+    try {
+      await ask();
+      this.done.set(this.words.say('saved'));
+      this.changed.emit();
+    } catch (error) {
+      this.failed.set(this.words.fault(error, 'notNow'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}

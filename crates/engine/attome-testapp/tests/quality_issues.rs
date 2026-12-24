@@ -96,14 +96,24 @@ fn issues_assigned_and_hidden_from_non_readers() {
             .await
             .unwrap();
 
-        let (status, _) = app
-            .request(
-                Method::PUT,
-                "/api/v1/admin/data/quality/targets/account",
-                Some(json!({"issue_sla_days": 3})),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK);
+        // regression: a day limit, once set, could not be taken away.
+        for (body, limit) in [
+            (
+                json!({"issue_sla_days": 3, "timeliness_days": 30}),
+                json!(30),
+            ),
+            (json!({"issue_sla_days": 3}), json!(null)),
+        ] {
+            let (status, target) = app
+                .request(
+                    Method::PUT,
+                    "/api/v1/admin/data/quality/targets/account",
+                    Some(body),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{target}");
+            assert_eq!(target["timeliness_days"], limit, "{target}");
+        }
 
         let ctx = app
             .state
@@ -153,7 +163,7 @@ fn issues_assigned_and_hidden_from_non_readers() {
             .request(
                 Method::GET,
                 &format!(
-                    "/api/v1/admin/data/quality/issues?entity=account&owner_id={}",
+                    "/api/v1/admin/data/quality/issues?entity=account&status=open,in_progress&owner_id={}",
                     steward.id
                 ),
                 None,
@@ -168,6 +178,15 @@ fn issues_assigned_and_hidden_from_non_readers() {
                 .any(|i| i["id"] == issue.to_string()),
             "{listed}"
         );
+        // negative: a status nobody knows.
+        let (status, _) = app
+            .request(
+                Method::GET,
+                "/api/v1/admin/data/quality/issues?status=open,lost",
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         let (status, hidden) = app
             .request_as(
                 &outsider.cookie,
@@ -191,7 +210,31 @@ fn issues_assigned_and_hidden_from_non_readers() {
                 Some(json!({"status": "in_progress"})),
             )
             .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "only its owner works it");
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "only who looks after it works it"
+        );
+        // regression: a domain's other stewards could not work its issues.
+        let second = attome_testapp::seed_user(app.db(), "issue-second").await;
+        grant(&app, second.id, "account.read").await;
+        sqlx::query(
+            "INSERT INTO governance_role (domain_ref, user_id, role) VALUES ($1, $2, 'steward')",
+        )
+        .bind(domain)
+        .bind(second.id)
+        .execute(app.db())
+        .await
+        .unwrap();
+        let (status, _) = app
+            .request_as(
+                &second.cookie,
+                Method::PATCH,
+                &path,
+                Some(json!({"status": "in_progress"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
         let (status, _) = app
             .request_as(
                 &steward.cookie,
@@ -342,5 +385,121 @@ fn no_entity_totals_without_full_read() {
         assert_eq!(status, StatusCode::OK, "{seen}");
         assert_eq!(mine(&seen), 2, "{seen}");
         assert!(seen["total"].as_i64().unwrap() >= 2, "{seen}");
+    });
+}
+
+// feature: L2
+// regression: a problem that lasted got a new open issue every day, and no
+// issue was ever closed once its check passed.
+#[test]
+fn a_problem_has_one_issue_until_it_is_solved() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        install(&app, "crm").await;
+        let ctx = app
+            .state
+            .base
+            .security
+            .resolve(app.admin.id)
+            .await
+            .expect("ctx");
+        let mut ids = Vec::new();
+        for name in ["Twice A", "Twice B"] {
+            let (id, _) = attome_records::entity_crud::create_record_for(
+                &app.state,
+                &ctx,
+                app.admin.id,
+                "account",
+                json!({ "name": name }),
+            )
+            .await
+            .expect("account");
+            ids.push(id);
+        }
+        ids.sort();
+        let (a, b) = (ids[0], ids[1]);
+        let rule: Uuid = sqlx::query_scalar(
+            "INSERT INTO match_rule (entity_logicalname, name, fields, threshold, created_by) \
+             VALUES ('account', 'same name twice', '[]'::jsonb, 0.9, $1) RETURNING id",
+        )
+        .bind(app.admin.id)
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO duplicate_candidate \
+                 (entity_logicalname, record_a, record_b, match_rule_id, score) \
+             VALUES ('account', $1, $2, $3, 0.95)",
+        )
+        .bind(a)
+        .bind(b)
+        .bind(rule)
+        .execute(app.db())
+        .await
+        .unwrap();
+        // Found on an earlier day, and still so today.
+        sqlx::query(
+            "INSERT INTO quality_issue (entity_logicalname, period, dimension, record_id, \
+                                        related_record_id, detail) \
+             VALUES ('account', 'earlier', 'uniqueness', $1, $2, 'a pair')",
+        )
+        .bind(a)
+        .bind(b)
+        .execute(app.db())
+        .await
+        .unwrap();
+
+        let rescore = async || {
+            let mut after = None;
+            loop {
+                after = attome_api::quality::incremental::rescan_step(&app.state, "account", after)
+                    .await
+                    .expect("rescan");
+                if after.is_none() {
+                    break;
+                }
+            }
+        };
+        let states = async |record: Uuid| -> Vec<String> {
+            sqlx::query_scalar(
+                "SELECT status FROM quality_issue \
+                  WHERE entity_logicalname = 'account' AND dimension = 'uniqueness' \
+                    AND record_id = $1 ORDER BY detected_at, id",
+            )
+            .bind(record)
+            .fetch_all(app.db())
+            .await
+            .unwrap()
+        };
+        rescore().await;
+        assert_eq!(states(a).await, ["open"], "the earlier issue stands");
+        assert_eq!(states(b).await, ["open"], "the other record gets its own");
+
+        // One accepted as it is stays quiet.
+        sqlx::query(
+            "UPDATE quality_issue SET status = 'accepted', accepted_reason = 'known' \
+              WHERE dimension = 'uniqueness' AND record_id = $1",
+        )
+        .bind(b)
+        .execute(app.db())
+        .await
+        .unwrap();
+        rescore().await;
+        assert_eq!(states(b).await, ["accepted"]);
+
+        // The pair is settled: nothing is wrong any more.
+        sqlx::query(
+            "UPDATE duplicate_candidate SET status = 'dismissed' \
+              WHERE entity_logicalname = 'account' AND record_a = $1",
+        )
+        .bind(a)
+        .execute(app.db())
+        .await
+        .unwrap();
+        rescore().await;
+        assert_eq!(states(a).await, ["resolved"]);
+        assert_eq!(states(b).await, ["accepted"]);
     });
 }

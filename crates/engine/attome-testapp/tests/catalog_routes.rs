@@ -299,12 +299,18 @@ fn non_owner_cannot_decide_access_request() {
         let mut domains = Vec::new();
         for (suffix, user) in [("a", steward.id), ("b", other_steward.id)] {
             let domain: Uuid = sqlx::query_scalar(
-                "INSERT INTO data_domain (name, owner_layer, steward_ref) \
-                 VALUES ($1, 'customer', $2) RETURNING id",
+                "INSERT INTO data_domain (name, owner_layer) VALUES ($1, 'customer') RETURNING id",
             )
             .bind(format!("{token}-{suffix}"))
-            .bind(user)
             .fetch_one(app.db())
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO governance_role (domain_ref, user_id, role) VALUES ($1, $2, 'steward')",
+            )
+            .bind(domain)
+            .bind(user)
+            .execute(app.db())
             .await
             .unwrap();
             domains.push(domain);

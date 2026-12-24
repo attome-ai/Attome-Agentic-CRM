@@ -339,7 +339,7 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.LineageComponent),
               },
               {
-                // L3-T7 — the domain tree, its roles and its policy register.
+                // L3-T7 — the data domains (`?id=&tab=`): their people, record types, policies and privacy.
                 path: 'governance-domains',
                 canActivate: [authGuard],
                 loadComponent: () => import('@attome/xrm/core/admin/governance').then(m => m.GovernanceDomainsComponent),
@@ -816,21 +816,6 @@ export const xrmShellRoutes: Routes = [
                 canActivate: [authGuard],
                 loadComponent: () =>
                   import('@attome/xrm/core/data-protection').then(m => m.LegalHoldListComponent),
-              },
-              {
-                // M15 (Data Governance, D-413) — the accountability register.
-                path: 'data-protection/domains',
-                canActivate: [authGuard],
-                loadComponent: () =>
-                  import('@attome/xrm/core/data-protection').then(m => m.DomainListComponent),
-              },
-              {
-                // `:id` is bound to `DomainReportComponent`'s `id` input via
-                // `withComponentInputBinding()` (app.config.ts).
-                path: 'data-protection/domains/:id',
-                canActivate: [authGuard],
-                loadComponent: () =>
-                  import('@attome/xrm/core/data-protection').then(m => m.DomainReportComponent),
               },
             ],
           },
