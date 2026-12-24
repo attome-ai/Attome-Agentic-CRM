@@ -283,3 +283,113 @@ fn combine_refused_after_lock() {
         assert_eq!(moved, 2, "b's obligation moved to a");
     });
 }
+
+// feature: F11
+// regression: a change only stood in the engine's own table, so the list of
+// contract changes stayed empty and its page had nothing to show.
+// negative: POST /api/v1/ledger/revrec/changes/{id}/apply
+#[test]
+fn a_change_can_be_found_looked_at_and_applied_once() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        install(&app).await;
+        let (status, body) = app
+            .request(
+                Method::PUT,
+                "/api/v1/admin/features/revrec.basic",
+                Some(json!({"deployment": true, "user_overrides": {}, "role_overrides": {}, "percentage": null})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let customer = account(&app).await;
+        let item = product(&app, None).await;
+        let so = order(&app, customer, item, "300.00").await;
+        let contract = build_from_source(&app.state, "order", so)
+            .await
+            .unwrap()
+            .contract;
+        let obligation: Uuid = sqlx::query_scalar(
+            "SELECT id FROM performance_obligation WHERE revenue_contract_ref = $1",
+        )
+        .bind(contract)
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        for period in ["2027-01", "2027-02", "2027-03"] {
+            sqlx::query(
+                "INSERT INTO revenue_schedule_line (id, obligation_ref, fiscal_period, \
+                     amount_contract_ccy, status, owner_ref, is_active) \
+                 VALUES ($1, $2, $3, 100, 'planned', $4, true)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(obligation)
+            .bind(period)
+            .bind(app.admin.id)
+            .execute(app.db())
+            .await
+            .unwrap();
+        }
+        let ask = json!({
+            "contract_id": contract, "change_kind": "amendment", "remaining_distinct": true,
+            "adds_distinct_at_standalone_price": false,
+            "obligations": [{"obligation_id": obligation, "new_total": 450}],
+        });
+        let path = "/api/v1/ledger/revrec/changes";
+        let (status, change) = app.request(Method::POST, path, Some(ask.clone())).await;
+        assert_eq!(status, StatusCode::CREATED, "{change}");
+        let id = change["change_id"].as_str().unwrap().to_owned();
+        let own = format!("{path}/{id}");
+        let record = format!("/api/v1/contract_change/{id}");
+
+        let (status, found) = app.request(Method::GET, &record, None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert!(
+            found["data"]["name"]
+                .as_str()
+                .unwrap()
+                .starts_with("Revrec Co"),
+            "named after the customer: {found}"
+        );
+        assert_eq!(found["data"]["status"], "previewed");
+        let (status, seen) = app.request(Method::GET, &own, None).await;
+        assert_eq!(status, StatusCode::OK, "{seen}");
+        assert_eq!(seen["obligations"], change["obligations"]);
+        let to = seen["obligations"][0]["lines"][0]["to"].as_str().unwrap();
+        assert_eq!(to.parse::<f64>().unwrap(), 150.0);
+
+        let (status, body) = app
+            .request(Method::POST, &format!("{own}/apply"), Some(json!({})))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["lines"], 3);
+        let (_, seen) = app.request(Method::GET, &own, None).await;
+        assert_eq!(seen["status"], "applied", "also after it is opened again");
+        let (_, found) = app.request(Method::GET, &record, None).await;
+        assert_eq!(found["data"]["status"], "applied");
+        let (status, _) = app
+            .request(Method::POST, &format!("{own}/apply"), Some(json!({})))
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        let (_, second) = app.request(Method::POST, path, Some(ask)).await;
+        let second = second["change_id"].as_str().unwrap().to_owned();
+        let (status, _) = app
+            .request(Method::POST, &format!("{path}/{second}/discard"), None)
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, found) = app
+            .request(
+                Method::GET,
+                &format!("/api/v1/contract_change/{second}"),
+                None,
+            )
+            .await;
+        assert_eq!(found["data"]["status"], "discarded");
+        let (status, _) = app
+            .request(Method::GET, &format!("{path}/{}", Uuid::now_v7()), None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    });
+}

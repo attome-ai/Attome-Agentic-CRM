@@ -1,181 +1,184 @@
-import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
-import { SdkService, LangService } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { AddColumnComponent, columnField } from '@attome/xrm/core/query/parts';
+import { TypePickerComponent } from '@attome/xrm/core/entity/pickers';
 import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
-
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { adminPage } from '../../testing/admin';
+import { testChoice, testField, testLink } from '../../testing/list';
+import { openInTest } from '../../testing/page';
 import { ReportBuilderComponent } from './report-builder.component';
-import { emptyReport, parameterDecls, pivot, promptValues, ready, reportSpec, summarise } from './report-builder.model';
-import { matrixChart, summaryChart } from './report-chart';
-import { sdkFromApi } from '../../testing/sdk-from-api';
 
-describe('ReportBuilderComponent (P1-T1)', () => {
-  const schema = {
-    fields: [
-      { name: 'name', display_name: 'Name', field_type: 'text' },
-      { name: 'stage', display_name: 'Stage', field_type: 'choice' },
-      { name: 'owner_ref', display_name: 'Owner', field_type: 'lookup' },
-      { name: 'amount', display_name: 'Amount', field_type: 'number' },
-      { name: 'close_date', display_name: 'Close date', field_type: 'date' },
-    ],
-  };
+const FIELDS = [
+  testField('name', 'text', { display_name: 'Name' }), testChoice('stage', ['open', 'won', 'lost']), testField('closed_on', 'date', { display_name: 'Closed on' }),
+  testField('amount', 'number', { display_name: 'Amount' }), testLink('owner_ref', 'user_account'),
+];
+const SPEC = { entity: 'deal', select: ['name', 'stage'], where: { kind: 'param', field: 'stage', op: 'eq', param: 'stage' }, page_size: 50 };
+const saved = (part: object = {}) => ({
+  id: 'r-1', name: 'Deals by stage', access: 'read', runnable: true, parameters: [{ name: 'stage', type: 'text', required: true, default: 'won' }], query_spec: SPEC, ...part,
+});
+const MONTHS = { groups: [
+  { keys: { closed_on: '2026-02-01' }, values: { sum_amount: '250.5' } }, { keys: { closed_on: '2026-01-01' }, values: { sum_amount: 100 } },
+  { keys: { closed_on: null }, values: { sum_amount: '350.5' }, rolled_up: ['closed_on'] },
+] };
 
-  function setUp(answer: unknown) {
-    const post = vi.fn(() => of(answer));
-    const api = { get: vi.fn(() => of(schema)), post };
-    TestBed.configureTestingModule({
-      imports: [ReportBuilderComponent],
-      providers: [
-        { provide: SdkService, useValue: sdkFromApi(api) },
-        {
-          provide: LangService,
-          useValue: {
-            translate: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
-            errorText: () => 'error',
-            current: signal('en'),
-            intlLocale: signal('en-US'),
-          },
-        },
-      ],
-    });
-    const fixture = TestBed.createComponent(ReportBuilderComponent);
-    const cmp = fixture.componentInstance;
-    cmp.live.set(false);
-    cmp.entityInput.set('opportunity');
-    cmp.loadEntity();
-    fixture.detectChanges();
-    return { fixture, cmp, el: fixture.nativeElement as HTMLElement, post };
-  }
+describe('the report builder', () => {
+  let prompt: ReturnType<typeof vi.fn>;
 
-  it('previews a table of chosen and related columns, at most 50 rows', () => {
-    const { fixture, cmp, el, post } = setUp({ items: [{ name: 'Acme', 'account.industry': 'Retail' }] });
-    (el.querySelector('[data-column="name"]') as HTMLInputElement).click();
-    cmp.relatedPath.set('account.industry');
-    cmp.addRelated();
-    cmp.run();
-    fixture.detectChanges();
-    expect(post).toHaveBeenCalledWith('/api/v1/query/run', {
-      spec: { entity: 'opportunity', select: ['name', 'account.industry'], page_size: 50 },
-    });
-    expect(el.querySelector('[data-table]')?.textContent).toContain('Retail');
+  const setUp = (answers: Record<string, unknown> = {}, holds: (right: string) => boolean = () => true) => adminPage('/api/v1/', {
+    'queries/shared': [saved()], 'post query/run': { items: [{ name: 'Acme', stage: 'won' }], next_cursor: null }, ...answers,
+  }, { holds, providers: [
+    { provide: EntityService, useValue: { getSchema: () => of({ id: 't-1', name: 'deal', plural_name: 'Deals', allowed_actions: [], fields: FIELDS }), list: () => of({ items: [], total: 0 }) } },
+    { provide: DialogService, useValue: { prompt } },
+  ] });
+  type Page = Awaited<ReturnType<typeof openInTest<ReportBuilderComponent>>>;
+  /** Lets a change rest, so that the report runs again. */
+  const rest = async (on: Page) => { vi.advanceTimersByTime(400); await on.settle(); vi.advanceTimersByTime(0); await on.settle(); };
+  const runs = (sent: [string, string, unknown?][]) => sent.filter(([, path]) => path === 'query/run').map(([, , body]) => (body as { body: unknown }).body ?? body);
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: new Date('2026-12-24T09:00:00Z') });
+    prompt = vi.fn(() => Promise.resolve('Won deals'));
+  });
+  afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
+
+  // regression: the record type had to be typed by its code name.
+  it('starts with a record type from a list, or a report that is ready', async () => {
+    setUp();
+    const on = await openInTest(ReportBuilderComponent);
+    expect(on.rows('ready-reports')[0]).toContain('Deals by stage');
+    expect(on.find('[data-testid="ready-reports"] a').getAttribute('href')).toBe('/xrm/reports/builder?report=r-1');
+    on.part(TypePickerComponent).value.set('deal');
+    await on.settle();
+    expect(on.navigate.mock.calls.at(-1)?.[1]?.queryParams).toEqual({ type: 'deal' });
   });
 
-  it('summarises a sum by month with its total', () => {
-    const { fixture, cmp, el, post } = setUp({ groups: [
-      { keys: { close_date: '2026-02-01' }, values: { value: '250.5' } },
-      { keys: { close_date: '2026-01-01' }, values: { value: 100 } },
-      { keys: { close_date: null }, values: { value: 350.5 }, rolled_up: ['close_date'] },
-    ] });
-    cmp.setLayout('summary');
-    cmp.update({ func: 'sum', field: 'amount' });
-    cmp.setGroup('rows', { field: 'close_date' });
-    cmp.setGroup('rows', { bucket: 'month' });
-    cmp.run();
-    fixture.detectChanges();
-    expect(post).toHaveBeenLastCalledWith('/api/v1/query/run', { spec: {
-      entity: 'opportunity',
-      group_by: [{ field: 'close_date', bucket: 'month' }],
-      totals: 'rollup',
-      aggregates: [{ func: 'sum', field: 'amount', alias: 'value' }],
+  it('runs a list as soon as it has a column', async () => {
+    const { sent } = setUp();
+    const on = await openInTest(ReportBuilderComponent, { type: 'deal' });
+    expect(on.has('[data-testid="nothing-yet"]')).toBe(true);
+    on.part(AddColumnComponent).added.emit(columnField(FIELDS[0]));
+    await on.settle();
+    await rest(on);
+    expect(runs(sent)).toEqual([{ spec: { entity: 'deal', select: ['name'], page_size: 50 }, params: {} }]);
+    expect(on.rows('report-rows')).toEqual(['Acme']);
+  });
+
+  it('adds up by month, in the order of time, with a chart and the total', async () => {
+    const { sent } = setUp({ 'post query/run': MONTHS });
+    const on = await openInTest(ReportBuilderComponent, { type: 'deal' });
+    await on.press('[data-layout="totals"]');
+    await on.type('#report-figure', 'sum', 'change');
+    await on.type('[data-figure-field]', 'amount', 'change');
+    await on.type('#report-down', 'closed_on', 'change');
+    await rest(on);
+    expect(runs(sent).at(-1)).toEqual({ params: {}, spec: {
+      entity: 'deal', group_by: [{ field: 'closed_on', bucket: 'month' }], aggregates: [{ func: 'sum', field: 'amount', alias: 'sum_amount' }], totals: 'rollup',
     } });
-    const summary = el.querySelector('[data-summary]') as HTMLElement;
-    expect(summary.querySelectorAll('tbody tr')[0].textContent).toContain('2026-01-01');
-    expect(el.querySelector('[data-total]')?.textContent).toContain('350.5');
+    expect([...on.page.querySelectorAll('[data-testid="report-figures"] tbody tr')].map(row => row.textContent?.trim())).toEqual(['Jan 2026100', 'Feb 2026250.5']);
+    expect(on.text('[data-testid="report-total"]')).toContain('350.5');
+    expect(on.find<HTMLSelectElement>('[data-chart]').value).toBe('line');
+    await on.type('[data-chart]', 'none', 'change');
+    expect(on.navigate.mock.calls.at(-1)?.[1]?.queryParams).toEqual({ chart: 'none' });
   });
 
-  it('pivots a count by two groupings with totals each way', () => {
-    const { fixture, cmp, el } = setUp({ groups: [
-      { keys: { stage: 'won', owner_ref: 'sara' }, values: { value: 2 } },
-      { keys: { stage: 'won', owner_ref: 'omar' }, values: { value: 1 } },
-      { keys: { stage: 'lost', owner_ref: 'sara' }, values: { value: 4 } },
-      { keys: { stage: 'won', owner_ref: null }, values: { value: 3 }, rolled_up: ['owner_ref'] },
-      { keys: { stage: 'lost', owner_ref: null }, values: { value: 4 }, rolled_up: ['owner_ref'] },
-      { keys: { stage: null, owner_ref: 'sara' }, values: { value: 6 }, rolled_up: ['stage'] },
-      { keys: { stage: null, owner_ref: 'omar' }, values: { value: 1 }, rolled_up: ['stage'] },
-      { keys: { stage: null, owner_ref: null }, values: { value: 7 }, rolled_up: ['stage', 'owner_ref'] },
-    ] });
-    cmp.setLayout('matrix');
-    cmp.setGroup('rows', { field: 'stage' });
-    cmp.setGroup('across', { field: 'owner_ref' });
-    cmp.run();
-    fixture.detectChanges();
-    const cells = (row: Element | null) => [...(row?.querySelectorAll('td') ?? [])].map(td => td.textContent?.trim());
-    expect(cells(el.querySelector('[data-matrix-row="won"]'))).toEqual(['1', '2', '3']);
-    expect(cells(el.querySelector('[data-matrix] [data-total]'))).toEqual(['1', '6', '7']);
+  it('sets two groups against each other, choices in their own order', async () => {
+    const cell = (stage: string | null, owner: string | null, count: number, rolled_up: string[] = []) => ({ keys: { stage, owner_ref: owner }, values: { count }, rolled_up });
+    setUp({ 'post query/run': { groups: [
+      cell('won', 'u-1', 2), cell('open', 'u-1', 4), cell('won', 'u-2', 1), cell('won', null, 3, ['owner_ref']), cell('open', null, 4, ['owner_ref']),
+      cell(null, 'u-1', 6, ['stage']), cell(null, 'u-2', 1, ['stage']), cell(null, null, 7, ['stage', 'owner_ref']),
+    ] } });
+    const on = await openInTest(ReportBuilderComponent, { type: 'deal' });
+    await on.press('[data-layout="cross"]');
+    await on.type('#report-down', 'stage', 'change');
+    await on.type('#report-across', 'owner_ref', 'change');
+    await rest(on);
+    const cells = (row: string) => [...on.page.querySelectorAll(`${row} td`)].map(one => one.textContent?.trim());
+    expect([...on.page.querySelectorAll('[data-row]')].map(row => row.getAttribute('data-row'))).toEqual(['open', 'won']);
+    expect(cells('[data-row="won"]')).toEqual(['2', '1', '3']);
+    expect(cells('[data-row="open"]')).toEqual(['4', '—', '4']);
+    expect(cells('[data-testid="report-total"]')).toEqual(['6', '1', '7']);
+    // A ring cannot show two groups.
+    expect(on.has('[data-chart] option[value="donut"]')).toBe(false);
   });
 
-  it('runs the preview by itself after a change when live', async () => {
-    vi.useFakeTimers();
-    const { fixture, cmp, post } = setUp({ items: [] });
-    cmp.live.set(true);
-    cmp.toggleColumn('name');
-    fixture.detectChanges();
-    vi.advanceTimersByTime(450);
-    expect(post).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
+  it('opens a ready report with its usual answers, and runs it again with others', async () => {
+    const { sent } = setUp({}, () => false);
+    const on = await openInTest(ReportBuilderComponent, { report: 'r-1' });
+    await rest(on);
+    expect(runs(sent)).toEqual([{ spec: SPEC, params: { stage: 'won' } }]);
+    await on.type('#ask-stage', 'lost', 'change');
+    await rest(on);
+    expect(runs(sent).at(-1)).toEqual({ spec: SPEC, params: { stage: 'lost' } });
+    await on.type('#ask-stage', '', 'change');
+    expect(on.has('[data-testid="unanswered"]')).toBe(true);
+    // Whoever may only look at it finds nothing to change it with.
+    for (const button of ['share', 'change', 'save']) expect(on.has(`[data-testid="${button}"]`)).toBe(false);
   });
 
-  it('asks prompts as parameters, saves the report and shares it (P1-T3)', () => {
-    const { cmp, post } = setUp({ items: [] });
-    const put = vi.fn((_path: string, _body: unknown) => of({ query_id: 'q-1', shares: [] }));
-    (TestBed.inject(SdkService) as unknown as { put: (path: string, opts?: { body?: unknown }) => unknown }).put =
-      (path, opts) => put(path, opts?.body);
-    cmp.toggleColumn('name');
-    cmp.addPrompt();
-    cmp.setPrompt(0, { field: 'stage', name: 'stage', value: 'won' });
-    cmp.run();
-    expect(post).toHaveBeenLastCalledWith('/api/v1/query/run', {
-      spec: {
-        entity: 'opportunity', select: ['name'], page_size: 50,
-        where: { kind: 'param', field: 'stage', op: 'eq', param: 'stage' },
-      },
-      params: { stage: 'won' },
+  it('runs a query of another kind by its id, and offers no settings for it', async () => {
+    const { sent } = setUp({ 'queries/shared': [saved({ parameters: [], query_spec: { entity: 'deal', group_by: [{ field: 'stage' }], aggregates: [{ func: 'count', alias: 'n' }], having: { kind: 'compare' } } })], 'post query/run': { groups: [{ keys: { stage: 'won' }, values: { n: 3 } }] } });
+    const on = await openInTest(ReportBuilderComponent, { report: 'r-1' });
+    await rest(on);
+    expect(runs(sent)).toEqual([{ query_id: 'r-1', params: {} }]);
+    expect(on.rows('report-rows')).toEqual(['Won3']);
+    expect(on.has('[data-testid="change"]')).toBe(false);
+  });
+
+  it('says that a report is gone', async () => {
+    setUp();
+    expect((await openInTest(ReportBuilderComponent, { report: 'r-9' })).page.textContent).toContain('words for the error');
+  });
+
+  it('keeps a new report under a name, with what it asks for', async () => {
+    const { sent } = setUp({ 'post admin/queries': { id: 'r-2' } });
+    const on = await openInTest(ReportBuilderComponent, { type: 'deal' });
+    expect(on.find<HTMLButtonElement>('[data-testid="save"]').disabled).toBe(true);
+    on.part(AddColumnComponent).added.emit(columnField(FIELDS[0]));
+    await on.choose('add-question', 'amount');
+    await on.type('#ask-amount', '10', 'change');
+    await on.press('[data-testid="save"]');
+    expect(sent.find(([, path]) => path === 'admin/queries')?.[2]).toEqual({
+      name: 'Won deals', query_spec: { entity: 'deal', select: ['name'], page_size: 50, where: { kind: 'param', field: 'amount', op: 'gte', param: 'amount' } },
+      parameters: [{ name: 'amount', type: 'number', required: true, default: 10 }],
     });
-    post.mockReturnValueOnce(of({ id: 'q-1' }));
-    cmp.reportName.set('Won deals');
-    cmp.saveReport();
-    expect(post).toHaveBeenLastCalledWith('/api/v1/admin/queries', expect.objectContaining({
-      name: 'Won deals', parameters: [{ name: 'stage', type: 'text', required: true }],
-    }));
-    expect(cmp.savedId()).toBe('q-1');
-    cmp.setShare({ type: 'role', id: 'r-1', name: 'Sales' }, 'read');
-    cmp.setShare({ type: 'team', id: 't-1', name: 'East' }, 'edit');
-    cmp.setShare({ type: 'team', id: 't-1', name: 'East' }, 'none');
-    cmp.applyShares();
-    expect(put).toHaveBeenCalledWith('/api/v1/admin/query-shares/q-1', {
-      shares: [{ principal_type: 'role', principal_id: 'r-1', access: 'read' }],
-    });
+    expect(on.navigate.mock.calls.at(-1)?.[1]?.queryParams).toMatchObject({ report: 'r-2' });
   });
 
-  it('draws grouped results as chart series (P1-T3)', () => {
-    const lines = summaryChart([{ key: 'won', value: 3 }, { key: 'lost', value: null }], 'Count');
-    expect(lines.categories.map(c => c.label)).toEqual(['won', 'lost']);
-    expect(lines.series[0].points[0]?.value).toBe(3);
-    expect(lines.series[0].points[1]).toBeNull();
-    const m = matrixChart(pivot([
-      { keys: { r: 'x', c: 'a' }, values: { value: 1 } }, { keys: { r: 'x', c: 'b' }, values: { value: 2 } },
-    ], 'r', 'c'));
-    expect(m.series.map(se => se.name)).toEqual(['a', 'b']);
-    expect(m.series[1].color).toBe('var(--chart-2)');
-    expect(promptValues([{ field: 'amount', op: 'gt', name: 'min', type: 'number', value: '10' }])).toEqual({ min: 10 });
-    expect(parameterDecls([{ field: 'x', op: 'eq', name: 'Bad Name', type: 'text', value: '' }])).toEqual([]);
+  it('says when somebody has to approve it first', async () => {
+    setUp({ 'post admin/queries': { approval_pending: true } });
+    const on = await openInTest(ReportBuilderComponent, { type: 'deal' });
+    on.part(AddColumnComponent).added.emit(columnField(FIELDS[0]));
+    await on.settle();
+    await on.press('[data-testid="save"]');
+    expect(on.text('[data-done]')).toBe('reportBuilder.pending');
+    expect(on.navigate).not.toHaveBeenCalled();
   });
 
-  it('builds specs and layouts purely', () => {
-    const state = { ...emptyReport('deal'), layout: 'matrix' as const, rows: { field: 'a', bucket: '' as const }, across: { field: 'a', bucket: '' as const } };
-    expect(ready(state)).toBe(false);
-    expect(ready({ ...state, across: { field: 'b', bucket: '' } })).toBe(true);
-    expect(reportSpec({ ...emptyReport('deal'), columns: ['x'], conditions: [{ field: 'amount', op: 'gt', value: '10' }] })['where'])
-      .toEqual({ kind: 'compare', field: 'amount', op: 'gt', value: 10 });
-    expect(summarise([{ keys: { s: 'a' }, values: { value: 3 } }], 's').total).toBeNull();
-    const avg = summarise([
-      { keys: { s: 'a' }, values: { value: 2 } }, { keys: { s: 'b' }, values: { value: 10 } },
-      { keys: { s: null }, values: { value: 4 }, rolled_up: ['s'] },
-    ], 's');
-    expect(avg.lines).toHaveLength(2);
-    expect(avg.total).toBe(4);
-    const m = pivot([{ keys: { r: 'x', c: 'y' }, values: { value: 2 } }], 'r', 'c');
-    expect(m.total).toBeNull();
-    expect(m.cells['x']['y']).toBe(2);
+  it('lets whoever may change a report change it, and go back', async () => {
+    const { sent } = setUp({ 'queries/shared': [saved({ access: 'edit' })] }, () => false);
+    const on = await openInTest(ReportBuilderComponent, { report: 'r-1' });
+    await on.press('[data-testid="change"]');
+    expect(on.find<HTMLButtonElement>('[data-testid="save"]').disabled).toBe(true);
+    await on.press('[data-column="stage"] button');
+    await on.press('[data-testid="leave"]');
+    await on.press('[data-testid="change"]');
+    expect(on.has('[data-column="stage"]')).toBe(true);
+    await on.press('[data-column="stage"] button');
+    await on.press('[data-testid="save"]');
+    expect(sent.find(([verb]) => verb === 'patch')).toEqual(['patch', 'admin/queries/r-1/spec', { query_spec: { ...SPEC, select: ['name'] }, parameters: [{ name: 'stage', type: 'text', required: true, default: 'won' }] }]);
+  });
+
+  // regression: sharing began empty each time, so saving it took a report away from everybody who had it.
+  it('starts sharing with whoever has it already', async () => {
+    const has = { principal_type: 'role', principal_id: 'role-1', access: 'read' };
+    const { sent } = setUp({ 'admin/query-shares/r-1': { shares: [has] } });
+    const on = await openInTest(ReportBuilderComponent, { report: 'r-1' });
+    await on.press('[data-testid="share"]');
+    expect(on.find<HTMLButtonElement>('[data-share-save]').disabled).toBe(true);
+    await on.type('[data-share="role-1"] select', 'edit', 'change');
+    await on.submit('#share-report-form');
+    expect(sent.find(([verb]) => verb === 'put')?.slice(0, 3)).toEqual(['put', 'admin/query-shares/r-1', { shares: [{ ...has, access: 'edit' }] }]);
+    expect(on.text('[data-done]')).toBe('reportBuilder.share.done');
   });
 });

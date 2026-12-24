@@ -3,12 +3,12 @@
 
 export const hostAr = {
   updateReady: {
-    text:   'إصدار جديد من أتوم جاهز.',
+    text:   'إصدار جديد من Attome جاهز.',
     reload: 'إعادة التحميل',
     later:  'لاحقًا',
   },
   deviceLock: {
-    title:  'أتوم مقفل.',
+    title:  'Attome مقفل.',
     unlock: 'فتح القفل',
   },
   // See en.catalog.ts's note — referenced by the host app's XRM login page,

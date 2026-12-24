@@ -1,117 +1,107 @@
-import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { LangService, LiveChannel, UserPreferencesService } from '@attome/base';
-import { of, Subject, throwError } from 'rxjs';
+import { LiveChannel, apiErrorOf } from '@attome/base';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { QueryService } from '@attome/xrm/core/query/data';
+import { adminPage } from '../../testing/admin';
+import { openInTest } from '../../testing/page';
+import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WorkforceApiService } from '../workforce-api.service';
-import type { AssignmentView } from '../workforce-api.service';
-import { addDays, dayKey, MyScheduleComponent, scheduleByDay } from './my-schedule.component';
+import { MyScheduleComponent } from './my-schedule.component';
 
-function shift(id: string, start: string, end: string): AssignmentView {
-  return { id, start_at: start, end_at: end, activity: 'work', booking_id: null, row_version: 1, user_id: 'me' };
-}
+const shift = (id: string, start: string, end: string, activity = 'work') => ({ id, start_at: start, end_at: end, activity, booking_id: null, row_version: 1, user_id: 'u-9' });
+const offer = (id: string, kind: string, start: string, end: string, group = 'g-1') => ({ id, kind, start_at: start, end_at: end, planning_group_ref: group });
 
-describe('MyScheduleComponent (G17-T14)', () => {
-  let api: Record<string, ReturnType<typeof vi.fn>>;
+describe('my schedule', () => {
+  let records: Record<string, Record<string, unknown>[]>;
   let live: { watch: ReturnType<typeof vi.fn>; records: Subject<unknown>; notifications: Subject<number> };
 
+  const setUp = (answers: Record<string, unknown> = {}, more: Parameters<typeof adminPage>[2] = {}) => adminPage('/api/v1/workforce/', {
+    'me/schedule': [shift('b', '2026-11-04T13:00:00Z', '2026-11-04T21:00:00Z'), shift('a', '2026-11-03T12:00:00Z', '2026-11-03T16:00:00Z'), shift('t', '2026-11-05T08:00:00Z', '2026-11-05T09:30:00Z', 'training')],
+    ...answers,
+  }, { ...more, providers: [
+    { provide: QueryService, useValue: { execute: ({ entity }: { entity: string }) => of({ data: { records: records[entity] ?? [] } }) } },
+    { provide: EntityService, useValue: { getSchema: () => of({ allowed_actions: ['create'], fields: [] }) } },
+    { provide: LiveChannel, useValue: live },
+  ] });
+
   beforeEach(() => {
-    api = {
-      mySchedule: vi.fn(() => of([
-        shift('a', '2026-11-02T13:00:00Z', '2026-11-02T21:00:00Z'),
-        shift('b', '2026-11-01T05:00:00Z', '2026-11-01T13:00:00Z'),
-      ])),
-      openOffers: vi.fn(() => of([
-        { id: 'o-1', kind: 'overtime', status: 'sent', start_at: '2026-11-01T14:00:00Z', end_at: '2026-11-01T16:00:00Z', people: 1, reason: null },
-      ])),
-      users: vi.fn(() => of([{ id: 'u-2', label: 'Sara' }])),
-      giveAway: vi.fn(() => of({ swap_id: 's-1', status: 'requested', waiting_because: 'needs approval' })),
-      acceptOffer: vi.fn(() => throwError(() => ({ status: 409, kind: 'conflict', message: 'taken' }))),
-    };
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-03T10:00:00Z') });
     live = { watch: vi.fn(() => () => undefined), records: new Subject(), notifications: new Subject<number>() };
-    TestBed.configureTestingModule({
-      imports: [MyScheduleComponent],
-      providers: [
-        provideRouter([]),
-        { provide: WorkforceApiService, useValue: api },
-        { provide: LiveChannel, useValue: live },
-        {
-          provide: LangService,
-          useValue: {
-            intlLocale: () => 'en-US', current: () => 'en',
-            translate: (k: string, p?: Record<string, unknown>) => (p ? `${k} ${JSON.stringify(p)}` : k),
-            errorText: (e: { message: string }) => e.message,
-          },
-        },
-        {
-          provide: UserPreferencesService,
-          useValue: { timezone: () => 'UTC', calendar: () => null, digits: () => null },
-        },
+    records = {
+      wfm_group_member: [{ planning_group_ref: 'g-1', user_ref: 'u-9' }, { planning_group_ref: 'g-1', user_ref: 'u-2' }],
+      wfm_offer: [
+        offer('o-1', 'overtime', '2026-11-03T17:00:00Z', '2026-11-03T19:00:00Z'), offer('o-2', 'vto', '2026-11-04T18:00:00Z', '2026-11-04T21:00:00Z'),
+        offer('busy', 'overtime', '2026-11-03T13:00:00Z', '2026-11-03T14:00:00Z'), offer('free', 'vto', '2026-11-03T17:00:00Z', '2026-11-03T19:00:00Z'),
+        offer('other', 'overtime', '2026-11-03T17:00:00Z', '2026-11-03T19:00:00Z', 'g-2'), offer('gone', 'overtime', '2026-11-02T17:00:00Z', '2026-11-02T19:00:00Z'),
       ],
-    });
+    };
+  });
+  afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
+
+  it('lists the shifts in time order, today marked', async () => {
+    const { asked } = setUp();
+    const on = await openInTest(MyScheduleComponent);
+    expect(asked.find(([path]) => path === 'me/schedule')?.[1]).toEqual({ from: '2026-11-03', to: '2026-11-16' });
+    expect([...on.page.querySelectorAll('[data-shift]')].map(row => row.getAttribute('data-shift'))).toEqual(['a', 'b', 't']);
+    expect(on.text('[data-shift="a"]')).toBe('xrm.workforce.when Tue 3 Nov 12:00 – 16:004 hrs ui.today xrm.workforce.give.open');
+    // Training is nobody else's to take.
+    expect(on.has('[data-give="t"]')).toBe(false);
+    expect(on.find('[data-testid="ask-leave"]').getAttribute('href')).toBe('/xrm/entity/leave_request/form');
   });
 
-  afterEach(() => {
-    document.documentElement.removeAttribute('dir');
+  it('shows only the offers this person can take', async () => {
+    setUp();
+    const on = await openInTest(MyScheduleComponent);
+    expect([...on.page.querySelectorAll('[data-offer]')].map(row => row.getAttribute('data-offer'))).toEqual(['o-1', 'o-2']);
   });
 
-  function render(dir: 'ltr' | 'rtl') {
-    document.documentElement.setAttribute('dir', dir);
-    const fixture = TestBed.createComponent(MyScheduleComponent);
-    fixture.detectChanges();
-    return { fixture, cmp: fixture.componentInstance, el: fixture.nativeElement as HTMLElement };
-  }
-
-  it('lists the shifts by day, in time order, and the open offers', () => {
-    const { el } = render('ltr');
-    const days = [...el.querySelectorAll('[data-day]')].map(d => d.getAttribute('data-day'));
-    expect(days).toEqual(['2026-11-01', '2026-11-02']);
-    expect(el.querySelector('[data-offer="o-1"]')?.textContent).toContain('xrm.workforce.me.overtime');
-    expect(el.querySelector('[data-leave-link]')?.getAttribute('href')).toBe('/xrm/entity/leave_request/form');
+  it('gives a shift to a colleague of the same group, and says why it has to wait', async () => {
+    const { sent } = setUp({ 'post swaps': { swap_id: 'w', status: 'requested', waiting_because: 'rule_breach: max_week' } });
+    const on = await openInTest(MyScheduleComponent);
+    await on.press('[data-give="b"]');
+    await on.choose('give-to', 'u-2');
+    records['wfm_swap_request'] = [{ from_assignment_ref: 'b' }];
+    await on.submit('#give-shift-form');
+    expect(sent).toEqual([['post', 'swaps', { assignment_id: 'b', to_user_id: 'u-2', reason: null }]]);
+    expect(on.text('[data-done]')).toBe('xrm.workforce.give.waits xrm.workforce.breaks xrm.workforce.rule.max_week');
+    expect(on.has('[data-give="b"]')).toBe(false);
+    expect(on.text('[data-shift="b"]')).toContain('xrm.workforce.me.waits');
   });
 
-  it('gives a shift to a colleague and says when it waits for approval', () => {
-    const { el, fixture, cmp } = render('rtl');
-    (el.querySelector('[data-give="b"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    const select = el.querySelector('[data-give-to]') as HTMLSelectElement;
-    select.value = 'u-2';
-    select.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
-    (el.querySelector('[data-give-confirm]') as HTMLButtonElement).click();
-    expect(api['giveAway']).toHaveBeenCalledWith('b', 'u-2', null);
-    expect(cmp.notice()).toBe('xrm.workforce.me.giveWaiting');
+  it('takes an offer only when asked again, and says when somebody was faster', async () => {
+    const { confirm, sent } = setUp({}, { refuse: 'offers/o-1/accept' });
+    confirm.mockResolvedValueOnce(false);
+    const on = await openInTest(MyScheduleComponent);
+    await on.press('[data-accept="o-1"]');
+    expect(sent).toEqual([]);
+    await on.press('[data-accept="o-1"]');
+    expect(sent).toEqual([['post', 'offers/o-1/accept', {}]]);
+    expect(on.text('[data-failed]')).toBe('xrm.workforce.me.taken');
   });
 
-  it('says an offer was taken by someone else', () => {
-    const { el, cmp } = render('rtl');
-    (el.querySelector('[data-accept="o-1"]') as HTMLButtonElement).click();
-    expect(api['acceptOffer']).toHaveBeenCalledWith('o-1');
-    expect(cmp.error()).toBe('xrm.workforce.me.taken');
-  });
-
-  it('reloads when a notification or a watched record arrives', () => {
-    render('ltr');
-    expect(live.watch).toHaveBeenCalledWith('wfm_assignment');
-    expect(live.watch).toHaveBeenCalledWith('wfm_offer');
-    const before = api['mySchedule'].mock.calls.length;
-    live.notifications.next(3);
+  // regression: the page waited for changes of `wfm_assignment`, a record type that does not exist.
+  it('reads again when a shift or an offer changes, or a notification arrives', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: new Date('2026-11-03T10:00:00Z') });
+    const { asked } = setUp();
+    const on = await openInTest(MyScheduleComponent);
+    expect(live.watch.mock.calls.map(([entity]) => entity)).toEqual(['wfm_shift_assignment', 'wfm_offer']);
+    const before = asked.length;
     live.records.next({ changes: [] });
-    expect(api['mySchedule'].mock.calls.length).toBe(before + 2);
+    live.notifications.next(3);
+    vi.advanceTimersByTime(350);
+    await on.settle();
+    // Both arrived in the same moment: one more reading.
+    expect(asked.length).toBe(before + 1);
   });
 
-  it('renders the same in right-to-left at 360 px', () => {
-    const { el } = render('rtl');
-    el.style.inlineSize = '360px';
-    expect(document.documentElement.getAttribute('dir')).toBe('rtl');
-    expect(el.querySelectorAll('[data-shift]').length).toBe(2);
-    expect(el.querySelector('[data-accept="o-1"]')).not.toBeNull();
-  });
-
-  it('groups by the person\'s day and counts days purely', () => {
-    expect(dayKey('2026-11-01T22:30:00Z', 'Asia/Riyadh')).toBe('2026-11-02');
-    expect(dayKey('2026-11-01T22:30:00Z', 'UTC')).toBe('2026-11-01');
-    expect(scheduleByDay([shift('x', '2026-11-01T22:30:00Z', '2026-11-02T02:00:00Z')], 'Asia/Riyadh')[0].day).toBe('2026-11-02');
-    expect(addDays(new Date('2026-12-30T10:00:00Z'), 3)).toBe('2027-01-02');
+  it('still shows the shifts to somebody who may not see offers or groups', async () => {
+    adminPage('/api/v1/workforce/', { 'me/schedule': [shift('a', '2026-11-03T12:00:00Z', '2026-11-03T16:00:00Z')] }, { providers: [
+      { provide: QueryService, useValue: { execute: () => throwError(() => apiErrorOf(403, { error: 'forbidden', message: 'x' }, null)) } },
+      { provide: EntityService, useValue: { getSchema: () => of({ allowed_actions: [], fields: [] }) } },
+      { provide: LiveChannel, useValue: live },
+    ] });
+    const on = await openInTest(MyScheduleComponent);
+    expect(on.has('[data-shift="a"]')).toBe(true);
+    expect(on.has('[data-testid="offers"]')).toBe(false);
+    expect(on.has('[data-testid="ask-leave"]')).toBe(false);
   });
 });

@@ -1,7 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { ApiError, LangService, LocalDatePipe, SdkService, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
-import { Observable } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import {
+  CellDirective, type DataColumn, DataTableComponent, MenuComponent, OutcomeComponent, PageHeaderComponent, RowActionsDirective, pageWork,
+} from '@attome/base/ui';
+import { MenuService } from '@attome/xrm/core/admin/data';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { actionAllowed } from '@attome/xrm/core/entity/kit';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
+import type { Observable } from 'rxjs';
 
 /** `recycle_bin::DeletedRecord`. */
 export interface DeletedRecord {
@@ -34,182 +41,133 @@ export interface BinRestoreResult {
   failed: BinRestoreFailure[];
 }
 
-/** The failure codes with a message of their own. */
-const FAILURE_CODES = new Set(['not_found', 'forbidden', 'conflict', 'invalid']);
+/** A record that stayed in the bin, in words. */
+interface Stayed { failure: BinRestoreFailure; name: string; why: string }
 
-/**
- * A18-T9: an entity's recycle bin. The deleted records the caller could read,
- * newest first, with why and in which operation each was deleted; restore a
- * selection, or everything one operation deleted.
- */
+const EACH = 50;
+/** What a record can stay in the bin for, and what can have deleted one: those with words of their own. */
+const CODES: readonly string[] = ['not_found', 'forbidden', 'conflict', 'invalid'];
+const KINDS: readonly string[] = ['request', 'agent', 'flow', 'bulk', 'import', 'merge', 'portal', 'migration'];
+
+/** The deleted records of one type: who deleted them, when and why, and the way back for one, several, or all that went together. */
 @Component({
   selector: 'xrm-recycle-bin',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, MessageComponent, PageHeaderComponent, TranslatePipe],
+  imports: [CellDirective, DataTableComponent, MenuComponent, OutcomeComponent, PageHeaderComponent, RowActionsDirective, TranslatePipe],
   template: `
-    <section class="page-stack rb">
-      <base-page-header [heading]="'recycleBin.title' | translate">
-        <ng-container titleNote><span class="rb-entity" dir="ltr">{{ entity() }}</span></ng-container>
-<button type="button" class="btn btn-primary" [disabled]="selected().size === 0 || busy()" (click)="restoreSelected()">
-          {{ 'recycleBin.restoreSelected' | translate: { count: selected().size } }}
-        </button>
-      </base-page-header>
-      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
-      @if (result(); as r) {
-        <p role="status" data-result>{{ 'recycleBin.result' | translate: { restored: r.restored, failed: r.failed.length } }}</p>
-        @if (r.failed.length) {
-          <ul class="rb-failed">
-            @for (f of r.failed; track f.entity + f.id) {
-              <li [attr.data-failed]="f.id">
-                <span class="rb-failed-name">{{ labelOf(f.id) }}</span>
-                @if (f.parent; as parent) {
-                  <span>{{ 'recycleBin.failedParent' | translate: { entity: parent.entity } }}</span>
-                  <button type="button" class="btn btn-text" [disabled]="busy()" (click)="restoreWithParent(f)"
-                          [attr.data-restore-parent]="f.id">
-                    {{ 'recycleBin.restoreParentToo' | translate }}
-                  </button>
-                } @else {
-                  <span>{{ failureKey(f.code) | translate }}</span>
+    <section class="page-stack">
+      <base-page-header [heading]="'recycleBin.title' | translate" [lead]="'recycleBin.lead' | translate" [crumb]="listName()" [crumbLink]="'/xrm/entity/' + entity() + '/list'" />
+      <base-outcome [work]="work" />
+      @if (stayed().length) {
+        <section class="card" data-testid="bin-stayed">
+          <h2>{{ count('stayed', stayed().length) }}</h2>
+          <ul class="row-list">
+            @for (one of stayed(); track one.failure.entity + one.failure.id) {
+              <li [attr.data-stayed]="one.failure.id">
+                <span class="row-text"><span dir="auto">{{ one.name }}</span><span class="row-note">{{ one.why }}</span></span>
+                @if (one.failure.parent; as parent) {
+                  <button type="button" class="btn btn-sm" [attr.data-both]="one.failure.id" [disabled]="work.busy()" (click)="restore([parent, one.failure])">{{ 'recycleBin.both' | translate }}</button>
                 }
               </li>
             }
           </ul>
-        }
+        </section>
       }
-      @if (records().length === 0) {
-        <base-message kind="empty" [heading]="'recycleBin.empty' | translate" />
-      } @else {
-        <table class="rb-table">
-          <thead>
-            <tr>
-              <th scope="col"><span class="rb-sr">{{ 'recycleBin.select' | translate }}</span></th>
-              <th scope="col">{{ 'recycleBin.record' | translate }}</th>
-              <th scope="col">{{ 'recycleBin.deletedAt' | translate }}</th>
-              <th scope="col">{{ 'recycleBin.reason' | translate }}</th>
-              <th scope="col">{{ 'recycleBin.operation' | translate }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (r of records(); track r.id) {
-              <tr [attr.data-record]="r.id">
-                <td><input type="checkbox" [checked]="selected().has(r.id)" (change)="toggle(r.id)"
-                           [attr.aria-label]="'recycleBin.select' | translate" /></td>
-                <td>{{ r.label || r.id }}</td>
-                <td>{{ r.deleted_at | localDate }}</td>
-                <td dir="auto">{{ r.reason ?? '—' }}</td>
-                <td>
-                  @if (r.operation_id; as op) {
-                    <button type="button" class="btn btn-text" [disabled]="busy()" (click)="restoreOperation(op)"
-                            [attr.data-operation]="op">
-                      {{ 'recycleBin.restoreOperation' | translate: { count: operationSize(op) } }}
-                    </button>
-                    <span class="rb-muted">{{ r.operation_kind }}</span>
-                  } @else { — }
-                </td>
-              </tr>
+      <base-data-table testId="bin" [columns]="columns()" [rows]="found.value()?.items" [total]="found.value()?.total ?? 0" [at]="page()" [pageSize]="each" (turned)="page.set($event)"
+                       [error]="found.error()" (retry)="reload()" [label]="'recycleBin.title' | translate"
+                       [emptyHeading]="'recycleBin.empty' | translate" [emptyText]="'recycleBin.emptyText' | translate">
+        <ng-template [baseCell]="found.value()?.items" column="pick" let-row>
+          <input type="checkbox" [attr.data-pick]="row.id" [attr.aria-label]="'recycleBin.pick' | translate: { name: nameOf(row) }" [checked]="picked().includes(row.id)" (change)="toggle(row.id)" />
+        </ng-template>
+        <ng-template [baseRowActions]="found.value()?.items" let-row>
+          @if (mayRestore()) {
+            <button type="button" class="btn btn-sm" [attr.data-restore]="row.id" [disabled]="work.busy()" (click)="restore([{ entity: entity(), id: row.id }])">{{ 'recycleBin.restore' | translate }}</button>
+            @if (row.operation_id) {
+              <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn icon-btn-small" [label]="'ui.moreActions' | translate">
+                <button type="button" role="menuitem" [attr.data-together]="row.id" [disabled]="work.busy()" (click)="restoreTogether(row.operation_id)">{{ 'recycleBin.together' | translate }}</button>
+              </base-menu>
             }
-          </tbody>
-        </table>
+          }
+        </ng-template>
+      </base-data-table>
+      @if (picked().length) {
+        <div class="select-bar" role="group" data-testid="bin-bar" [attr.aria-label]="count('picked', picked().length)">
+          <span class="chosen"><strong role="status">{{ count('picked', picked().length) }}</strong>&ngsp;<button type="button" class="btn-link" data-none (click)="picked.set([])">{{ 'recycleBin.pickNone' | translate }}</button></span>
+          <button type="button" class="btn btn-primary" data-restore-picked [disabled]="work.busy()" (click)="restorePicked()">{{ 'recycleBin.restore' | translate }}</button>
+        </div>
       }
     </section>
   `,
-  styles: [`
-    :host { display: block; }
-    .rb { display: flex; flex-direction: column; gap: 0.75rem; }
-    .rb-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
-    .rb-head h2 { margin-block: 0; font-size: var(--text-figure); }
-    .rb-entity { color: var(--color-text-secondary); font-size: var(--text-section); }
-    .rb-table { border-collapse: collapse; font-size: var(--text-body); }
-    .rb-table th, .rb-table td { padding-block: 0.25rem; padding-inline: 0.5rem; text-align: start;
-      border-block-end: 1px solid var(--color-border); }
-    .rb-muted { color: var(--color-text-secondary); font-size: var(--text-body); }
-    .rb-error { color: var(--color-danger); }
-    .rb-failed { margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.25rem; font-size: var(--text-body); }
-    .rb-failed-name { font-weight: 600; margin-inline-end: 0.5rem; }
-    .rb-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  `],
 })
 export class RecycleBinComponent {
   private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
   private readonly sdk = inject(SdkService);
+  private readonly entities = inject(EntityService);
+  private readonly menu = inject(MenuService);
+  private readonly names = inject(RecordNames);
 
-  /** From the route, `/xrm/bin/:entity`. */
+  /** The record type, from the address. */
   readonly entity = input.required<string>();
-  readonly records = signal<DeletedRecord[]>([]);
-  readonly selected = signal<Set<string>>(new Set());
-  readonly result = signal<BinRestoreResult | null>(null);
-  readonly error = signal<string | null>(null);
-  readonly busy = signal(false);
-  private readonly operationSizes = computed(() => {
-    const sizes = new Map<string, number>();
-    for (const r of this.records()) {
-      if (r.operation_id) sizes.set(r.operation_id, (sizes.get(r.operation_id) ?? 0) + 1);
-    }
-    return sizes;
-  });
 
-  constructor() {
-    effect(() => this.load(this.entity()));
-  }
+  protected readonly each = EACH;
+  private readonly turn = signal(0);
+  protected readonly work = pageWork(() => this.reload());
+  protected readonly page = linkedSignal<string, number>({ source: () => this.entity(), computation: () => 1 });
+  private readonly schema = answerTo(() => this.entity(), entity => this.entities.getSchema(entity));
+  protected readonly found = answerTo(
+    () => ({ entity: this.entity(), page: this.page(), turn: this.turn() }),
+    ({ entity, page }) => this.sdk.get<{ items: DeletedRecord[]; total: number }>(`/api/v1/${encodeURIComponent(entity)}/deleted`, { query: { page, page_size: EACH } }),
+  );
+  /** The ticked rows, for as long as these rows are the ones shown. */
+  protected readonly picked = linkedSignal<unknown, readonly string[]>({ source: () => this.found.value(), computation: () => [] });
+  /** What the last restore left behind. */
+  private readonly failures = linkedSignal<string, readonly BinRestoreFailure[]>({ source: () => this.entity(), computation: () => [] });
 
-  load(entity = this.entity()): void {
-    this.sdk.get<{ items: DeletedRecord[] }>(`/api/v1/${encodeURIComponent(entity)}/deleted`, { query: { page: '1', page_size: '100' } }).subscribe({
-      next: page => { this.records.set(page.items); this.selected.set(new Set()); },
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
-  }
+  protected readonly listName = computed(() => this.menu.listName(this.entity()) ?? this.schema.value()?.plural_name ?? this.names.type(this.entity())?.name);
+  protected readonly mayRestore = computed(() => !!this.schema.value() && actionAllowed(this.schema.value()?.allowed_actions, 'update'));
+  protected readonly stayed = computed<Stayed[]>(() => this.failures().map(failure => ({
+    failure,
+    name: this.found.value()?.items.find(({ id }) => id === failure.id)?.label || this.names.record(failure.entity, failure.id) || this.names.type(failure.entity)?.name || '',
+    why: failure.parent
+      ? this.lang.translate('recycleBin.why.parent', { type: this.names.type(failure.parent.entity)?.name ?? '' })
+      : this.say(`why.${CODES.includes(failure.code) ? failure.code : 'failed'}`),
+  })));
 
-  operationSize(operationId: string): number {
-    return this.operationSizes().get(operationId) ?? 1;
-  }
+  protected readonly columns = computed<DataColumn<DeletedRecord>[]>(() => [
+    ...(this.mayRestore() ? [{ key: 'pick', label: this.say('choose'), sortable: false }] : []),
+    { key: 'label', label: this.say('record'), value: row => this.nameOf(row), sortable: false },
+    { key: 'deleted_at', label: this.say('deleted'), kind: 'moment', note: ({ deleted_by: by }) => by && this.names.record(PERSON, by), sortable: false },
+    { key: 'reason', label: this.say('reason'), sortable: false },
+    { key: 'how', label: this.say('how'), value: ({ operation_kind: kind }) => (kind && KINDS.includes(kind) ? this.say(`kind.${kind}`) : null), sortable: false, wideOnly: true },
+  ]);
 
-  toggle(id: string): void {
-    const next = new Set(this.selected());
-    if (next.has(id)) next.delete(id); else next.add(id);
-    this.selected.set(next);
-  }
+  protected nameOf(row: DeletedRecord): string { return row.label || this.lang.translate('names.unnamed'); }
+  protected count(key: string, count: number): string { return this.lang.translate(`recycleBin.${key}`, { count, n: this.format.number(count) }); }
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+  protected toggle(id: string): void { this.picked.update(all => (all.includes(id) ? all.filter(one => one !== id) : [...all, id])); }
 
-  restoreSelected(): void {
+  protected restorePicked(): void {
     const entity = this.entity();
-    const items = [...this.selected()].map(id => ({ entity, id }));
-    this.run(this.sdk.post<BinRestoreResult>('/api/v1/bin/restore', { body: { items } }));
+    this.restore(this.picked().map(id => ({ entity, id })));
   }
 
-  /**
-   * Restores the deleted record a failed restore points at, then the record
-   * itself: the route restores items in order.
-   */
-  restoreWithParent(failure: BinRestoreFailure): void {
-    if (!failure.parent) return;
-    const items = [failure.parent, { entity: failure.entity, id: failure.id }];
-    this.run(this.sdk.post<BinRestoreResult>('/api/v1/bin/restore', { body: { items } }));
+  /** In this order: what a record belongs to goes before the record. */
+  protected restore(items: readonly BinItem[]): void {
+    void this.run(this.sdk.post<BinRestoreResult>('/api/v1/bin/restore', { body: { items: items.map(({ entity, id }) => ({ entity, id })) } }));
   }
 
-  /** The record's name as the bin lists it, else its id. */
-  labelOf(id: string): string {
-    return this.records().find(r => r.id === id)?.label ?? id;
+  /** Everything deleted in the same go, of whatever type. */
+  protected restoreTogether(operation: string): void {
+    void this.run(this.sdk.post<BinRestoreResult>(`/api/v1/bin/operations/${encodeURIComponent(operation)}/restore`, { body: {} }));
   }
 
-  /**
-   * Why a record could not come back. A unique-value clash says to rename or
-   * change the record that now holds the value; there is no merge from here
-   * until the merge dialog (A15) exists.
-   */
-  failureKey(code: string): string {
-    return `recycleBin.failed_${FAILURE_CODES.has(code) ? code : 'failed'}`;
+  private async run(what: Observable<BinRestoreResult>): Promise<void> {
+    this.failures.set([]);
+    const done = await this.work.run(what, ({ restored }) => (restored ? this.count('restored', restored) : ''));
+    this.failures.set(done?.answer.failed ?? []);
   }
 
-  restoreOperation(operationId: string): void {
-    this.run(this.sdk.post<BinRestoreResult>(`/api/v1/bin/operations/${encodeURIComponent(operationId)}/restore`, { body: {} }));
-  }
-
-  private run(request: Observable<BinRestoreResult>): void {
-    this.busy.set(true);
-    this.error.set(null);
-    request.subscribe({
-      next: result => { this.busy.set(false); this.result.set(result); this.load(); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
-    });
-  }
+  private say(key: string): string { return this.lang.translate(`recycleBin.${key}`); }
 }

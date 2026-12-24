@@ -221,6 +221,22 @@ fn shared_query_runs_with_params_for_shared_users() {
         assert_eq!(mine.len(), 1, "{listed}");
         assert_eq!(mine[0]["access"], "edit", "{listed}");
         assert_eq!(mine[0]["parameters"][0]["name"], "level", "{listed}");
+        // A page needs the spec to say what the report is about.
+        assert_eq!(mine[0]["query_spec"]["entity"], entity, "{listed}");
+        // regression: an administrator found a saved report nowhere, because
+        // nobody had shared it with them.
+        let (status, listed) = app
+            .request(Method::GET, "/api/v1/queries/shared?page_size=200", None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert!(
+            listed["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|q| q["id"] == id.as_str() && q["access"] == "edit"),
+            "{listed}"
+        );
         let (status, listed) = app
             .request_as(
                 &outsider.cookie,

@@ -42,7 +42,7 @@ interface Page<T> { items: T[] }
       @for (tag of tags(); track tag.id) {
         <li class="chip" data-testid="record-tag" [style.--tag]="tag.colour">
           @if (tag.personal) { <i class="las la-lock" role="img" [attr.aria-label]="'recordTags.personal' | translate" [title]="'recordTags.personal' | translate"></i> }
-          <a [routerLink]="['/xrm/tags', tag.id]">{{ tag.name }}</a>
+          <a [routerLink]="['/xrm/tags', tag.id]" [queryParams]="{ name: tag.name }">{{ tag.name }}</a>
           <button type="button" class="chip-remove" [disabled]="busy()" [attr.aria-label]="'recordTags.remove' | translate: { tag: tag.name }" (click)="remove(tag)">
             <i class="las la-times" aria-hidden="true"></i>
           </button>

@@ -33,7 +33,7 @@ describe('RecordTagsComponent (B4-T4)', () => {
     const { el } = render();
     const chips = el.querySelectorAll('[data-testid="record-tag"]');
     expect(chips.length).toBe(1);
-    expect(chips[0].querySelector('a')?.getAttribute('href')).toBe('/xrm/tags/t1');
+    expect(chips[0].querySelector('a')?.getAttribute('href')).toBe('/xrm/tags/t1?name=VIP');
   });
 
   it('finds existing tags while typing, without those already on the record', () => {

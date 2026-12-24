@@ -1,5 +1,0 @@
-.page-stack { max-inline-size: 45rem; }
-ul { display: grid; margin-block-start: .5rem; padding: 0; list-style: none; }
-li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding-block: .625rem; }
-li + li { border-block-start: 1px solid var(--color-line); }
-li > button { margin-inline-start: auto; }

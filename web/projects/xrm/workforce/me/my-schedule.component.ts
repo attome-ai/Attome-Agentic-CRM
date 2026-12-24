@@ -1,184 +1,137 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, OnInit, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { ApiError, LangService, LiveChannel, LocalDatePipe, MomentPipe, TranslatePipe, UserPreferencesService } from '@attome/base';
-import { MessageComponent, ModalComponent, PageHeaderComponent } from '@attome/base/ui';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { AuthService, LangService, LiveChannel, LocalFormat, TranslatePipe, addDays } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { MessageComponent, OutcomeComponent, PageHeaderComponent, StatusComponent, pageWork } from '@attome/base/ui';
+import { AddRecordComponent } from '@attome/xrm/core/entity/pickers';
 import { AppMissingComponent } from '@attome/xrm/core/generic/components';
-import { forkJoin } from 'rxjs';
-import { AssignmentView, OfferRow, PickOption, WorkforceApiService } from '../workforce-api.service';
-import { writeErrorKey } from '../workforce-page.component';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { debounceTime, merge } from 'rxjs';
+import { type AssignmentView, type Offer, WorkforceApiService } from '../workforce-api.service';
+import { WorkforceWords } from '../workforce-words';
+import { GiveShiftComponent } from './give-shift.component';
 
-/** Days of schedule the view shows, from today. */
-export const MY_SCHEDULE_DAYS = 14;
+/** How many days are shown, from today on. */
+const DAYS = 14;
 
-/** One day of the caller's shifts. */
-export interface ScheduleDay {
-  /** `YYYY-MM-DD` in the person's time zone. */
-  day: string;
-  shifts: AssignmentView[];
-}
-
-/** `at` as a `YYYY-MM-DD` day in `timeZone` (the browser's when null). Pure. */
-export function dayKey(at: string, timeZone: string | null): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: timeZone ?? undefined, year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date(at));
-}
-
-/** The shifts grouped by day, days and shifts in time order; a shift without a start is left out. Pure. */
-export function scheduleByDay(shifts: readonly AssignmentView[], timeZone: string | null): ScheduleDay[] {
-  const days = new Map<string, AssignmentView[]>();
-  for (const s of [...shifts].filter(s => s.start_at).sort((a, b) => (a.start_at ?? '').localeCompare(b.start_at ?? ''))) {
-    const key = dayKey(s.start_at as string, timeZone);
-    days.set(key, [...(days.get(key) ?? []), s]);
-  }
-  return [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, list]) => ({ day, shifts: list }));
-}
-
-/** `YYYY-MM-DD` of `date` plus `days`, in UTC. Pure. */
-export function addDays(date: Date, days: number): string {
-  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + days));
-  return d.toISOString().slice(0, 10);
-}
-
-/**
- * G17-T14: a person's own workforce view, laid out for a phone (one column
- * from 360 px): the next two weeks of published shifts by day, giving a
- * shift to a colleague (a swap request, which may wait for a planner), and
- * the overtime and time-off offers sent to people, to accept (the first to
- * accept gets one). Leave is requested on the leave form, linked here.
- * A published schedule, a decided swap or a taken offer tells the person
- * through a notification; when one arrives, or a shift or offer changes,
- * the view reloads.
- */
+/** A person's own shifts of the next days, day by day, and the extra hours and free time they are offered. */
 @Component({
   selector: 'xrm-workforce-my-schedule',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AppMissingComponent, LocalDatePipe, MessageComponent, ModalComponent, MomentPipe, PageHeaderComponent, RouterLink, TranslatePipe],
-  templateUrl: './my-schedule.component.html',
-  styleUrl: './my-schedule.component.css',
+  imports: [AddRecordComponent, AppMissingComponent, GiveShiftComponent, MessageComponent, OutcomeComponent, PageHeaderComponent, StatusComponent, TranslatePipe],
+  template: `
+    <section class="page-stack" data-testid="my-schedule">
+      <base-page-header [heading]="'xrm.workforce.me.title' | translate" [lead]="'xrm.workforce.me.lead' | translate: { days: days }">
+        <xrm-add-record entity="leave_request" testId="ask-leave">{{ 'xrm.workforce.me.askLeave' | translate }}</xrm-add-record>
+      </base-page-header>
+      <base-outcome [work]="work" />
+      @if (shifts.problem()?.kind === 'not_found') { <xrm-app-missing /> }
+      @else if (shifts.error(); as text) { <base-message kind="error" [text]="text" (retry)="read()" /> }
+      @else if (byDay(); as all) {
+        @if (offered().length) {
+          <section class="card" data-testid="offers">
+            <h2>{{ 'xrm.workforce.me.offers' | translate }}</h2>
+            <ul class="row-list">
+              @for (one of offered(); track one.id) {
+                <li [attr.data-offer]="one.id">
+                  <div class="row-text"><span>{{ words.when(one.start, one.end) }}</span><span class="row-note">{{ words.offer(one.kind) }}</span></div>
+                  <button type="button" class="btn btn-sm" [attr.data-accept]="one.id" [disabled]="work.busy()" (click)="accept(one)">{{ (one.kind === 'vto' ? 'xrm.workforce.me.takeOff' : 'xrm.workforce.me.takeHours') | translate }}</button>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+        @if (all.length) {
+          <section class="card">
+            <h2>{{ 'xrm.workforce.me.shifts' | translate }}</h2>
+            <ul class="row-list">
+              @for (one of all; track one.shift.id) {
+                <li [attr.data-shift]="one.shift.id">
+                  <div class="row-text"><span>{{ one.when }}</span><span class="row-note">{{ one.note }}</span></div>
+                  @if (one.today) { <base-status tone="info" [label]="'ui.today' | translate" /> }
+                  @if (waiting().has(one.shift.id)) { <base-status tone="warning" [label]="'xrm.workforce.me.waits' | translate" /> }
+                  @else if (one.shift.activity === 'work') { <button type="button" class="btn btn-sm" [attr.data-give]="one.shift.id" (click)="giving.set(one.shift)">{{ 'xrm.workforce.give.open' | translate }}</button> }
+                </li>
+              }
+            </ul>
+          </section>
+        } @else {
+          <base-message kind="empty" icon="las la-calendar" data-testid="no-shifts" [heading]="'xrm.workforce.me.none' | translate" [text]="'xrm.workforce.me.noneText' | translate" />
+        }
+      } @else { <base-message kind="loading" /> }
+    </section>
+    @if (giving(); as shift) { <xrm-give-shift [shift]="shift" [people]="team.value()?.people ?? null" (closed)="giving.set(null)" (given)="given($event)" /> }
+  `,
+  styles: '.page-stack { max-inline-size: 45rem; }',
 })
-export class MyScheduleComponent implements OnInit {
+export class MyScheduleComponent {
   private readonly api = inject(WorkforceApiService);
   private readonly lang = inject(LangService);
-  private readonly prefs = inject(UserPreferencesService);
-  private readonly live = inject(LiveChannel);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly dialogs = inject(DialogService);
+  private readonly format = inject(LocalFormat);
+  private readonly me = inject(AuthService).userId;
+  protected readonly words = inject(WorkforceWords);
 
-  readonly shifts = signal<AssignmentView[]>([]);
-  readonly offers = signal<OfferRow[]>([]);
-  readonly colleagues = signal<PickOption[]>([]);
-  readonly loading = signal(true);
-  /** The first load has arrived: a later failure keeps what is on screen. */
-  readonly loaded = signal(false);
-  readonly error = signal<string | null>(null);
-  /** The app this page belongs to is not installed here. */
-  readonly missing = signal(false);
-  readonly notice = signal<string | null>(null);
-  readonly busy = signal(false);
-  /** The shift being given away, and to whom. */
-  readonly giving = signal<string | null>(null);
-  readonly giveTo = signal('');
-  readonly giveReason = signal('');
+  protected readonly days = DAYS;
+  protected readonly work = pageWork(() => this.read());
+  protected readonly giving = signal<AssignmentView | null>(null);
 
-  readonly days = computed(() => scheduleByDay(this.shifts(), this.prefs.timezone()));
-  readonly dayCount = MY_SCHEDULE_DAYS;
+  private readonly turn = signal(0);
+  protected readonly shifts = answerTo(() => this.turn() + 1, () => { const today = this.format.today(); return this.api.mySchedule(today, addDays(today, DAYS - 1)); });
+  protected readonly team = answerTo(() => this.me(), person => this.api.team(person));
+  private readonly offers = answerTo(() => this.turn() + 1, () => this.api.openOffers());
+  private readonly asked = answerTo(() => this.turn() + 1, () => this.api.asked());
 
-  ngOnInit(): void {
-    this.load();
-    const unwatchShifts = this.live.watch('wfm_assignment');
-    const unwatchOffers = this.live.watch('wfm_offer');
-    const records = this.live.records.subscribe(() => this.load());
-    const notifications = this.live.notifications.subscribe(() => this.load());
-    this.destroyRef.onDestroy(() => {
-      unwatchShifts();
-      unwatchOffers();
-      records.unsubscribe();
-      notifications.unsubscribe();
+  protected readonly waiting = computed(() => new Set(this.asked.value() ?? []));
+  /** Every shift in time order; null until they are read. */
+  protected readonly byDay = computed(() => this.shifts.value()
+    ?.filter(shift => shift.start_at && shift.end_at)
+    .sort((a, b) => (a.start_at ?? '').localeCompare(b.start_at ?? ''))
+    .map(shift => {
+      const length = this.format.duration(Date.parse(shift.end_at ?? '') - Date.parse(shift.start_at ?? ''));
+      return {
+        shift, when: this.words.when(shift.start_at, shift.end_at), today: this.format.dayOf(shift.start_at ?? '') === this.format.today(),
+        note: shift.activity === 'work' ? length : `${this.words.activity(shift.activity)}, ${length}`,
+      };
+    }) ?? null);
+  /** What this person can take: extra hours while they are free, time off from a shift of their own, both from their own planning groups. */
+  protected readonly offered = computed(() => {
+    const team = this.team.value();
+    if (!team && !this.team.error()) return [];
+    const now = Date.now();
+    return (this.offers.value() ?? []).filter(({ group, kind, start, end }) => {
+      const [from, to] = [Date.parse(start ?? ''), Date.parse(end ?? '')];
+      const works = (this.shifts.value() ?? []).some(shift => shift.activity === 'work' && Date.parse(shift.start_at ?? '') < to && Date.parse(shift.end_at ?? '') > from);
+      return to > now && works !== (kind === 'overtime') && (!team || team.groups.includes(group ?? ''));
     });
-    // Colleagues to give a shift to; without access to the people list the
-    // give-away stays closed.
-    this.api.users().subscribe({ next: u => this.colleagues.set(u), error: () => this.colleagues.set([]) });
+  });
+
+  constructor() {
+    const live = inject(LiveChannel);
+    const stop = ['wfm_shift_assignment', 'wfm_offer'].map(entity => live.watch(entity));
+    inject(DestroyRef).onDestroy(() => stop.forEach(end => end()));
+    merge(live.records, live.notifications).pipe(debounceTime(300), takeUntilDestroyed()).subscribe(() => this.read());
   }
 
-  load(): void {
-    const today = new Date();
-    forkJoin({
-      shifts: this.api.mySchedule(addDays(today, 0), addDays(today, MY_SCHEDULE_DAYS)),
-      offers: this.api.openOffers(),
-    }).subscribe({
-      next: r => {
-        this.shifts.set(r.shifts);
-        this.offers.set(r.offers);
-        this.loading.set(false);
-        this.loaded.set(true);
-      },
-      error: (e: ApiError) => {
-        this.loading.set(false);
-        if (e.status === 404) this.missing.set(true);
-        else this.error.set(this.lang.errorText(e));
-      },
+  protected read(): void { this.turn.update(turn => turn + 1); }
+
+  protected given(said: string): void {
+    this.giving.set(null);
+    this.work.clear();
+    this.work.done.set(said);
+    this.read();
+  }
+
+  /** The first to accept has it and nobody takes it back by themselves, so it is asked once more. */
+  protected async accept(offer: Offer): Promise<void> {
+    const off = offer.kind === 'vto';
+    const when = this.words.when(offer.start, offer.end);
+    const agreed = await this.dialogs.confirm({
+      title: this.say(off ? 'takeOffTitle' : 'takeHoursTitle'), message: this.say(off ? 'takeOffText' : 'takeHoursText', { when }), confirmText: this.say(off ? 'takeOff' : 'takeHours'),
     });
+    if (agreed) await this.work.run(this.words.explained(this.api.accept(offer.id)), this.say(off ? 'tookOff' : 'tookHours', { when }), this.say('taken'));
   }
 
-  activityKey(activity: string): string {
-    switch (activity) {
-      case 'break': return 'xrm.workforce.activity.break';
-      case 'meal': return 'xrm.workforce.activity.meal';
-      case 'training': return 'xrm.workforce.activity.training';
-      default: return 'xrm.workforce.activity.work';
-    }
-  }
-
-  pickColleague(event: Event): void {
-    this.giveTo.set((event.target as HTMLSelectElement).value);
-  }
-
-  typeReason(event: Event): void {
-    this.giveReason.set((event.target as HTMLInputElement).value);
-  }
-
-  /** Opens the dialog for one shift; an empty id closes it. */
-  startGiving(id: string): void {
-    this.giving.set(id || null);
-    this.giveTo.set('');
-    this.giveReason.set('');
-  }
-
-  give(): void {
-    const id = this.giving();
-    const to = this.giveTo();
-    if (!id || !to || this.busy()) return;
-    this.busy.set(true);
-    this.error.set(null);
-    this.api.giveAway(id, to, this.giveReason().trim() || null).subscribe({
-      next: r => {
-        this.busy.set(false);
-        this.giving.set(null);
-        this.notice.set(this.lang.translate(r.status === 'approved' ? 'xrm.workforce.me.given' : 'xrm.workforce.me.giveWaiting'));
-        this.load();
-      },
-      error: (e: ApiError) => this.failed(e),
-    });
-  }
-
-  accept(offer: OfferRow): void {
-    if (this.busy()) return;
-    this.busy.set(true);
-    this.error.set(null);
-    this.api.acceptOffer(offer.id).subscribe({
-      next: () => {
-        this.busy.set(false);
-        this.notice.set(this.lang.translate('xrm.workforce.me.accepted'));
-        this.load();
-      },
-      error: (e: ApiError) => this.failed(e),
-    });
-  }
-
-  private failed(e: ApiError): void {
-    this.busy.set(false);
-    const key = e.status === 409 ? 'xrm.workforce.me.taken' : writeErrorKey(e);
-    this.error.set(key ? this.lang.translate(key) : this.lang.errorText(e));
-  }
+  private say(key: string, values?: Record<string, string>): string { return this.lang.translate(`xrm.workforce.me.${key}`, values); }
 }

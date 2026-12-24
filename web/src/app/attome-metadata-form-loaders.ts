@@ -115,6 +115,7 @@ function registerLoaders(registry: EntityRouteRegistry, injector: EnvironmentInj
   const lazy = <M>(load: () => Promise<M>, pick: (m: M) => (r: EntityRouteRegistry) => void) =>
     async (r: EntityRouteRegistry) => withInjectionContext(pick(await load()), r);
   const portal = lazy(() => import('@attome/xrm/portal'), m => m.registerPortalEntityForms);
+  const marketing = lazy(() => import('@attome/xrm/marketing/forms'), m => m.registerMarketingEntityForms);
 
   // Grouped per shared loader, one `for` instead of one `registerLoader`
   // call per entity — with ~100 registered entities now, spelling each
@@ -195,6 +196,7 @@ function registerLoaders(registry: EntityRouteRegistry, injector: EnvironmentInj
       'service_case_link', 'service_quality_review', 'work_item',
     ]],
     [portal, ['webportal', 'webportal_user']],
+    [marketing, ['marketing_form']],
   ];
   for (const [loader, names] of groups) {
     for (const name of names) registry.registerLoader(name, loader);

@@ -2,7 +2,7 @@ import type { FieldSchema } from '@attome/xrm';
 import { type DayClock, type ListCondition, isComplete, savedFiltersOf, viewConditions } from '@attome/xrm/core/entity/shared';
 
 /**
- * A14-T3: the query builder's state and the QuerySpec it makes
+ * A14-T3: a query as a page holds it, and the QuerySpec it makes
  * (`attome_records::query_spec`, run through `POST /api/v1/query/run`). Pure.
  */
 

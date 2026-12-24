@@ -62,7 +62,9 @@ number. Only numbers the telephone system owns are used.
 5. **Skip** (`POST /api/v1/sales/call-list-members/{id}/skip`) passes over a claimed person with a
    reason.
 
-The dialer screen for a list is `/xrm/sales/dialer/{list id}`, in English and Arabic.
+**Start calling** in the list of call lists opens the call screen, `/xrm/sales/dialer/{list id}`. It shows
+who is next with their number, counts down, rings, and asks how it went; the countdown can be paused or put
+off, and stops while a reason for skipping somebody is written.
 
 ## Metrics
 

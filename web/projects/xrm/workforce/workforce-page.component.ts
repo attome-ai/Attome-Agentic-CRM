@@ -1,228 +1,108 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, OnInit, signal } from '@angular/core';
-import { ApiError, DayPipe, LangService, MomentPipe, TranslatePipe } from '@attome/base';
-import { MessageComponent, ModalComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { AddRecordComponent } from '@attome/xrm/core/entity/pickers';
 import { AppMissingComponent } from '@attome/xrm/core/generic/components';
-import { forkJoin } from 'rxjs';
-import { ScheduleGridComponent } from './schedule-grid/schedule-grid.component';
-import {
-  AssignmentView, KpiRow, LiveRow, OfferRow, PickOption, ScheduleDetail, ScheduleSummary, SwapRow, WorkforceApiService,
-} from './workforce-api.service';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { map } from 'rxjs';
+import { AdherenceNowComponent } from './planner/adherence-now.component';
+import { GroupMeasuresComponent } from './planner/group-measures.component';
+import { PlannedSchedulesComponent } from './planner/planned-schedules.component';
+import { StaffingOffersComponent } from './planner/staffing-offers.component';
+import { SwapRequestsComponent } from './planner/swap-requests.component';
+import { WorkforceApiService } from './workforce-api.service';
 
-export type WorkforceTab = 'schedules' | 'swaps' | 'intraday' | 'adherence' | 'kpis';
-
-const TABS: readonly WorkforceTab[] = ['schedules', 'swaps', 'intraday', 'adherence', 'kpis'];
-
-/** The tab an address names (`…?tab=swaps`), or null. Pure. */
-export function tabNamed(name: string | null | undefined): WorkforceTab | null {
-  return TABS.find(tab => tab === name) ?? null;
-}
-
-/** A KPI's value as shown: hours for overtime, a percentage otherwise. Pure. */
-export function kpiText(k: KpiRow): string {
-  if (k.value === null) return '—';
-  return k.key === 'overtime' ? `${k.value} h` : `${k.value}%`;
-}
-
-/** The last `days` days up to `today`, as `YYYY-MM-DD`. Pure. */
-export function lastDays(today: Date, days: number): { from: string; to: string } {
-  const to = today.toISOString().slice(0, 10);
-  const from = new Date(today.getTime() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
-  return { from, to };
-}
-
-/** The message for a failed write: a 409 is "changed since you loaded it". Pure. */
-export function writeErrorKey(error: Pick<ApiError, 'status'> | null | undefined): string | null {
-  if (!error) return null;
-  return error.status === 409 ? 'xrm.workforce.conflict' : null;
-}
+const TABS = ['schedules', 'swaps', 'intraday', 'adherence', 'kpis'] as const;
 
 /**
- * G17-T13: the workforce screens. Planners pick a planning group, build a
- * draft schedule for a period, look at it as a grid with its coverage, move
- * an assignment (to another person) and publish it; a write that lost a race
- * says so and asks to reload. Swaps waiting for a planner, intraday
- * proposals waiting to be sent and the group's live adherence are the other
- * tabs. Labels are in Arabic and English; dates show Hijri beside Gregorian.
+ * Planning a team's work: its schedules, the swaps that wait for a planner,
+ * what is proposed during the day, who keeps to the schedule and how it went.
+ * The planning group and the tab stand in the address, as a measure's own link has them.
  */
 @Component({
   selector: 'xrm-workforce-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    AppMissingComponent, DayPipe, MessageComponent, ModalComponent, MomentPipe, PageHeaderComponent, ScheduleGridComponent, StatusComponent, TranslatePipe,
+    AddRecordComponent, AdherenceNowComponent, AppMissingComponent, GroupMeasuresComponent, MessageComponent, PageHeaderComponent, PlannedSchedulesComponent, RouterLink,
+    StaffingOffersComponent, SwapRequestsComponent, TranslatePipe,
   ],
-  templateUrl: './workforce-page.component.html',
-})
-export class WorkforcePageComponent implements OnInit {
-  private readonly api = inject(WorkforceApiService);
-  private readonly lang = inject(LangService);
+  template: `
+    <section class="page-stack" data-testid="workforce-page">
+      <base-page-header [heading]="'xrm.workforce.title' | translate" [lead]="'xrm.workforce.lead' | translate">
+        @if (chosen(); as now) {
+          <a class="btn" routerLink="/xrm/entity/wfm_planning_group/form" [queryParams]="{ id: now.id }">{{ 'xrm.workforce.openGroup' | translate }}</a>
+          @if (shown() === 'schedules' && mayPlan()) { <button type="button" class="btn" data-testid="plan" (click)="planning.set(true)">{{ 'xrm.workforce.plan.open' | translate }}</button> }
+        }
+      </base-page-header>
 
-  /** `?group=` and `?tab=`: what a measure's link opens. */
+      @if (groups.problem()?.kind === 'not_found') { <xrm-app-missing /> }
+      @else if (groups.error(); as text) { <base-message kind="error" [text]="text" (retry)="turn.set(turn() + 1)" /> }
+      @else if (groups.value(); as all) {
+        @if (chosen(); as now) {
+          <div class="filter-bar">
+            <label class="inline-field"><span>{{ 'xrm.workforce.group' | translate }}</span>
+              <select data-testid="workforce-group" (change)="go({ group: $any($event.target).value, schedule: null })">
+                @for (one of all; track one.id) { <option [value]="one.id" [selected]="one.id === now.id">{{ one.name || ('names.unnamed' | translate) }}</option> }
+              </select>
+            </label>
+          </div>
+          <div role="tablist" [attr.aria-label]="'xrm.workforce.title' | translate">
+            @for (one of tabs; track one) {
+              <button type="button" role="tab" [id]="'workforce-' + one" aria-controls="workforce-panel" [attr.aria-selected]="shown() === one" (click)="open(one)">{{ 'xrm.workforce.tabs.' + one | translate }}</button>
+            }
+          </div>
+          <div role="tabpanel" id="workforce-panel" [attr.aria-labelledby]="'workforce-' + shown()">
+            @switch (shown()) {
+              @case ('schedules') { <xrm-planned-schedules [group]="now.id" [schedule]="schedule()" [mayPlan]="mayPlan()" [mayChange]="mayChange()" [(planning)]="planning" /> }
+              @case ('swaps') { <xrm-swap-requests [group]="now.id" [mayDecide]="mayDecide()" /> }
+              @case ('intraday') { <xrm-staffing-offers [group]="now" [maySend]="maySend()" /> }
+              @case ('adherence') { <xrm-adherence-now [group]="now.id" /> }
+              @case ('kpis') { <xrm-group-measures [group]="now.id" (opened)="open($event)" /> }
+            }
+          </div>
+        } @else {
+          <base-message kind="empty" icon="las la-users-cog" data-testid="no-groups" [heading]="'xrm.workforce.noGroups' | translate" [text]="'xrm.workforce.noGroupsText' | translate">
+            <xrm-add-record entity="wfm_planning_group" main>{{ 'xrm.workforce.addGroup' | translate }}</xrm-add-record>
+          </base-message>
+        }
+      } @else { <base-message kind="loading" /> }
+    </section>
+  `,
+})
+export class WorkforcePageComponent {
+  private readonly api = inject(WorkforceApiService);
+  private readonly access = inject(AccessService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+
   readonly group = input<string>();
   readonly tab = input<string>();
+  readonly schedule = input<string>();
 
-  readonly tabs = TABS;
-  readonly shownTab = signal<WorkforceTab>('schedules');
+  protected readonly tabs = TABS;
+  protected readonly shown = computed(() => TABS.find(one => one === this.tab()) ?? 'schedules');
+  protected readonly planning = signal(false);
 
-  readonly groups = signal<PickOption[]>([]);
-  readonly users = signal<PickOption[]>([]);
-  readonly shownGroup = signal<string>('');
-  readonly schedules = signal<ScheduleSummary[]>([]);
-  readonly detail = signal<ScheduleDetail | null>(null);
-  readonly swaps = signal<SwapRow[]>([]);
-  readonly proposals = signal<OfferRow[]>([]);
-  readonly live = signal<LiveRow[]>([]);
-  readonly kpis = signal<KpiRow[]>([]);
+  protected readonly turn = signal(0);
+  protected readonly groups = answerTo(() => this.turn() + 1, () => this.api.groups());
+  /** The planning group the address names, or else the first one. */
+  protected readonly chosen = computed(() => { const all = this.groups.value() ?? []; return all.find(one => one.id === this.group()) ?? all.at(0) ?? null; });
 
-  readonly buildFrom = signal('');
-  readonly buildTo = signal('');
-  readonly editing = signal<AssignmentView | null>(null);
-  readonly moveTo = signal('');
-  readonly confirmPublish = signal(false);
+  private readonly ready = toSignal(this.access.ready().pipe(map(() => true)), { initialValue: false });
+  protected readonly mayPlan = computed(() => this.may('wfm_schedule.create'));
+  protected readonly mayChange = computed(() => this.may('wfm_schedule.update'));
+  protected readonly mayDecide = computed(() => this.may('wfm_swap_request.update'));
+  protected readonly maySend = computed(() => this.may('wfm_offer.update'));
 
-  readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
-  /** The app this page belongs to is not installed here. */
-  readonly missing = signal(false);
-  readonly notice = signal<string | null>(null);
+  protected open(tab: string): void { this.go({ tab: tab === 'schedules' ? null : tab }); }
 
-  private readonly names = computed(() => new Map(this.users().map(u => [u.id, u.label])));
-  readonly isDraft = computed(() => this.detail()?.status === 'draft');
-  readonly inAdherence = computed(() => this.live().filter(r => r.in_adherence).length);
-
-  ngOnInit(): void {
-    forkJoin({ groups: this.api.groups(), users: this.api.users() }).subscribe({
-      next: r => {
-        this.groups.set(r.groups);
-        this.users.set(r.users);
-        const start = r.groups.find(g => g.id === this.group()) ?? r.groups[0];
-        if (start) this.pickGroup(start.id);
-        const tab = tabNamed(this.tab());
-        if (tab) this.pickTab(tab);
-      },
-      error: (e: ApiError) => {
-        if (e.status === 404) this.missing.set(true);
-        else this.fail(e);
-      },
-    });
+  protected go(queryParams: Record<string, string | null>): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: 'merge' });
   }
 
-  tabKey(tab: WorkforceTab): string {
-    switch (tab) {
-      case 'swaps': return 'xrm.workforce.tabs.swaps';
-      case 'intraday': return 'xrm.workforce.tabs.intraday';
-      case 'adherence': return 'xrm.workforce.tabs.adherence';
-      case 'kpis': return 'xrm.workforce.tabs.kpis';
-      default: return 'xrm.workforce.tabs.schedules';
-    }
-  }
-
-  userName(id: string | null | undefined): string {
-    return (id && this.names().get(id)) ?? id ?? '';
-  }
-
-  /** The tab a measure's link names; none when it leads elsewhere. */
-  tabOf(drill: string): WorkforceTab | null {
-    return tabNamed(new URLSearchParams(drill.split('?')[1]).get('tab'));
-  }
-
-  kpiKey(key: string): string {
-    return `xrm.workforce.kpi.${key}`;
-  }
-
-  kpiText(k: KpiRow): string {
-    return kpiText(k);
-  }
-
-  pickTab(tab: WorkforceTab): void {
-    this.shownTab.set(tab);
-    this.error.set(null);
-    if (tab === 'swaps') this.api.swaps().subscribe({ next: s => this.swaps.set(s), error: (e: ApiError) => this.fail(e) });
-    if (tab === 'intraday') this.api.proposals().subscribe({ next: p => this.proposals.set(p), error: (e: ApiError) => this.fail(e) });
-    if (tab === 'adherence' && this.shownGroup()) {
-      this.api.live(this.shownGroup()).subscribe({ next: l => this.live.set(l), error: (e: ApiError) => this.fail(e) });
-    }
-    if (tab === 'kpis' && this.shownGroup()) {
-      const { from, to } = lastDays(new Date(), 7);
-      this.api.kpis(this.shownGroup(), from, to).subscribe({ next: k => this.kpis.set(k), error: (e: ApiError) => this.fail(e) });
-    }
-  }
-
-  pickGroup(id: string): void {
-    this.shownGroup.set(id);
-    this.detail.set(null);
-    this.api.schedules(id).subscribe({ next: s => this.schedules.set(s), error: (e: ApiError) => this.fail(e) });
-  }
-
-  open(id: string): void {
-    this.confirmPublish.set(false);
-    this.editing.set(null);
-    this.api.schedule(id).subscribe({ next: d => this.detail.set(d), error: (e: ApiError) => this.fail(e) });
-  }
-
-  build(): void {
-    const group = this.shownGroup();
-    if (!group || !this.buildFrom() || !this.buildTo()) {
-      this.error.set(this.lang.translate('xrm.workforce.buildNeedsDates'));
-      return;
-    }
-    this.run(this.api.build(group, this.buildFrom(), this.buildTo()), () => {
-      this.notice.set(this.lang.translate('xrm.workforce.buildQueued'));
-      this.pickGroup(group);
-    });
-  }
-
-  publish(): void {
-    const d = this.detail();
-    if (!d) return;
-    this.confirmPublish.set(false);
-    this.run(this.api.publish(d.id, d.row_version), () => {
-      this.notice.set(this.lang.translate('xrm.workforce.published'));
-      this.open(d.id);
-    });
-  }
-
-  edit(assignment: AssignmentView): void {
-    this.editing.set(assignment);
-    this.moveTo.set(assignment.user_id ?? '');
-  }
-
-  saveMove(): void {
-    const a = this.editing();
-    const d = this.detail();
-    if (!a || !d || !this.moveTo()) return;
-    this.run(this.api.moveAssignment(a.id, a.row_version, { user_id: this.moveTo() }), () => {
-      this.editing.set(null);
-      this.open(d.id);
-    });
-  }
-
-  decide(swap: SwapRow, approve: boolean): void {
-    this.run(this.api.decideSwap(swap.id, approve, null), () => this.pickTab('swaps'));
-  }
-
-  send(offer: OfferRow): void {
-    this.run(this.api.sendOffer(offer.id), () => this.pickTab('intraday'));
-  }
-
-  private run(call: ReturnType<WorkforceApiService['sendOffer']>, done: () => void): void {
-    this.busy.set(true);
-    this.error.set(null);
-    this.notice.set(null);
-    call.subscribe({
-      next: () => {
-        this.busy.set(false);
-        done();
-      },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.fail(e);
-      },
-    });
-  }
-
-  private fail(e: ApiError): void {
-    const key = writeErrorKey(e);
-    this.error.set(key ? this.lang.translate(key) : this.lang.errorText(e) || null);
-  }
+  private may(right: string): boolean { return this.ready() && this.access.hasPrivilege(right); }
 }

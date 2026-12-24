@@ -228,7 +228,8 @@ async fn a_page_past_its_review_date_notifies_its_owner() {
     .fetch_one(&db)
     .await
     .expect("a dispatch addressed to the page's owner must exist");
-    assert_eq!(dispatch.0, format!("/content/pages/{page_id}"));
+    // regression: the reminder led to an address the web app does not have.
+    assert_eq!(dispatch.0, format!("/xrm/admin/content/pages/{page_id}"));
 }
 
 #[tokio::test]

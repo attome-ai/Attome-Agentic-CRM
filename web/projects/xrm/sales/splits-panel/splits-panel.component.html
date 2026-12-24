@@ -1,87 +1,81 @@
-<section class="sp-wrap" data-testid="splits-panel">
-  @if (on() === false) {
-    <p class="sp-note" data-testid="splits-panel-off">{{ 'xrm.sales.splits.off' | translate }}</p>
-  } @else if (on() === null) {
-    <base-message kind="loading" [rows]="2" />
+@if (on.error() || found.error(); as text) {
+  <base-message kind="error" [text]="text" (retry)="again()" />
+} @else if (on.value() === false) {
+  <base-message kind="empty" icon="las la-percent" [heading]="'xrm.sales.splits.off' | translate" [text]="'xrm.sales.offText' | translate" data-testid="splits-panel-off" />
+} @else if (!found.value()) {
+  <base-message kind="loading" [rows]="3" />
+} @else {
+  <base-outcome [work]="work" />
+  @if (!members().length) {
+    <base-message kind="empty" icon="las la-percent" [heading]="'xrm.sales.splits.nobody' | translate" [text]="'xrm.sales.splits.nobodyText' | translate" />
+  } @else if (!rows().length && !changed()) {
+    <base-message kind="empty" icon="las la-percent" [heading]="'xrm.sales.splits.empty' | translate" [text]="'xrm.sales.splits.emptyText' | translate">
+      @if (mayChange()) { <button type="button" class="btn btn-primary" data-testid="splits-panel-add" (click)="addRow()"><i class="las la-plus" aria-hidden="true"></i>{{ 'xrm.sales.splits.add' | translate }}</button> }
+    </base-message>
   } @else {
-    <h3 class="sp-title">{{ 'xrm.sales.splits.title' | translate }}</h3>
-    @if (error(); as message) {
-      <p class="notice" data-tone="danger" role="alert" data-testid="splits-panel-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
-    }
-    @if (notice(); as message) {
-      <p class="sp-note" role="status" data-testid="splits-panel-notice">{{ message }}</p>
-    }
-    @if (won()) {
-      <p class="sp-note">{{ 'xrm.sales.splits.wonNote' | translate }}</p>
-    }
-
-    <table class="sp-table">
-      <thead>
-        <tr>
-          <th scope="col">{{ 'xrm.sales.splits.member' | translate }}</th>
-          <th scope="col">{{ 'xrm.sales.splits.type' | translate }}</th>
-          <th scope="col">{{ 'xrm.sales.splits.percent' | translate }}</th>
-          @if (showAmount()) {
-            <th scope="col" data-testid="splits-panel-amount">{{ 'xrm.sales.splits.amount' | translate }}</th>
-          }
-          <th scope="col"><span class="sp-sr">{{ 'xrm.sales.splits.actions' | translate }}</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (row of rows(); track $index; let i = $index) {
-          <tr>
-            <td>
-              <select [value]="row.member_ref" (change)="setRow(i, { member_ref: $any($event.target).value })"
-                      [attr.aria-label]="'xrm.sales.splits.member' | translate">
-                @for (m of members(); track m.id) { <option [value]="m.id">{{ memberLabel(m.id) }}</option> }
-              </select>
-            </td>
-            <td>
-              <select [value]="row.split_type_ref" (change)="setRow(i, { split_type_ref: $any($event.target).value })"
-                      [attr.aria-label]="'xrm.sales.splits.type' | translate">
-                @for (t of types(); track t.id) { <option [value]="t.id">{{ t.name }}</option> }
-              </select>
-            </td>
-            <td>
-              <input class="sp-num" dir="ltr" inputmode="decimal" [value]="row.percent"
-                     (input)="setRow(i, { percent: $any($event.target).value })"
-                     [attr.aria-label]="'xrm.sales.splits.percent' | translate" data-field="percent" />
-            </td>
-            @if (showAmount()) {
-              <td dir="ltr">{{ row.amount ?? '' }}</td>
-            }
-            <td>
-              <button type="button" class="btn btn-sm" (click)="removeRow(i)"
-                      [attr.aria-label]="'xrm.sales.splits.remove' | translate">
-                <i class="las la-trash" aria-hidden="true"></i>
-              </button>
-            </td>
-          </tr>
-        }
-      </tbody>
-    </table>
-
-    <ul class="sp-totals" data-testid="splits-panel-totals">
-      @for (t of totals(); track t.type.id) {
-        <li [class.sp-bad]="isUnbalanced(t.type.id)" [attr.data-type]="t.type.id">
-          {{ t.type.name }}: <span dir="ltr">{{ t.total }}%</span>
-          @if (isUnbalanced(t.type.id)) { <span>{{ 'xrm.sales.splits.mustTotal' | translate }}</span> }
-        </li>
-      }
-    </ul>
-
-    @if (won()) {
-      <label class="sp-reason">
-        <span>{{ 'xrm.sales.splits.reason' | translate }}</span>
-        <input type="text" [value]="reason()" (input)="reason.set($any($event.target).value)" />
-      </label>
-    }
-
-    <div class="sp-actions">
-      <button type="button" class="btn btn-sm" (click)="addRow()" [disabled]="busy() || members().length === 0"
-              data-testid="splits-panel-add">{{ 'xrm.sales.splits.add' | translate }}</button>
-      <button type="button" class="btn btn-sm btn-primary" (click)="save()" [disabled]="busy()"
-              data-testid="splits-panel-save">{{ 'xrm.sales.splits.save' | translate }}</button>
+    <div class="section-header">
+      <h2>{{ 'xrm.sales.splits.title' | translate }}</h2>
+      @if (mayChange()) { <button type="button" class="btn" data-testid="splits-panel-add" (click)="addRow()"><i class="las la-plus" aria-hidden="true"></i>{{ 'xrm.sales.splits.add' | translate }}</button> }
     </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">{{ 'xrm.sales.splits.member' | translate }}</th>
+            <th scope="col">{{ 'xrm.sales.splits.type' | translate }}</th>
+            <th scope="col" class="num">{{ 'xrm.sales.splits.percent' | translate }}</th>
+            @if (showAmount()) { <th scope="col" class="num" data-testid="splits-panel-amount">{{ 'xrm.sales.splits.amount' | translate }}</th> }
+            @if (mayChange()) { <th scope="col"><span class="visually-hidden">{{ 'ui.moreActions' | translate }}</span></th> }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows(); track $index; let at = $index) {
+            <tr [attr.data-split]="at">
+              @if (mayChange()) {
+                <td>
+                  <select data-field="member" [attr.aria-label]="'xrm.sales.splits.member' | translate" (change)="setRow(at, { member_ref: $any($event.target).value })">
+                    @for (one of members(); track one.id) { <option [value]="one.id" [selected]="one.id === row.member_ref">{{ nameOf(one) }}</option> }
+                  </select>
+                </td>
+                <td>
+                  <select data-field="type" [attr.aria-label]="'xrm.sales.splits.type' | translate" (change)="setRow(at, { split_type_ref: $any($event.target).value })">
+                    @for (one of types(); track one.id) { <option [value]="one.id" [selected]="one.id === row.split_type_ref">{{ one.name }}</option> }
+                  </select>
+                </td>
+                <td class="num"><input type="number" class="share" min="0" max="100" step="any" data-field="percent" [attr.aria-label]="'xrm.sales.splits.percent' | translate" [value]="row.percent" (input)="setRow(at, { percent: $any($event.target).value })" /></td>
+              } @else {
+                <td>{{ memberName(row.member_ref) }}</td><td>{{ typeName(row.split_type_ref) }}</td><td class="num">{{ percent(row.percent) }}</td>
+              }
+              @if (showAmount()) { <td class="num">{{ row.amount ? format.money(row.amount, currency()) : '—' }}</td> }
+              @if (mayChange()) { <td><button type="button" class="icon-btn icon-btn-small" data-drop [attr.aria-label]="'xrm.sales.splits.remove' | translate" (click)="removeRow(at)"><i class="las la-times" aria-hidden="true"></i></button></td> }
+            </tr>
+          }
+        </tbody>
+        <tfoot data-testid="splits-panel-totals">
+          @for (one of totals(); track one.type.id) {
+            <tr [attr.data-type]="one.type.id">
+              <th scope="row" colspan="2">{{ 'xrm.sales.splits.total' | translate: { type: one.type.name } }}</th>
+              <td class="num" [attr.data-tone]="one.off ? 'danger' : null">{{ format.percent(one.total / 100, 2) }}@if (one.off) { <span class="cell-muted">{{ 'xrm.sales.splits.mustTotal' | translate }}</span> }</td>
+              @if (showAmount()) { <td></td> }
+              @if (mayChange()) { <td></td> }
+            </tr>
+          }
+        </tfoot>
+      </table>
+    </div>
+    @if (changed()) {
+      <div class="field-stack" data-testid="splits-save-bar">
+        @if (won()) {
+          <label class="field"><span>{{ 'xrm.sales.splits.reason' | translate }}</span>
+            <input type="text" maxlength="500" dir="auto" aria-required="true" data-field="reason" [value]="reason()" (input)="reason.set($any($event.target).value)" />
+            <span class="hint">{{ 'xrm.sales.splits.wonNote' | translate }}</span>
+          </label>
+        }
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary" data-testid="splits-panel-save" [disabled]="work.busy()" (click)="save()">{{ 'xrm.sales.splits.save' | translate }}</button>
+          <button type="button" class="btn" data-testid="splits-panel-undo" [disabled]="work.busy()" (click)="undo()">{{ 'xrm.sales.splits.undo' | translate }}</button>
+        </div>
+      </div>
+    }
   }
-</section>
+}

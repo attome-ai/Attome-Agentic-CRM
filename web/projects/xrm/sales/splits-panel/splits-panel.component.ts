@@ -1,9 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { MessageComponent } from '@attome/base/ui';
-import { forkJoin } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { LangService, LocalFormat, TranslatePipe, UnsavedWork } from '@attome/base';
+import { MessageComponent, OutcomeComponent, pageWork } from '@attome/base/ui';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
+import { forkJoin, map } from 'rxjs';
 import { SalesApiService } from '../sales-api.service';
-import { PickOption, SalesTeamApiService, SplitRow, SplitType, TeamMember } from '../team-api';
+import { SalesTeamApiService, type SplitRow, type SplitType, type TeamMember } from '../team-api';
 
 /** The feature that turns splits on. */
 export const SPLITS_FLAG = 'sales.splits';
@@ -38,150 +42,97 @@ export function unbalancedTypes(rows: readonly SplitRow[], types: readonly Split
 }
 
 /**
- * D7-T7: an opportunity's splits, as its Splits tab. Each split credits a
- * team member a percent of one split type, for the whole deal or one line;
- * the total per type shows as it is typed and a revenue type (one that must
- * total 100) cannot be saved off 100. A won deal's change needs a reason and
- * waits on an approval. Amounts show only when the server sends them (field
- * security can hide `amount`).
+ * D7-T7: who gets which share of the credit for an opportunity, as its Splits
+ * tab. Each split credits somebody on the team with a percentage of one type,
+ * for the whole deal or one line; the totals follow what is typed, and a type
+ * that must total 100 is not saved with less or more. A won deal's change
+ * needs a reason and waits for an approval. Amounts show only when the server
+ * sends them (field security can hide `amount`).
  */
 @Component({
   selector: 'xrm-sales-splits-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MessageComponent, TranslatePipe],
+  imports: [MessageComponent, OutcomeComponent, TranslatePipe],
+  host: { class: 'page-stack' },
   templateUrl: './splits-panel.component.html',
-  styleUrl: './splits-panel.component.css',
+  styles: '.share { inline-size: 6rem; text-align: end; }',
 })
 export class SplitsPanelComponent {
   private readonly sales = inject(SalesApiService);
   private readonly team = inject(SalesTeamApiService);
   private readonly lang = inject(LangService);
+  private readonly names = inject(RecordNames);
+  private readonly rights = inject(AccessService);
+  protected readonly format = inject(LocalFormat);
 
   readonly entityName = input('opportunity');
   readonly recordId = input<string | null>(null);
 
-  readonly on = signal<boolean | null>(null);
-  readonly rows = signal<SplitRow[]>([]);
-  readonly types = signal<SplitType[]>([]);
-  readonly members = signal<TeamMember[]>([]);
-  readonly users = signal<PickOption[]>([]);
-  readonly won = signal(false);
-  readonly reason = signal('');
-  readonly error = signal<string | null>(null);
-  readonly notice = signal<string | null>(null);
-  readonly busy = signal(false);
+  private readonly turn = signal(0);
+  protected readonly on = answerTo(() => (this.recordId() ? { turn: this.turn() } : null), () => this.sales.featureOn(SPLITS_FLAG));
+  protected readonly found = answerTo(
+    () => { const id = this.recordId(); return id && this.on.value() ? { id, turn: this.turn() } : null; },
+    ({ id }) => forkJoin({ rows: this.team.splits(id), types: this.team.splitTypes(), members: this.team.members(id), deal: this.sales.opportunity(id) }),
+  );
+  protected readonly types = computed(() => this.found.value()?.types ?? []);
+  protected readonly members = computed(() => this.found.value()?.members ?? []);
+  protected readonly won = computed(() => this.found.value()?.deal.data['stage'] === 'closed_won');
+  protected readonly currency = computed(() => { const code = this.found.value()?.deal.data['currency']; return typeof code === 'string' ? code : null; });
+
+  /** The splits as they stand on the screen. */
+  protected readonly rows = linkedSignal<readonly SplitRow[]>(() => this.found.value()?.rows ?? []);
+  protected readonly changed = computed(() => JSON.stringify(this.rows()) !== JSON.stringify(this.found.value()?.rows ?? []));
+  protected readonly reason = signal('');
+  protected readonly work = pageWork();
+
+  private readonly settled = toSignal(this.rights.ready().pipe(map(() => true)), { initialValue: false });
+  protected readonly mayChange = computed(() => this.settled() && this.rights.hasPrivilege('opportunity.update'));
 
   /** Whether the server sent amounts (field security may omit them). */
-  readonly showAmount = computed(() => this.rows().some(r => r.amount !== undefined));
-
-  readonly totals = computed(() => {
+  protected readonly showAmount = computed(() => this.rows().some(r => r.amount !== undefined));
+  private readonly unbalanced = computed(() => unbalancedTypes(this.rows(), this.types()));
+  protected readonly totals = computed(() => {
     const totals = typeTotals(this.rows().filter(r => r.line_ref === null));
     return this.types()
       .filter(t => totals.has(`${t.id}|`))
-      .map(t => ({ type: t, total: totals.get(`${t.id}|`) ?? 0 }));
+      .map(t => ({ type: t, total: totals.get(`${t.id}|`) ?? 0, off: this.unbalanced().includes(t.id) }));
   });
 
-  readonly unbalanced = computed(() => unbalancedTypes(this.rows(), this.types()));
+  constructor() { inject(UnsavedWork).watch(() => this.changed()); }
 
-  private readonly userNames = computed(() => new Map(this.users().map(u => [u.id, u.label])));
+  protected again(): void { this.turn.update(turn => turn + 1); }
 
-  constructor() {
-    effect(() => {
-      const id = this.recordId();
-      if (id) this.load(id);
-    });
+  protected nameOf(member: TeamMember): string {
+    return (member.user_ref ? this.names.record(PERSON, member.user_ref) : this.names.record('contact', member.partner_contact_ref ?? '')) || '';
   }
+  protected memberName(id: string): string { const member = this.members().find(one => one.id === id); return member ? this.nameOf(member) : '—'; }
+  protected typeName(id: string): string { return this.types().find(one => one.id === id)?.name ?? '—'; }
+  protected percent(value: string): string { return this.format.percent(num(value) / 100, 2); }
 
-  private load(id: string): void {
-    this.sales.featureOn(SPLITS_FLAG).subscribe({
-      next: on => {
-        this.on.set(on);
-        if (on) this.reload(id);
-      },
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e) || null),
-    });
+  protected addRow(): void {
+    const [member, type] = [this.members().at(0), this.types().at(0)];
+    if (!member || !type) { this.work.failed.set(this.say('noTypes')); return; }
+    this.rows.update(rows => [...rows, { member_ref: member.id, split_type_ref: type.id, line_ref: null, percent: '' }]);
   }
+  protected removeRow(at: number): void { this.rows.update(rows => rows.filter((_, i) => i !== at)); }
+  protected setRow(at: number, patch: Partial<SplitRow>): void { this.rows.update(rows => rows.map((row, i) => (i === at ? { ...row, ...patch } : row))); }
+  protected undo(): void { this.rows.set(this.found.value()?.rows ?? []); this.reason.set(''); this.work.clear(); }
 
-  private reload(id: string): void {
-    forkJoin({
-      rows: this.team.splits(id),
-      types: this.team.splitTypes(),
-      members: this.team.members(id),
-      users: this.team.users(),
-      deal: this.sales.opportunity(id),
-    }).subscribe({
-      next: r => {
-        this.rows.set(r.rows);
-        this.types.set(r.types);
-        this.members.set(r.members);
-        this.users.set(r.users);
-        this.won.set(r.deal.data['stage'] === 'closed_won');
-      },
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e) || null),
-    });
-  }
-
-  memberLabel(memberId: string): string {
-    const m = this.members().find(x => x.id === memberId);
-    return (m?.user_ref && this.userNames().get(m.user_ref)) ?? m?.user_ref ?? m?.partner_contact_ref ?? memberId;
-  }
-
-  typeName(typeId: string): string {
-    return this.types().find(t => t.id === typeId)?.name ?? typeId;
-  }
-
-  isUnbalanced(typeId: string): boolean {
-    return this.unbalanced().includes(typeId);
-  }
-
-  addRow(): void {
-    const member = this.members()[0];
-    const type = this.types()[0];
-    if (!member || !type) return;
-    this.rows.update(rows => [
-      ...rows,
-      { member_ref: member.id, split_type_ref: type.id, line_ref: null, percent: '' },
-    ]);
-  }
-
-  removeRow(index: number): void {
-    this.rows.update(rows => rows.filter((_, i) => i !== index));
-  }
-
-  setRow(index: number, patch: Partial<SplitRow>): void {
-    this.rows.update(rows => rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
-  }
-
-  save(): void {
-    const id = this.recordId();
+  protected async save(): Promise<void> {
+    const [id, reason] = [this.recordId(), this.reason().trim()];
     if (!id) return;
-    if (this.unbalanced().length > 0) {
-      this.error.set(this.lang.translate('xrm.sales.splits.mustTotal'));
-      return;
-    }
-    const reason = this.reason().trim();
-    if (this.won() && !reason) {
-      this.error.set(this.lang.translate('xrm.sales.splits.reasonNeeded'));
-      return;
-    }
-    this.busy.set(true);
-    this.error.set(null);
-    this.notice.set(null);
-    this.team.saveSplits(id, this.rows(), this.won() ? reason : null).subscribe({
-      next: out => {
-        this.busy.set(false);
-        if (out.approval_request_id) {
-          this.notice.set(this.lang.translate('xrm.sales.splits.pendingApproval'));
-        } else {
-          this.notice.set(this.lang.translate('xrm.sales.splits.saved'));
-          this.reload(id);
-        }
-      },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(this.lang.errorText(e) || null);
-      },
-    });
+    this.work.clear();
+    const off = this.types().filter(type => this.unbalanced().includes(type.id)).map(type => type.name);
+    if (off.length) { this.work.failed.set(this.say('notBalanced', { types: this.format.list(off) })); return; }
+    if (this.won() && !reason) { this.work.failed.set(this.say('reasonNeeded')); return; }
+    const saved = await this.work.run(this.team.saveSplits(id, [...this.rows()], this.won() ? reason : null), out => this.say(out.approval_request_id ? 'pendingApproval' : 'saved'));
+    if (!saved) return;
+    // Until somebody approves a won deal's change, the splits stay as they were.
+    if (saved.answer.approval_request_id) this.rows.set(this.found.value()?.rows ?? []);
+    this.reason.set('');
+    this.again();
   }
+
+  private say(key: string, values?: Record<string, string>): string { return this.lang.translate(`xrm.sales.splits.${key}`, values); }
 }

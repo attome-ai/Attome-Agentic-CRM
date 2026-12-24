@@ -1,230 +1,235 @@
-import { inject, Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { SdkService } from '@attome/base';
 import type { ApiComponents } from '@attome/base';
-import { map, Observable } from 'rxjs';
+import { type QueryFilter, QueryService } from '@attome/xrm/core/query/data';
+import { Observable, catchError, forkJoin, map, of, switchMap } from 'rxjs';
 
-export type ScheduleSummary = ApiComponents['schemas']['ScheduleSummary'];
-export type AssignmentView = ApiComponents['schemas']['AssignmentView'];
-export type LiveRow = ApiComponents['schemas']['LiveRow'];
-export type Published = ApiComponents['schemas']['Published'];
-export type SwapResult = ApiComponents['schemas']['SwapResult'];
-export type OfferState = ApiComponents['schemas']['OfferState'];
+type Schemas = ApiComponents['schemas'];
+export type ScheduleSummary = Schemas['ScheduleSummary'];
+export type AssignmentView = Schemas['AssignmentView'];
+export type LiveRow = Schemas['LiveRow'];
+export type SwapResult = Schemas['SwapResult'];
+export type OfferState = Schemas['OfferState'];
 
-/** One day of a build's coverage (`coverage_json`): per-interval agents. */
+/** A team that is planned together. */
+export interface PlanningGroup {
+  id: string;
+  name: string;
+  /** During the day extra hours and time off are proposed for it. */
+  watched: boolean;
+}
+
+/** What a plan is made from: who is in the group, and the shifts they can work. */
+export interface PlanBasis { members: number; templates: number }
+
+/** One day of a schedule's coverage, stretch by stretch: how many people are needed and how many there are. */
 export interface DayCoverage {
   day: string;
   requirement: number[];
-  before: number[];
   after: number[];
-  under: number;
-  over: number;
 }
 
-/** A schedule with its assignments and coverage. */
+/** A schedule with its shifts and its coverage. */
 export interface ScheduleDetail extends ScheduleSummary {
   assignments: AssignmentView[];
   coverage: DayCoverage[];
 }
 
-/** A choice in a picker. */
-export interface PickOption {
+/** A shift somebody wants to give to a colleague. */
+export interface Swap {
   id: string;
-  label: string;
-}
-
-/** A swap request as the generic list returns it. */
-export interface SwapRow {
-  id: string;
-  from_assignment_ref: string | null;
-  to_user_ref: string | null;
-  status: string | null;
+  shift: string;
+  from: string | null;
+  to: string | null;
+  start: string | null;
+  end: string | null;
   reason: string | null;
+  asked: string | null;
 }
 
-/** An intraday proposal (`wfm_offer`). */
-export interface OfferRow {
+/** Extra hours or time off, proposed or sent to people. */
+export interface Offer {
   id: string;
+  group: string | null;
   kind: string | null;
-  status: string | null;
-  start_at: string | null;
-  end_at: string | null;
+  start: string | null;
+  end: string | null;
   people: number | null;
   reason: string | null;
 }
 
-function text(v: unknown): string | null {
-  return typeof v === 'string' && v.trim() ? v : null;
-}
-
-function field(row: Record<string, unknown>, name: string): unknown {
-  const data = row['data'];
-  if (data !== null && typeof data === 'object' && name in (data as Record<string, unknown>)) {
-    return (data as Record<string, unknown>)[name];
-  }
-  return row[name];
-}
-
-/** The coverage a schedule read carries, as days (anything else is none). Pure. */
-export function coverageDays(raw: unknown): DayCoverage[] {
-  if (!Array.isArray(raw)) return [];
-  const nums = (v: unknown): number[] => (Array.isArray(v) ? v.map(n => (typeof n === 'number' ? n : 0)) : []);
-  return raw
-    .filter((d): d is Record<string, unknown> => d !== null && typeof d === 'object')
-    .map(d => ({
-      day: String(d['day'] ?? ''),
-      requirement: nums(d['requirement']),
-      before: nums(d['before']),
-      after: nums(d['after']),
-      under: typeof d['under'] === 'number' ? d['under'] : 0,
-      over: typeof d['over'] === 'number' ? d['over'] : 0,
-    }));
-}
-
-/**
- * G17-T13: the workforce routes (G17-T7..T11) and the generic lists the screens read,
- * through the generated SDK (Y9-T3).
- */
-/** G17-T12: one KPI (`GET /api/v1/workforce/groups/{id}/kpis`). */
-export interface KpiRow {
+/** One of a planning group's measures: a percentage, or hours for `overtime`; null when there is nothing to measure it on. */
+export interface Measure {
   key: string;
   value: number | null;
   target: number | null;
+  /** The address of the page that shows what is behind it. */
   drill: string;
 }
 
+type Row = Record<string, unknown>;
+
+/** Most records read for one question. */
+const MANY = 1000;
+
+function text(row: Row, name: string): string | null {
+  const value = row[name];
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+
+function different(ids: readonly (string | null)[]): string[] {
+  return [...new Set(ids.filter(id => id !== null))];
+}
+
+/** The coverage a schedule carries; whatever else stands there is none. */
+export function coverageDays(raw: unknown): DayCoverage[] {
+  if (!Array.isArray(raw)) return [];
+  const counts = (value: unknown): number[] => Array.isArray(value) ? value.map(one => typeof one === 'number' ? one : 0) : [];
+  return raw
+    .filter((day): day is Row => day !== null && typeof day === 'object')
+    .map(day => ({ day: String(day['day'] ?? ''), requirement: counts(day['requirement']), after: counts(day['after']) }));
+}
+
+/** Schedules, swaps, offers and measures of the workforce app. */
 @Injectable({ providedIn: 'root' })
 export class WorkforceApiService {
   private readonly sdk = inject(SdkService);
+  private readonly query = inject(QueryService);
 
-  /** The offers in one state, soonest first (the list cannot be sorted by its start on the server). */
-  private offers(status: string): Observable<OfferRow[]> {
-    return this.list('wfm_offer', { 'filter[status][eq]': status }).pipe(
-      map(rows => rows.map(r => ({
-        id: String(r['id']),
-        kind: text(field(r, 'kind')),
-        status: text(field(r, 'status')),
-        start_at: text(field(r, 'start_at')),
-        end_at: text(field(r, 'end_at')),
-        people: typeof field(r, 'people') === 'number' ? (field(r, 'people') as number) : null,
-        reason: text(field(r, 'reason')),
-      })).sort((a, b) => (a.start_at ?? '').localeCompare(b.start_at ?? ''))),
+  groups(): Observable<PlanningGroup[]> {
+    return this.rows('wfm_planning_group', [], 'name').pipe(
+      map(rows => rows.map(row => ({ id: String(row['id']), name: text(row, 'name') ?? '', watched: row['intraday_enabled'] === true }))),
     );
   }
 
-  private list(entity: string, params: Record<string, string>): Observable<Record<string, unknown>[]> {
-    return this.sdk
-      .get<{ items: Record<string, unknown>[] }>(`/api/v1/${entity}`, { query: { page_size: '200', ...params } })
-      .pipe(map(r => r.items ?? []));
+  /** The people planned in a group. */
+  members(group: string): Observable<string[]> {
+    return this.rows('wfm_group_member', [{ field: 'planning_group_ref', op: 'eq', value: group }]).pipe(map(rows => different(rows.map(row => text(row, 'user_ref')))));
   }
 
-  groups(): Observable<PickOption[]> {
-    return this.list('wfm_planning_group', { sort: 'name' }).pipe(
-      map(rows => rows.map(r => ({ id: String(r['id']), label: text(field(r, 'name')) ?? String(r['id']) }))),
+  basis(group: string): Observable<PlanBasis> {
+    return forkJoin({
+      members: this.members(group),
+      templates: this.rows('wfm_shift_template', [{ field: 'planning_group_ref', op: 'eq', value: group }]),
+    }).pipe(map(found => ({ members: found.members.length, templates: found.templates.length })));
+  }
+
+  /** The planning groups a person is in, and everybody else in them. */
+  team(person: string): Observable<{ groups: string[]; people: string[] }> {
+    return this.rows('wfm_group_member', [{ field: 'user_ref', op: 'eq', value: person }]).pipe(
+      map(rows => different(rows.map(row => text(row, 'planning_group_ref')))),
+      switchMap(groups => groups.length
+        ? this.rows('wfm_group_member', [{ field: 'planning_group_ref', op: 'in', value: groups }]).pipe(
+          map(rows => ({ groups, people: different(rows.map(row => text(row, 'user_ref'))).filter(one => one !== person) })),
+        )
+        : of({ groups, people: [] })),
     );
   }
 
-  users(): Observable<PickOption[]> {
-    return this.list('user_account', { select: 'id,user_name,email', sort: 'email' }).pipe(
-      map(rows => rows.map(r => ({
-        id: String(r['id']),
-        label: text(field(r, 'user_name')) ?? text(field(r, 'email')) ?? String(r['id']),
-      }))),
-    );
-  }
-
-  schedules(groupId: string | null): Observable<ScheduleSummary[]> {
-    const params: Record<string, string> = { page_size: '50' };
-    if (groupId) params['group_id'] = groupId;
-    return this.sdk
-      .get<{ items: ScheduleSummary[] }>('/api/v1/workforce/schedules', { query: params })
-      .pipe(map(r => r.items ?? []));
+  /** A group's schedules, the latest first. */
+  schedules(group: string): Observable<ScheduleSummary[]> {
+    return this.sdk.get<{ items: ScheduleSummary[] }>('/api/v1/workforce/schedules', { query: { group_id: group, page_size: '50' } }).pipe(map(page => page.items));
   }
 
   schedule(id: string): Observable<ScheduleDetail> {
-    return this.sdk
-      .get<ScheduleSummary & { assignments: AssignmentView[]; coverage: unknown }>(
-        `/api/v1/workforce/schedules/${encodeURIComponent(id)}`,
-      )
-      .pipe(map(s => ({ ...s, assignments: s.assignments ?? [], coverage: coverageDays(s.coverage) })));
-  }
-
-  build(groupId: string, from: string, to: string): Observable<{ run_id: string }> {
-    return this.sdk.post<{ run_id: string }>(
-      `/api/v1/workforce/groups/${encodeURIComponent(groupId)}/schedules/build`,
-      { body: { from, to } },
+    return this.sdk.get<Omit<ScheduleDetail, 'coverage'> & { coverage: unknown }>(`/api/v1/workforce/schedules/${id}`).pipe(
+      map(found => ({ ...found, coverage: coverageDays(found.coverage) })),
     );
   }
 
-  publish(id: string, rowVersion: number): Observable<Published> {
-    return this.sdk.post<Published>(
-      `/api/v1/workforce/schedules/${encodeURIComponent(id)}/publish`,
-      { body: {}, ifMatch: rowVersion },
+  build(group: string, from: string, to: string): Observable<{ run_id: string }> {
+    return this.sdk.post(`/api/v1/workforce/groups/${group}/schedules/build`, { body: { from, to } });
+  }
+
+  publish(schedule: ScheduleSummary): Observable<unknown> {
+    return this.sdk.post(`/api/v1/workforce/schedules/${schedule.id}/publish`, { body: {}, ifMatch: schedule.row_version });
+  }
+
+  move(shift: AssignmentView, change: { user_id?: string; start_at?: string; end_at?: string; reason?: string }): Observable<AssignmentView> {
+    return this.sdk.patch(`/api/v1/workforce/assignments/${shift.id}`, { body: change, ifMatch: shift.row_version });
+  }
+
+  /** The swaps that wait for a planner, for shifts on the group's schedules. */
+  swaps(group: string): Observable<Swap[]> {
+    return this.waitingSwaps().pipe(
+      switchMap(waiting => waiting.length
+        ? forkJoin({
+          shifts: this.rows('wfm_shift_assignment', [{ field: 'id', op: 'in', value: different(waiting.map(row => text(row, 'from_assignment_ref'))) }]),
+          schedules: this.schedules(group),
+        }).pipe(map(({ shifts, schedules }) => {
+          const known = new Map(shifts.map(row => [String(row['id']), row]));
+          const here = new Set(schedules.map(one => one.id));
+          return waiting.map(row => ({ row, shift: known.get(text(row, 'from_assignment_ref') ?? '') }))
+            // A shift nobody can read any more belongs to no group: every planner may clear it away.
+            .filter(({ shift }) => !shift || here.has(text(shift, 'schedule_ref') ?? ''))
+            .map(({ row, shift = {} }) => ({
+              id: String(row['id']), shift: text(row, 'from_assignment_ref') ?? '', to: text(row, 'to_user_ref'), reason: text(row, 'reason'), asked: text(row, 'created_at'),
+              from: text(shift, 'user_ref'), start: text(shift, 'start_at'), end: text(shift, 'end_at'),
+            }));
+        }))
+        : of([])),
     );
   }
 
-  moveAssignment(id: string, rowVersion: number, patch: { user_id?: string; start_at?: string; end_at?: string; reason?: string }): Observable<AssignmentView> {
-    return this.sdk.patch<AssignmentView>(`/api/v1/workforce/assignments/${encodeURIComponent(id)}`, {
-      body: patch, ifMatch: rowVersion,
-    });
+  decide(swap: string, approve: boolean): Observable<SwapResult> {
+    return this.sdk.post(`/api/v1/workforce/swaps/${swap}/decide`, { body: { approve } });
   }
 
-  swaps(): Observable<SwapRow[]> {
-    return this.list('wfm_swap_request', { 'filter[status][in]': 'requested,accepted' }).pipe(
-      map(rows => rows.map(r => ({
-        id: String(r['id']),
-        from_assignment_ref: text(field(r, 'from_assignment_ref')),
-        to_user_ref: text(field(r, 'to_user_ref')),
-        status: text(field(r, 'status')),
-        reason: text(field(r, 'reason')),
-      }))),
-    );
+  /** What is proposed for a group's day and not sent yet, the soonest first. */
+  proposals(group: string): Observable<Offer[]> {
+    return this.offers('proposed').pipe(map(all => all.filter(one => one.group === group)));
   }
 
-  decideSwap(id: string, approve: boolean, reason: string | null): Observable<{ status: string }> {
-    return this.sdk.post<{ status: string }>(
-      `/api/v1/workforce/swaps/${encodeURIComponent(id)}/decide`,
-      { body: { approve, reason } },
-    );
+  send(offer: string): Observable<OfferState> {
+    return this.sdk.post(`/api/v1/workforce/offers/${offer}/send`, { body: {} });
   }
 
-  proposals(): Observable<OfferRow[]> {
-    return this.offers('proposed');
+  live(group: string): Observable<LiveRow[]> {
+    return this.sdk.get('/api/v1/workforce/adherence/live', { query: { group } });
   }
 
-  sendOffer(id: string): Observable<unknown> {
-    return this.sdk.post(`/api/v1/workforce/offers/${encodeURIComponent(id)}/send`, { body: {} });
+  /** The group's measures from one day to another, at most 31 days. */
+  measures(group: string, from: string, to: string): Observable<Measure[]> {
+    return this.sdk.get<{ kpis: Measure[] }>(`/api/v1/workforce/groups/${group}/kpis`, { query: { from, to } }).pipe(map(found => found.kpis));
   }
 
-  /** G17-T14: the caller's own published shifts between two days. */
+  /** The signed-in person's own published shifts. */
   mySchedule(from: string, to: string): Observable<AssignmentView[]> {
-    return this.sdk.get<AssignmentView[]>('/api/v1/workforce/me/schedule', { query: { from, to } });
+    return this.sdk.get('/api/v1/workforce/me/schedule', { query: { from, to } });
   }
 
-  /** G17-T14: give one of the caller's shifts to a colleague (a swap request; it may wait for approval). */
-  giveAway(assignmentId: string, toUserId: string, reason: string | null): Observable<SwapResult> {
-    return this.sdk.post<SwapResult>('/api/v1/workforce/swaps', {
-      body: { assignment_id: assignmentId, to_user_id: toUserId, reason },
-    });
-  }
-
-  /** G17-T14: the offers sent to people (overtime and time off) still open. */
-  openOffers(): Observable<OfferRow[]> {
+  /** The offers people can still take. */
+  openOffers(): Observable<Offer[]> {
     return this.offers('sent');
   }
 
-  /** G17-T14: take an offer; the first to accept gets it. */
-  acceptOffer(id: string): Observable<OfferState> {
-    return this.sdk.post<OfferState>(`/api/v1/workforce/offers/${encodeURIComponent(id)}/accept`, { body: {} });
+  /** The shifts that already wait for a planner because somebody wants to give them away; none for whoever may not see swaps. */
+  asked(): Observable<string[]> {
+    return this.waitingSwaps().pipe(map(rows => different(rows.map(row => text(row, 'from_assignment_ref')))), catchError(() => of([])));
   }
 
-  /** G17-T12: the group's KPIs over `from`..`to` (at most 31 days). */
-  kpis(groupId: string, from: string, to: string): Observable<KpiRow[]> {
-    return this.sdk
-      .get<{ kpis: KpiRow[] }>(`/api/v1/workforce/groups/${encodeURIComponent(groupId)}/kpis`, { query: { from, to } })
-      .pipe(map(r => r.kpis));
+  giveAway(shift: string, to: string, reason: string): Observable<SwapResult> {
+    return this.sdk.post('/api/v1/workforce/swaps', { body: { assignment_id: shift, to_user_id: to, reason: reason || null } });
   }
 
-  live(groupId: string): Observable<LiveRow[]> {
-    return this.sdk.get<LiveRow[]>('/api/v1/workforce/adherence/live', { query: { group: groupId } });
+  accept(offer: string): Observable<OfferState> {
+    return this.sdk.post(`/api/v1/workforce/offers/${offer}/accept`, { body: {} });
+  }
+
+  private waitingSwaps(): Observable<Row[]> {
+    return this.rows('wfm_swap_request', [{ field: 'status', op: 'in', value: ['requested', 'accepted'] }]);
+  }
+
+  private offers(status: string): Observable<Offer[]> {
+    return this.rows('wfm_offer', [{ field: 'status', op: 'eq', value: status }]).pipe(
+      map(rows => rows.map(row => ({
+        id: String(row['id']), group: text(row, 'planning_group_ref'), kind: text(row, 'kind'), start: text(row, 'start_at'), end: text(row, 'end_at'),
+        people: typeof row['people'] === 'number' ? row['people'] : null, reason: text(row, 'reason'),
+      })).sort((a, b) => (a.start ?? '').localeCompare(b.start ?? ''))),
+    );
+  }
+
+  private rows(entity: string, filters: QueryFilter[], order = ''): Observable<Row[]> {
+    return this.query.execute({ entity, filters, order_by: order, page_size: MANY }).pipe(map(answer => answer.data.records));
   }
 }

@@ -1,0 +1,65 @@
+<xrm-base-form [form]="this" [formGroup]="form()" idPrefix="marketing-form">
+  <ng-template xrmTab="details">
+    <xrm-form-section [form]="this" heading="xrmForm.tabs.details" [names]="['name', 'target_entity', 'campaign_ref', 'intent', 'is_published']" />
+
+    @if (hasCtrl('field_map')) {
+      <section class="xf-section" data-part="questions">
+        <div class="xf-section-header"><h2 class="xf-section-title">{{ 'marketingForm.questions' | translate }}</h2></div>
+        <div class="xf-section-body field-stack">
+          <p class="hint">{{ 'marketingForm.questionsHint' | translate }}</p>
+          @if (fields().length) {
+            @if (!asksForEmail()) { <p class="notice" data-tone="warning" data-check="email"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'marketingForm.noEmail' | translate }}</p> }
+            @if (missing(); as words) { <p class="notice" data-tone="warning" data-check="needs"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'marketingForm.needs.' + target() | translate: { fields: words } }}</p> }
+          }
+          @if (questions().length) {
+            <ol class="row-list" data-testid="questions">
+              @for (one of questions(); track one.attribute; let at = $index) {
+                <li [attr.data-question]="one.attribute">
+                  <div class="row-text">
+                    @if (isDisabled('field_map')) { <span dir="auto">{{ one.name }}</span> }
+                    @else { <input type="text" dir="auto" [attr.aria-label]="'marketingForm.question' | translate" [value]="one.name" (change)="rename(at, $any($event.target))" /> }
+                    <span class="row-note">{{ goesTo(one.attribute) }}</span>
+                  </div>
+                  @if (!isDisabled('field_map')) {
+                    <button type="button" class="icon-btn icon-btn-small" data-up [disabled]="!at" [attr.aria-label]="'marketingForm.up' | translate: { name: one.name }" (click)="moveUp(at)"><i class="las la-arrow-up" aria-hidden="true"></i></button>
+                    <button type="button" class="icon-btn icon-btn-small" data-drop [attr.aria-label]="'marketingForm.remove' | translate: { name: one.name }" (click)="drop(at)"><i class="las la-times" aria-hidden="true"></i></button>
+                  }
+                </li>
+              }
+            </ol>
+          }
+          @if (!isDisabled('field_map')) {
+            <!-- A fresh box after every question that was added. -->
+            @for (turn of [questions().length]; track turn) {
+              <base-combo adds testId="add-question" [options]="offered()" [loading]="schemaOf.loading()" [label]="'marketingForm.add' | translate" [placeholder]="'marketingForm.add' | translate" (chosen)="add($event)" />
+            }
+          }
+        </div>
+      </section>
+    }
+
+    @if (hasCtrl('consent_purposes')) {
+      @if (purposes(); as all) {
+        <section class="xf-section" data-part="consent">
+          <div class="xf-section-header"><h2 class="xf-section-title">{{ 'marketingForm.consent' | translate }}</h2></div>
+          <div class="xf-section-body field-stack">
+            <p class="hint">{{ 'marketingForm.consentHint' | translate }}</p>
+            @for (one of all; track one.key) {
+              <label class="checkbox-row"><input type="checkbox" [attr.data-purpose]="one.key" [checked]="agreed().includes(one.key)" [disabled]="isDisabled('consent_purposes')" (change)="agree(one.key, $any($event.target).checked)" /><span dir="auto">{{ one.label }}</span></label>
+            } @empty { <p class="muted">{{ 'marketingForm.noPurposes' | translate }}</p> }
+          </div>
+        </section>
+      } @else if (known.error()) {
+        <xrm-form-section [form]="this" heading="marketingForm.consent" [names]="['consent_purposes']" />
+      }
+    }
+
+    <xrm-form-section [form]="this" heading="marketingForm.after" [names]="['thank_you_message', 'redirect_url', 'capture_utm']" />
+  </ng-template>
+
+  <ng-template xrmTab="website">
+    @if (!published()) { <p class="notice" data-tone="info" data-testid="not-published"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'marketingForm.notPublished' | translate }}</p> }
+    @if (website(); as one) { <xrm-website-code [website]="one" /> }
+    <p class="hint">{{ 'marketingForm.inWhoseName' | translate }}&ngsp;@if (mayAdminister()) { <a class="btn-link" routerLink="/xrm/admin/settings" [queryParams]="{ q: 'marketing.form_intake.user' }">{{ 'marketingForm.choosePerson' | translate }}</a> }</p>
+  </ng-template>
+</xrm-base-form>

@@ -28,6 +28,8 @@ type SortColumn = 'name' | 'created_at' | 'modified_at' | 'size';
 const DOCUMENT_ENTITY = 'attome_document';
 /** Where a file goes that is added to a record outside any folder. */
 const UPLOADS = 'uploads';
+/** The folders the product makes itself; the others keep the name they were given. */
+const OWN_FOLDERS: Record<string, string> = { [UPLOADS]: 'documents.uploads', shared: 'documents.shared' };
 
 /** A folder's name as a person reads it; one the product made (`uploads`, a file field's name) in words. */
 export function folderLabel(name: string): string {
@@ -259,6 +261,12 @@ export class DocumentFolderBrowserComponent {
 
   // ── Derived view state ───────────────────────────────────────────────────
 
+  /** The last part of a folder's path, in words. */
+  private folderName(path: string): string {
+    const name = path.split('/').pop() ?? path;
+    return OWN_FOLDERS[name] ? this.lang.translate(OWN_FOLDERS[name]) : folderLabel(name);
+  }
+
   readonly crumbs = computed(() => {
     const out: Crumb[] = [];
     if (this.entityName() === null) {
@@ -277,7 +285,7 @@ export class DocumentFolderBrowserComponent {
       let acc = '';
       for (const seg of folder.split('/')) {
         acc = acc ? `${acc}/${seg}` : seg;
-        out.push({ label: folderLabel(seg), entity, recordId, recordName, folder: acc });
+        out.push({ label: this.folderName(seg), entity, recordId, recordName, folder: acc });
       }
     }
     return out;
@@ -299,7 +307,7 @@ export class DocumentFolderBrowserComponent {
       }));
     }
     const base = data.folders.map(f => ({
-      path: f.folder, label: folderLabel(f.folder.split('/').pop() ?? f.folder), count: f.document_count, created_at: f.created_at,
+      path: f.folder, label: this.folderName(f.folder), count: f.document_count, created_at: f.created_at,
     }));
     return this.normalizeFolders(base).map(n => ({
       key: n.path, label: n.label, count: n.count, kind: 'folder' as const, created_at: n.created_at ?? null,
@@ -400,7 +408,7 @@ export class DocumentFolderBrowserComponent {
     this.sdk.get<TreeResponse>('/api/v1/documents/tree', { query: params }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: data => {
         const nodes: FolderNode[] = data.folders.map(f => ({
-          path: f.folder, label: folderLabel(f.folder.split('/').pop() ?? f.folder), count: f.document_count,
+          path: f.folder, label: this.folderName(f.folder), count: f.document_count,
         }));
         this.folderChildren.update(map => { const next = new Map(map); next.set(key, nodes); return next; });
         // Also cache the files at this level so the sidebar tree can show them.

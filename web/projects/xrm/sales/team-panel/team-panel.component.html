@@ -1,82 +1,79 @@
-<section class="tp-wrap" data-testid="team-panel">
-  @if (on() === false) {
-    <p class="tp-note" data-testid="team-panel-off">{{ 'xrm.sales.team.off' | translate }}</p>
-  } @else if (on() === null) {
-    <base-message kind="loading" [rows]="2" />
-  } @else {
-    <h3 class="tp-title">{{ 'xrm.sales.team.title' | translate }}</h3>
-    @if (error(); as message) {
-      <p class="notice" data-tone="danger" role="alert" data-testid="team-panel-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
-    }
-    @if (notice(); as message) {
-      <p class="tp-note" role="status">{{ message }}</p>
-    }
-
-    @if (members().length === 0) {
-      <p class="muted">{{ 'xrm.sales.team.empty' | translate }}</p>
-    } @else {
-      <table class="tp-table">
-        <thead>
-          <tr>
-            <th scope="col">{{ 'xrm.sales.team.member' | translate }}</th>
-            <th scope="col">{{ 'xrm.sales.team.role' | translate }}</th>
-            <th scope="col">{{ 'xrm.sales.team.access' | translate }}</th>
-            <th scope="col"><span class="tp-sr">{{ 'xrm.sales.team.actions' | translate }}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (m of members(); track m.id) {
-            <tr [attr.data-member]="m.id">
-              <td>{{ userLabel(m) }}</td>
-              <td>{{ roleLabel(m) }}</td>
-              <td>{{ accessKey(m.access_level) | translate }}</td>
-              <td>
-                <button type="button" class="btn btn-sm" (click)="remove(m)" [disabled]="busy()"
-                        [attr.aria-label]="'xrm.sales.team.remove' | translate">
-                  <i class="las la-trash" aria-hidden="true"></i>
-                </button>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    }
-
-    <fieldset class="tp-add">
-      <legend>{{ 'xrm.sales.team.addTitle' | translate }}</legend>
-      <label>
-        <span>{{ 'xrm.sales.team.member' | translate }}</span>
-        <select [value]="newUser()" (change)="newUser.set($any($event.target).value)" data-testid="team-panel-user">
-          <option value="">{{ 'xrm.sales.team.choose' | translate }}</option>
-          @for (u of users(); track u.id) { <option [value]="u.id">{{ u.label }}</option> }
-        </select>
-      </label>
-      <label>
-        <span>{{ 'xrm.sales.team.role' | translate }}</span>
-        <select [value]="newRole()" (change)="newRole.set($any($event.target).value)" data-testid="team-panel-role">
-          <option value="">{{ 'xrm.sales.team.choose' | translate }}</option>
-          @for (r of roles(); track r.id) { <option [value]="r.id">{{ r.label }}</option> }
-        </select>
-      </label>
-      <label>
-        <span>{{ 'xrm.sales.team.access' | translate }}</span>
-        <select [value]="newAccess()" (change)="newAccess.set($any($event.target).value)">
-          @for (a of accessLevels; track a) { <option [value]="a">{{ accessKey(a) | translate }}</option> }
-        </select>
-      </label>
-      <button type="button" class="btn btn-sm btn-primary" (click)="add()" [disabled]="busy()"
-              data-testid="team-panel-add">{{ 'xrm.sales.team.add' | translate }}</button>
-    </fieldset>
-
-    <fieldset class="tp-add">
-      <legend>{{ 'xrm.sales.team.copyTitle' | translate }}</legend>
-      <label>
-        <span>{{ 'xrm.sales.team.copyRoles' | translate }}</span>
-        <input type="text" dir="ltr" [value]="copyRoles()" (input)="copyRoles.set($any($event.target).value)" />
-      </label>
-      <button type="button" class="btn btn-sm" (click)="copy()" [disabled]="busy()">
-        <i class="las la-copy" aria-hidden="true"></i> {{ 'xrm.sales.team.copy' | translate }}
-      </button>
-    </fieldset>
+@if (on.error() || found.error(); as text) {
+  <base-message kind="error" [text]="text" (retry)="again()" />
+} @else if (on.value() === false) {
+  <base-message kind="empty" icon="las la-users" [heading]="'xrm.sales.team.off' | translate" [text]="'xrm.sales.offText' | translate" data-testid="team-panel-off" />
+} @else {
+  @if (mayChange() && members()?.length) {
+    <div class="section-header">
+      <h2>{{ 'xrm.sales.team.title' | translate }}</h2>
+      <div class="btn-row">
+        <button type="button" class="btn" data-testid="team-copy" (click)="copying.set(true)">{{ 'xrm.sales.team.copyTitle' | translate }}</button>
+        <button type="button" class="btn btn-primary" data-testid="team-add" (click)="open(null)"><i class="las la-plus" aria-hidden="true"></i>{{ 'xrm.sales.team.addTitle' | translate }}</button>
+      </div>
+    </div>
   }
-</section>
+  <base-outcome [work]="work" />
+  <base-data-table testId="team" sort="person" [columns]="columns()" [rows]="members()" [label]="'xrm.sales.team.title' | translate" [searchable]="false"
+                   [emptyHeading]="'xrm.sales.team.empty' | translate" [emptyText]="'xrm.sales.team.emptyText' | translate">
+    <ng-template [baseCell]="members()" column="person" let-row>
+      <xrm-record-name [entity]="row.user_ref ? person : 'contact'" [id]="row.user_ref ?? row.partner_contact_ref" link avatar />
+    </ng-template>
+    @if (mayChange()) {
+      <ng-template [baseRowActions]="members()" let-row>
+        <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn icon-btn-small" align="end" [label]="'ui.moreActions' | translate">
+          <button type="button" role="menuitem" data-change (click)="open(row)">{{ 'xrm.sales.team.change' | translate }}</button>
+          <hr role="separator" />
+          <button type="button" role="menuitem" class="danger" data-remove (click)="remove(row)">{{ 'xrm.sales.team.remove' | translate }}</button>
+        </base-menu>
+      </ng-template>
+    }
+    @if (mayChange()) {
+      <ng-container emptyAction>
+        <button type="button" class="btn btn-primary" data-testid="team-add" (click)="open(null)"><i class="las la-plus" aria-hidden="true"></i>{{ 'xrm.sales.team.addTitle' | translate }}</button>
+        <button type="button" class="btn" data-testid="team-copy" (click)="copying.set(true)">{{ 'xrm.sales.team.copyTitle' | translate }}</button>
+      </ng-container>
+    }
+  </base-data-table>
+}
+
+@if (editing(); as one) {
+  <base-modal [open]="true" [heading]="(one.member ? 'xrm.sales.team.changeOf' : 'xrm.sales.team.addTitle') | translate: { name: one.member ? nameOf(one.member) : '' }" testId="team-dialog" (closed)="editing.set(null)">
+    <div class="field-stack">
+      <base-outcome [work]="work" />
+      @if (!one.member) {
+        <div class="field"><label for="team-person">{{ 'xrm.sales.team.member' | translate }}</label><xrm-record-picker required inputId="team-person" testId="team-person" [(value)]="who" /></div>
+      }
+      <label class="field"><span>{{ 'xrm.sales.team.role' | translate }}</span>
+        <select data-testid="team-role" (change)="role.set($any($event.target).value)">
+          @if (!role()) { <option value="" selected></option> }
+          @for (one of roles(); track one.id) { <option [value]="one.id" [selected]="one.id === role()">{{ one.label }}</option> }
+        </select>
+      </label>
+      @if (one.member === null || one.member.user_ref) {
+        <fieldset class="bare"><legend>{{ 'xrm.sales.team.access' | translate }}</legend>
+          @for (level of levels; track level) {
+            <label class="checkbox-row"><input type="radio" name="team-access" [attr.data-access]="level" [checked]="access() === level" (change)="access.set(level)" /><span>{{ accessText(level) }}</span></label>
+          }
+        </fieldset>
+      }
+    </div>
+    <ng-container modalActions>
+      <button type="button" class="btn" (click)="editing.set(null)">{{ 'work.keep' | translate }}</button>
+      <button type="button" class="btn btn-primary" data-testid="team-save" [disabled]="work.busy() || !role() || (!one.member && !who())" (click)="save(one.member)">{{ (one.member ? 'xrm.sales.team.save' : 'xrm.sales.team.add') | translate }}</button>
+    </ng-container>
+  </base-modal>
+}
+
+@if (copying()) {
+  <base-modal [open]="true" [heading]="'xrm.sales.team.copyTitle' | translate" [lead]="'xrm.sales.team.copyLead' | translate" testId="team-copy-dialog" (closed)="copying.set(false)">
+    <fieldset class="bare"><legend>{{ 'xrm.sales.team.copyRoles' | translate }}</legend>
+      @for (one of accountRoles(); track one) {
+        <label class="checkbox-row"><input type="checkbox" [attr.data-role]="one" [checked]="wanted().includes(one)" (change)="want(one, $any($event.target).checked)" /><span>{{ fields.choice('account_team_member', 'team_role', one) }}</span></label>
+      }
+    </fieldset>
+    <ng-container modalActions>
+      <button type="button" class="btn" (click)="copying.set(false)">{{ 'work.keep' | translate }}</button>
+      <button type="button" class="btn btn-primary" data-testid="team-copy-go" [disabled]="work.busy() || !wanted().length" (click)="copy()">{{ 'xrm.sales.team.copy' | translate }}</button>
+    </ng-container>
+  </base-modal>
+}

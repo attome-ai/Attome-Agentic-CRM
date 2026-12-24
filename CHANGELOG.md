@@ -11,8 +11,9 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Pages people work on no longer stand under Administration, and the old addresses are gone. The same
   address without `admin/` now opens `/xrm/service/…` (new request, dispatch, workspace, catalogue, triage,
   queues, on call, handoffs), `/xrm/project/…` (booking, timesheets), `/xrm/resources/capacity`,
-  `/xrm/calls/:id`, `/xrm/sales/{org-chart,committee-map,dialer}/:id`, `/xrm/contract/compare/:id`,
-  `/xrm/revrec/changes/:id` and `/xrm/device`. Also moved: an approval request to
+  `/xrm/calls/:id`, `/xrm/sales/{org-chart,committee-map,dialer}/:id`, `/xrm/contract/compare/:id`
+  and `/xrm/device`. A contract change and a marketing form are opened like every other record, at
+  `/xrm/entity/contract_change/form?id=` and `/xrm/entity/marketing_form/form?id=`. Also moved: an approval request to
   `/xrm/my-work/approvals/:id`, a person's own access to `/xrm/me/access`, their two-step sign-in to
   `/xrm/me/security`, a custom page to `/xrm/pages/:id`, a role's form to `/xrm/entity/role/form`. A
   portal's shop and community are places in the portal: `/p/{portal}/shop` and `/p/{portal}/community` (were
@@ -123,6 +124,18 @@ that makes it; the release gate's contract step refuses a release that breaks th
   and a list of what is left to do before it can be published. The list shows the pages of a site as they belong
   together (`GET /api/v1/admin/content/pages?whole=true` answers all of them with their `parent_page_id`), a page can
   be kept as a template, and search topics and the robots.txt file of a site have a page of their own.
+- The report builder shows the result while a report is put together, in words from the record type to the last
+  filter, asks for the report's own questions beside it, keeps its chart in the address and shares a report with
+  roles and teams. A list shows the reports a person may run: `GET /api/v1/queries/shared` answers `query_spec`,
+  and an administrator gets every report made on the deployment.
+- A marketing form is set up on its own record: the questions in the words visitors read, what they may agree to,
+  how the form looks and the code for the website. See `docs/marketing-forms.md`.
+- Workforce planning in one place: a week or a day of a planning group, swaps, the day against its plan, adherence
+  and measures, with a menu on every shift; people see their week, their requests and offers under "My schedule".
+- `GET /api/v1/ledger/revrec/changes/{id}` answers a contract change as it was worked out and whether it was
+  applied; its page shows every month before and after. The record names the contract, its kind and its state.
+- The recycle bin, tags, a deal's team and splits, an account plan's open products, website tracking, the call
+  screen and the page that takes files shared from a phone were rewritten with the shared parts.
 - Knowledge gaps, coverage and drafts lead to the article to write, name the article that answers a question and say
   whether articles are also found by their meaning.
 - Access levels, roles, permission sets, role conflicts, role templates, field profiles, sign-in providers,
@@ -1168,6 +1181,18 @@ that makes it; the release gate's contract step refuses a release that breaks th
   beside a later error. Nobody could choose the policy of an agent in its form, and an AI model's form left out
   its base model, its pinned version and the limits for its drift.
 - A second state model that is not in use yet can be added beside the one in use.
+- Web pages: the first site could not be made, deleting a page made the pages under it disappear from the list, the
+  editor saved over somebody else's changes, and the reminder to review a page led nowhere.
+- The recycle bin showed the first hundred records only, a second try after a failed share stored the finished
+  files again, and a share without a file said that nothing was shared.
+- Workforce: a shift of a published schedule could not be moved, and "My schedule" did not notice changes.
+- Reports: a shared report was found by nobody, sharing it again took the earlier shares away, and "until" left
+  out the chosen day.
+- The list of contract changes was always empty, and a change that was applied offered "Apply" again.
+- Visitors of a marketing form read the code names of fields, and the page that built it was linked from nowhere.
+- An account plan without any product had no way to add the first one. A sales sequence with an Arabic name could
+  not be created.
+- Sound recordings of a browser (`audio/webm`) can be stored as files.
 - Names instead of ids, code names and technical messages on every page that was rewritten: people, records,
   record types, fields, choices, states and what the server answers.
 - Dashboards: a hidden page was shown to everybody; most page settings had no effect; a dashboard changed

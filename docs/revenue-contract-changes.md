@@ -28,14 +28,20 @@ locked schedule lines never change, under any treatment.
   allocated amount. If a line was recognised, locked or changed since the preview, nothing is applied
   (409): preview again.
 - `POST /api/v1/ledger/revrec/changes/{id}/discard`.
+- `GET /api/v1/ledger/revrec/changes/{id}` (holders of `contract_change.read`): the preview, and whether it
+  was applied or discarded since.
+
+Every preview also becomes a **Contract change** record with the same id, named after `source_ref`, or after
+the customer when there is none. Lists, search and links show the record; the amounts can only be read
+through the route above, so nobody can edit them between looking and applying.
 
 Each step is audited on the contract.
 
 ## On screen
 
-`/xrm/revrec/changes/{id}` (the `contract_change` record's id) shows a previewed change: for each
-obligation, every open period's amount before and after and the difference, the periods in the reader's
-calendar (Hijri or Gregorian), with **Apply** and **Discard**. It reads right to left in Arabic. The ledger
+**Finance → Revenue recognition → Contract changes** lists the changes; opening one shows, for each thing the
+customer bought, every open month's amount before and after, the difference and the totals, with **Apply the
+change** and **Discard** for whoever may decide. Months are in the reader's calendar (Hijri or Gregorian). The ledger
 pack's changeset `0006` adds list views (open contracts, obligations to satisfy, this month's planned
 lines, standalone prices, changes to apply, closes, deferred and unbilled balances), a **Revenue** menu
 and Arabic labels for every revenue status and kind.

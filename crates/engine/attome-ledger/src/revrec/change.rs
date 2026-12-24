@@ -22,18 +22,25 @@
 //! allocated amount, and marks the change `applied`; `.../discard` marks it
 //! `discarded`. All three need `revenue_contract.update` and revenue
 //! recognition on, and are audited.
+//!
+//! **What people see.** Every change also has its `contract_change` record
+//! (same id): the pack's lists, search and links show that one. It says what
+//! was changed and what became of it; the amounts stay in the engine's own
+//! table, where nobody can edit them between looking and applying, and are
+//! read with `GET /api/v1/ledger/revrec/changes/{id}`.
 
 use std::str::FromStr;
 
 use attome_audit::{AuditOperation, BusinessEvent, audit_service, write_business_event_in_tx};
 use attome_core::EngineState;
-use attome_server::authz::{Authorized, Privilege};
+use attome_records::entity_crud::referenced_record_visible;
+use attome_server::authz::{Authorized, Privilege, PrivilegeKey};
 use attome_types::{AppError, ErrorResponse};
 use axum::{
     Json, Router,
     extract::{Path, State},
     http::StatusCode,
-    routing::post,
+    routing::{get, post},
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -291,17 +298,15 @@ pub async fn preview(
             "at most {MAX_OBLIGATIONS} obligations a change"
         )));
     }
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM revenue_contract WHERE id = $1 \
-                          AND (is_active IS NULL OR is_active = true))",
+    let customer: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT a.name FROM revenue_contract c LEFT JOIN account a ON a.id = c.customer_account_ref \
+          WHERE c.id = $1 AND (c.is_active IS NULL OR c.is_active = true)",
     )
     .bind(req.contract_id)
-    .fetch_one(&state.base.db)
+    .fetch_optional(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    if !exists {
-        return Err(AppError::NotFound);
-    }
+    let customer = customer.ok_or(AppError::NotFound)?;
     let rule = treatment_for(
         req.adds_distinct_at_standalone_price,
         req.remaining_distinct,
@@ -369,6 +374,21 @@ pub async fn preview(
     .execute(&mut *tx)
     .await
     .map_err(AppError::internal)?;
+    // Named as whoever sent it names it, else after the customer.
+    sqlx::query(
+        "INSERT INTO contract_change (id, name, revenue_contract_ref, change_kind, treatment, \
+             status, created_by, owner_ref) \
+         VALUES ($1, left($2, 200), $3, $4, $5, 'previewed', $6, $6)",
+    )
+    .bind(preview.change_id)
+    .bind(req.source_ref.as_deref().or(customer.as_deref()))
+    .bind(req.contract_id)
+    .bind(&req.change_kind)
+    .bind(treatment.as_str())
+    .bind(actor)
+    .execute(&mut *tx)
+    .await
+    .map_err(AppError::internal)?;
     write_business_event_in_tx(
         &mut tx,
         &audit_service(state),
@@ -393,6 +413,26 @@ pub async fn preview(
     .await?;
     attome_db::tx::commit(tx).await?;
     Ok(preview)
+}
+
+/// Says on the change's record what became of it.
+async fn mark_record(
+    tx: &mut attome_db::Tx<'_>,
+    change: Uuid,
+    status: &str,
+    actor: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE contract_change SET status = $2, modified_by = $3, modified_at = now(), \
+                row_version = row_version + 1 WHERE id = $1",
+    )
+    .bind(change)
+    .bind(status)
+    .bind(actor)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
 }
 
 /// Applies a previewed change; the lines it changed.
@@ -462,6 +502,7 @@ pub async fn apply(state: &EngineState, actor: Uuid, change: Uuid) -> Result<u64
     .execute(&mut *tx)
     .await
     .map_err(AppError::internal)?;
+    mark_record(&mut tx, change, "applied", actor).await?;
     write_business_event_in_tx(
         &mut tx,
         &audit_service(state),
@@ -510,6 +551,7 @@ pub async fn discard(state: &EngineState, actor: Uuid, change: Uuid) -> Result<(
             AppError::NotFound
         });
     };
+    mark_record(&mut tx, change, "discarded", actor).await?;
     write_business_event_in_tx(
         &mut tx,
         &audit_service(state),
@@ -557,6 +599,54 @@ pub(crate) async fn post_preview(
     }
     let preview = preview(&state, ctx.user_id, &body).await?;
     Ok((StatusCode::CREATED, Json(preview)))
+}
+
+/// `contract_change.read`: who looks at a change.
+#[derive(Debug)]
+pub struct ContractChangeRead;
+
+impl PrivilegeKey for ContractChangeRead {
+    const KEY: &'static str = "contract_change.read";
+}
+
+/// Read a contract change
+///
+/// The amounts of every planned line before and after a contract change, as its preview has them, and
+/// whether it was applied or discarded since.
+#[utoipa::path(
+    get,
+    path = "/api/v1/ledger/revrec/changes/{id}",
+    operation_id = "revrec_change_get",
+    tag = "ledger",
+    params(("id" = Uuid, Path, description = "The change")),
+    responses(
+        (status = 200, description = "The change", body = ChangePreview),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks contract_change.read", body = ErrorResponse),
+        (status = 404, description = "No such change the caller may see, or revenue recognition is off", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+pub(crate) async fn get_change(
+    State(state): State<EngineState>,
+    ctx: Authorized<Privilege<ContractChangeRead>>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ChangePreview>, AppError> {
+    if !state.feature_flags().is_on(BASIC_FLAG, &ctx).await
+        || !referenced_record_visible(&state, &ctx, "contract_change", id).await?
+    {
+        return Err(AppError::NotFound);
+    }
+    let row: Option<(Value, String)> =
+        sqlx::query_as("SELECT preview, status FROM revenue_contract_change WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&state.base.db)
+            .await
+            .map_err(AppError::internal)?;
+    let (json, status) = row.ok_or(AppError::NotFound)?;
+    let mut preview: ChangePreview = serde_json::from_value(json).map_err(AppError::internal)?;
+    preview.status = status;
+    Ok(Json(preview))
 }
 
 /// What applying did.
@@ -636,6 +726,7 @@ pub(crate) async fn post_discard(
 pub(crate) fn routes() -> Router<EngineState> {
     Router::new()
         .route("/api/v1/ledger/revrec/changes", post(post_preview))
+        .route("/api/v1/ledger/revrec/changes/{id}", get(get_change))
         .route("/api/v1/ledger/revrec/changes/{id}/apply", post(post_apply))
         .route(
             "/api/v1/ledger/revrec/changes/{id}/discard",
@@ -645,7 +736,7 @@ pub(crate) fn routes() -> Router<EngineState> {
 
 #[derive(utoipa::OpenApi)]
 #[openapi(
-    paths(post_preview, post_apply, post_discard),
+    paths(post_preview, get_change, post_apply, post_discard),
     components(schemas(
         ChangeRequest,
         ObligationChange,

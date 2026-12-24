@@ -1,6 +1,6 @@
 import { isTechnical } from '@attome/xrm/core/entity/list';
 import type { QueryColumnDef } from '@attome/xrm/core/query/data';
-import type { ColumnField } from '../../../editor/add-column.component';
+import type { ColumnField } from '@attome/xrm/core/query/parts';
 
 /** A column on the page; `key` stays its own when columns move. */
 export interface ColumnDraft extends QueryColumnDef { key: number }

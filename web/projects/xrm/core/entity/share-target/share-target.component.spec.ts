@@ -1,28 +1,22 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { AuthService, LangService } from '@attome/base';
-import { FileUploadService } from '../shared/field/file-upload.service';
-import { UploadPipeline } from '../fields/field/upload-pipeline';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { openInTest } from '../../../testing/page';
+import { pageProviders } from '../../../testing/page-providers';
+import { UploadPipeline } from '../fields/field/upload-pipeline';
+import { FileUploadService } from '../shared/field/file-upload.service';
 import { ShareTargetComponent } from './share-target.component';
 
-/** A Cache Storage holding one share of two files, as `src/sw.js` keeps it. */
-function sharedCache() {
-  const entries = new Map<string, Response>([
-    ['/share-target/meta', new Response(JSON.stringify({
-      title: '', text: 'From my phone', url: '',
-      files: [{ name: 'a.pdf', type: 'application/pdf' }, { name: 'b.png', type: 'image/png' }],
-    }))],
-    ['/share-target/file/0', new Response('pdf')],
-    ['/share-target/file/1', new Response('png')],
-  ]);
-  const cache = { match: vi.fn(async (key: string) => entries.get(key)?.clone()) };
-  return { open: vi.fn(async () => cache), delete: vi.fn(async () => true) };
+/** A Cache Storage holding one share, as `public/sw.js` keeps it. */
+function kept(meta: object | null, ...bodies: string[]) {
+  const entries = new Map<string, Response>(meta ? [['/share-target/meta', new Response(JSON.stringify(meta))]] : []);
+  bodies.forEach((body, at) => entries.set(`/share-target/file/${at}`, new Response(body)));
+  return { open: vi.fn(async () => ({ match: vi.fn(async (key: string) => entries.get(key)?.clone()) })), delete: vi.fn(async () => true) };
 }
+const FILES = [{ name: 'a.pdf', type: 'application/pdf' }, { name: 'b.png', type: 'image/png' }];
+const TWO_FILES = { title: '', text: 'From my phone', url: 'https://example.test/x', files: FILES };
 
 describe('ShareTargetComponent (B19-T2)', () => {
   afterEach(() => {
@@ -30,60 +24,60 @@ describe('ShareTargetComponent (B19-T2)', () => {
     vi.restoreAllMocks();
   });
 
-  async function setUp(store = sharedCache()) {
+  async function open(store: ReturnType<typeof kept>) {
     vi.stubGlobal('caches', store);
-    const entities = {
-      create: vi.fn(() => of({ id: 'doc-1', entity_id: '', data: {} })),
-      update: vi.fn(() => of({ id: 'doc-1', entity_id: '', data: {} })),
-    };
+    let made = 0;
+    const entities = { create: vi.fn(() => of({ id: `doc-${++made}` })), update: vi.fn(() => of({})) };
     TestBed.configureTestingModule({
-      imports: [ShareTargetComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}, 'u-1'),
         { provide: EntityService, useValue: entities },
         { provide: FileUploadService, useValue: {} },
-        { provide: AuthService, useValue: { userId: signal('u-1') } },
-        { provide: LangService, useValue: { translate: (k: string) => k, current: signal('en') } },
       ],
     });
-    const fixture = TestBed.createComponent(ShareTargetComponent);
-    await fixture.componentInstance.ngOnInit();
-    fixture.detectChanges();
-    return { fixture, root: fixture.nativeElement as HTMLElement, entities, store };
+    const page = await openInTest(ShareTargetComponent);
+    await page.settle();
+    return { page, entities };
   }
-
-  it('lists the shared files', async () => {
-    const { root } = await setUp();
-    expect(root.querySelector('[data-share-file="a.pdf"]')).not.toBeNull();
-    expect(root.querySelector('[data-share-file="b.png"]')).not.toBeNull();
-  });
 
   it('saves each file as one of my documents, then forgets the share', async () => {
     const run = vi.spyOn(UploadPipeline.prototype, 'run').mockResolvedValue({ kind: 'clean', finalKey: 'k' });
-    const { fixture, root, entities, store } = await setUp();
-    await fixture.componentInstance.save();
-    fixture.detectChanges();
-    expect(entities.create).toHaveBeenCalledWith('attome_document', {
-      name: 'a.pdf', entity_name: 'user_account', record_id: 'u-1', folder: 'shared',
-    });
+    const store = kept(TWO_FILES, 'pdf', 'png');
+    const { page, entities } = await open(store);
+    expect(page.text('[data-share-file="a.pdf"]')).toContain('shareTarget.state.waiting');
+    await page.press('[data-share-save]');
+    expect(entities.create).toHaveBeenCalledWith('attome_document', { name: 'a.pdf', entity_name: 'user_account', record_id: 'u-1', folder: 'shared' });
     expect(run).toHaveBeenCalledTimes(2);
     expect(entities.update).toHaveBeenCalledWith('attome_document', 'doc-1', { file: 'k' }, 0);
     expect(store.delete).toHaveBeenCalledWith('attome-share');
-    expect(root.querySelector('[data-share-done]')).not.toBeNull();
+    expect(page.has('[data-share-done]')).toBe(true);
   });
 
-  it('keeps the share when a file is refused', async () => {
-    vi.spyOn(UploadPipeline.prototype, 'run').mockResolvedValue({ kind: 'rejected', message: 'infected' });
-    const { fixture, root, store } = await setUp();
-    await fixture.componentInstance.save();
-    fixture.detectChanges();
+  // regression: a second try saved the files that were saved already once more.
+  it('says why a file was refused, and tries only that one again', async () => {
+    const run = vi.spyOn(UploadPipeline.prototype, 'run').mockResolvedValue({ kind: 'clean', finalKey: 'k' }).mockResolvedValueOnce({ kind: 'rejected', message: 'It holds a virus.' });
+    const store = kept(TWO_FILES, 'pdf', 'png');
+    const { page, entities } = await open(store);
+    await page.press('[data-share-save]');
+    expect(page.text('[data-share-file="a.pdf"]')).toContain('It holds a virus.');
     expect(store.delete).not.toHaveBeenCalled();
-    expect(root.querySelector('[data-share-done]')).toBeNull();
+    await page.press('[data-share-save]');
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(entities.create).toHaveBeenCalledTimes(2);
+    expect(page.has('[data-share-done]')).toBe(true);
   });
 
-  it('shows nothing to save when no share was kept', async () => {
-    const empty = { open: vi.fn(async () => ({ match: vi.fn(async () => undefined) })), delete: vi.fn() };
-    const { root } = await setUp(empty as never);
-    expect(root.querySelector('[data-share-empty]')).not.toBeNull();
+  // regression: a shared link without a file was answered with "Nothing was shared".
+  it('shows a shared text and its link to copy', async () => {
+    const { page } = await open(kept({ title: 'A page', text: 'Read this', url: 'https://example.test/x', files: [] }));
+    expect(page.text('[data-share-text]')).toContain('A page Read this https://example.test/x');
+    expect(page.has('[data-share-save]')).toBe(false);
+    await page.press('[data-share-dismiss]');
+    expect(page.has('[data-share-empty]')).toBe(true);
+  });
+
+  it('says so when nothing was kept', async () => {
+    const { page } = await open(kept(null));
+    expect(page.has('[data-share-empty]')).toBe(true);
   });
 });

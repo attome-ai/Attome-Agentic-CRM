@@ -1,62 +1,75 @@
-import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
-import { xrmAr } from '@attome/xrm/core/i18n-ar';
-import { xrmEn } from '@attome/xrm/core/i18n-en';
-import { of } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SalesApiService } from '../sales-api.service';
-import { SalesTeamApiService } from '../team-api';
+import { EntityService } from '@attome/xrm/core/entity/data';
+import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { apiErrorOf } from '@attome/base';
+import { of, throwError } from 'rxjs';
+import { describe, expect, it } from 'vitest';
+import { type AdminPageOptions, adminPage } from '../../testing/admin';
+import { testChoice } from '../../testing/list';
+import { openInTest } from '../../testing/page';
 import { TeamPanelComponent } from './team-panel.component';
 
-const OPP = '01900000-0000-7000-8000-0000000000e2';
+const MEMBERS = [
+  { id: 'm1', user_ref: 'u1', team_role_ref: 'r1', access_level: 'edit' },
+  { id: 'm2', user_ref: null, partner_contact_ref: 'c7', team_role_ref: 'r2', access_level: 'read' },
+];
+const ROLES = [{ id: 'r1', name: 'Owner' }, { id: 'r2', name: 'Sales engineer' }];
 
-function at(catalog: Record<string, unknown>, path: string): unknown {
-  return path.split('.').reduce<unknown>(
-    (node, part) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined),
-    catalog,
-  );
+async function open(answers: Record<string, unknown> = {}, options: AdminPageOptions = {}, on = true) {
+  const kit = adminPage('/api/v1/', {
+    features: { flags: { 'sales.deal_teams': on } }, opportunity_team_member: { items: MEMBERS }, sales_team_role: { items: ROLES }, ...answers,
+  }, { ...options, providers: [{ provide: EntityService, useValue: { getSchema: () => of({ fields: [testChoice('team_role', ['account_manager', 'support'])] }) } }] });
+  return { ...kit, ...await openInTest(TeamPanelComponent, { recordId: 'o1' }) };
 }
 
-describe('TeamPanelComponent (D7-T7)', () => {
-  let team: Record<string, ReturnType<typeof vi.fn>>;
-
-  beforeEach(() => {
-    team = {
-      members: vi.fn(() => of([
-        { id: 'm1', user_ref: 'u1', partner_contact_ref: null, team_role_ref: 'r1', access_level: 'edit' },
-      ])),
-      roles: vi.fn(() => of([{ id: 'r1', label: 'Sales engineer' }])),
-      users: vi.fn(() => of([{ id: 'u1', label: 'Sara' }, { id: 'u2', label: 'Omar' }])),
-      addMember: vi.fn(() => of({})),
-      removeMember: vi.fn(() => of(undefined)),
-      copyAccountTeam: vi.fn(() => of({ added: 1, skipped: 0 })),
-    };
-    TestBed.configureTestingModule({
-      imports: [TeamPanelComponent],
-      providers: [
-        { provide: SalesTeamApiService, useValue: team },
-        { provide: SalesApiService, useValue: { featureOn: vi.fn(() => of(true)) } },
-        {
-          provide: LangService,
-          useValue: { intlLocale: () => 'ar', translate: (k: string) => String(at(xrmAr, k) ?? k), errorText: () => '' },
-        },
-      ],
-    });
+describe('the team of a deal (D7-T7)', () => {
+  it('names the people, their roles and what they may do', async () => {
+    const page = await open();
+    expect(page.rows('team')).toHaveLength(2);
+    expect(page.rows('team')[0]).toContain('name of c7Sales engineerxrm.sales.team.accessPortal');
+    expect(page.rows('team')[1]).toContain('Ownerxrm.sales.team.accessEdit');
   });
 
-  it('arabic labels', () => {
-    const en = at(xrmEn, 'xrm.sales.team') as Record<string, string>;
-    const ar = at(xrmAr, 'xrm.sales.team') as Record<string, string>;
-    expect(Object.keys(ar).sort()).toEqual(Object.keys(en).sort());
-    expect(Object.keys(at(xrmAr, 'xrm.sales.splits') as object).sort())
-      .toEqual(Object.keys(at(xrmEn, 'xrm.sales.splits') as object).sort());
+  it('adds somebody found by name', async () => {
+    const page = await open();
+    await page.press('[data-testid="team-add"]');
+    expect(page.find<HTMLButtonElement>('[data-testid="team-save"]').disabled).toBe(true);
+    page.part(RecordPickerComponent, 'base-modal').value.set('u2');
+    await page.type('[data-testid="team-role"]', 'r2', 'change');
+    await page.press('[data-access="edit"]');
+    await page.press('[data-testid="team-save"]');
+    expect(page.sent.at(-1)).toEqual(['post', 'sales/opportunities/o1/team', { user_ref: 'u2', team_role_ref: 'r2', access_level: 'edit' }]);
+    expect(page.text('[data-done]')).toContain('name of u2');
+    expect(page.has('[data-testid="team-dialog"]')).toBe(false);
+  });
 
-    const fixture = TestBed.createComponent(TeamPanelComponent);
-    fixture.componentRef.setInput('recordId', OPP);
-    fixture.detectChanges();
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector('.tp-title')?.textContent?.trim()).toBe(ar['title']);
-    expect(el.textContent).toContain('Sara');
-    expect(el.textContent).toContain(ar['accessEdit']);
+  it('says in words when somebody’s roles do not allow the access', async () => {
+    const page = await open({ 'patch sales/opportunities/o1/team/m1': throwError(() => apiErrorOf(422, { error: 'validation_error', message: 'access_above_role: the member’s roles do not hold opportunity.update' }, null)) });
+    await page.press('tbody tr:last-child base-menu button');
+    await page.press('tbody tr:last-child [data-change]');
+    await page.press('[data-testid="team-save"]');
+    expect(page.sent.at(-1)).toEqual(['patch', 'sales/opportunities/o1/team/m1', { team_role_ref: 'r1', access_level: 'edit' }]);
+    expect(page.has('[data-testid="team-dialog"] [data-failed]')).toBe(true);
+  });
+
+  it('asks before taking somebody off, and copies the account’s people by role', async () => {
+    const page = await open({ 'post sales/opportunities/o1/team/copy-account-team': { added: 2, skipped: 1 } });
+    await page.press('tbody tr:last-child base-menu button');
+    page.confirm.mockResolvedValueOnce(false);
+    await page.press('[data-remove]');
+    expect(page.sent).toEqual([]);
+    await page.press('[data-testid="team-copy"]');
+    await page.press('[data-role="support"]');
+    await page.press('[data-testid="team-copy-go"]');
+    expect(page.sent.at(-1)).toEqual(['post', 'sales/opportunities/o1/team/copy-account-team', { roles: ['support'] }]);
+    expect(page.text('[data-done]')).toBe('xrm.sales.team.copied 2 xrm.sales.team.leftOut 1');
+  });
+
+  it('only shows the team to whoever may not change the deal', async () => {
+    const reader = await open({}, { holds: () => false });
+    expect(reader.has('[data-testid="team-add"]') || reader.has('base-menu')).toBe(false);
+  });
+
+  it('says when teams are switched off', async () => {
+    expect((await open({}, {}, false)).has('[data-testid="team-panel-off"]')).toBe(true);
   });
 });

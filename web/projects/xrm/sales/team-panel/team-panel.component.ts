@@ -1,142 +1,124 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { MessageComponent } from '@attome/base/ui';
-import { forkJoin, Observable } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { type ApiError, LangService, TranslatePipe } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { CellDirective, type DataColumn, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, OutcomeComponent, RowActionsDirective, pageWork } from '@attome/base/ui';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { FieldNames } from '@attome/xrm/core/entity/data';
+import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { PERSON, RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
+import { type Observable, catchError, forkJoin, map, throwError } from 'rxjs';
 import { SalesApiService } from '../sales-api.service';
-import { PickOption, SalesTeamApiService, TeamAccess, TeamMember } from '../team-api';
+import { SalesTeamApiService, type TeamAccess, type TeamMember } from '../team-api';
 
 /** The feature that turns deal teams on. */
 export const TEAM_FLAG = 'sales.deal_teams';
 
 /**
- * D7-T7: an opportunity's team, as its Team tab. Lists each member with role
- * and access; adds a person with a role and access, removes one, and copies
- * the account team's members with the given account roles. The server checks
- * that a member's own roles allow the access and keeps the owner on the team.
+ * D7-T7: who works on an opportunity, as its Team tab: each person with a role
+ * and what they may do. People are added, changed and taken off here, or copied
+ * from the account's own team. The server checks that a person's roles allow
+ * the access, and keeps the owner on the team.
  */
 @Component({
   selector: 'xrm-sales-team-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MessageComponent, TranslatePipe],
+  imports: [CellDirective, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, OutcomeComponent, RecordNameComponent, RecordPickerComponent, RowActionsDirective, TranslatePipe],
+  host: { class: 'page-stack' },
   templateUrl: './team-panel.component.html',
-  styleUrl: './team-panel.component.css',
 })
 export class TeamPanelComponent {
   private readonly sales = inject(SalesApiService);
   private readonly team = inject(SalesTeamApiService);
   private readonly lang = inject(LangService);
+  private readonly names = inject(RecordNames);
+  private readonly dialogs = inject(DialogService);
+  private readonly rights = inject(AccessService);
+  protected readonly fields = inject(FieldNames);
 
   readonly entityName = input('opportunity');
   readonly recordId = input<string | null>(null);
 
-  readonly on = signal<boolean | null>(null);
-  readonly members = signal<TeamMember[]>([]);
-  readonly roles = signal<PickOption[]>([]);
-  readonly users = signal<PickOption[]>([]);
-  readonly error = signal<string | null>(null);
-  readonly busy = signal(false);
-  readonly notice = signal<string | null>(null);
+  protected readonly person = PERSON;
+  protected readonly levels: readonly TeamAccess[] = ['read', 'edit'];
+  private readonly turn = signal(0);
+  protected readonly on = answerTo(() => (this.recordId() ? { turn: this.turn() } : null), () => this.sales.featureOn(TEAM_FLAG));
+  protected readonly found = answerTo(
+    () => { const id = this.recordId(); return id && this.on.value() ? { id, turn: this.turn() } : null; },
+    ({ id }) => forkJoin({ members: this.team.members(id), roles: this.team.roles() }),
+  );
+  protected readonly members = computed(() => this.found.value()?.members ?? null);
+  protected readonly roles = computed(() => this.found.value()?.roles ?? []);
+  protected readonly work = pageWork(() => this.again());
 
-  readonly newUser = signal('');
-  readonly newRole = signal('');
-  readonly newAccess = signal<TeamAccess>('read');
-  readonly copyRoles = signal('account_manager');
+  private readonly settled = toSignal(this.rights.ready().pipe(map(() => true)), { initialValue: false });
+  protected readonly mayChange = computed(() => this.settled() && this.rights.hasPrivilege('opportunity.update'));
 
-  readonly accessLevels: readonly TeamAccess[] = ['read', 'edit'];
+  protected readonly columns = computed<DataColumn<TeamMember>[]>(() => [
+    { key: 'person', label: this.say('member'), value: row => this.nameOf(row) },
+    { key: 'role', label: this.say('role'), value: row => this.roles().find(one => one.id === row.team_role_ref)?.label },
+    { key: 'access', label: this.say('access'), value: row => (row.user_ref ? this.accessText(row.access_level) : this.say('accessPortal')) },
+  ]);
 
-  private readonly userNames = computed(() => new Map(this.users().map(u => [u.id, u.label])));
-  private readonly roleNames = computed(() => new Map(this.roles().map(r => [r.id, r.label])));
+  // ── adding and changing ────────────────────────────────────────────────
+  protected readonly editing = signal<{ member: TeamMember | null } | null>(null);
+  protected readonly who = signal<string | null>(null);
+  protected readonly role = signal('');
+  protected readonly access = signal<TeamAccess>('read');
 
-  constructor() {
-    effect(() => {
-      const id = this.recordId();
-      if (id) this.load(id);
-    });
+  // ── from the account's team ────────────────────────────────────────────
+  protected readonly copying = signal(false);
+  protected readonly accountRoles = computed(() => this.fields.choices('account_team_member', 'team_role') ?? []);
+  protected readonly wanted = signal<readonly string[]>([]);
+
+  protected again(): void { this.turn.update(turn => turn + 1); }
+
+  protected nameOf(member: TeamMember): string {
+    return member.user_ref ? this.names.record(PERSON, member.user_ref) || '' : this.names.record('contact', member.partner_contact_ref ?? '') || '';
+  }
+  protected accessText(level: string | null): string { return this.say(level === 'edit' ? 'accessEdit' : 'accessRead'); }
+
+  protected open(member: TeamMember | null): void {
+    this.work.clear();
+    this.who.set(null);
+    this.role.set(member?.team_role_ref ?? '');
+    this.access.set(member?.access_level === 'edit' ? 'edit' : 'read');
+    this.editing.set({ member });
   }
 
-  private load(id: string): void {
-    this.sales.featureOn(TEAM_FLAG).subscribe({
-      next: on => {
-        this.on.set(on);
-        if (on) this.reload(id);
-      },
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e) || null),
-    });
+  protected async save(member: TeamMember | null): Promise<void> {
+    const [id, who, role, access] = [this.recordId(), this.who(), this.role(), this.access()];
+    if (!id || !role || (!member && !who)) return;
+    const name = member ? this.nameOf(member) : this.names.record(PERSON, who!) || '';
+    const what = member
+      ? this.team.changeMember(id, member.id, member.user_ref ? { team_role_ref: role, access_level: access } : { team_role_ref: role })
+      : this.team.addMember(id, { user_ref: who!, team_role_ref: role, access_level: access });
+    if (await this.work.run(this.inWords(what, name), this.say(member ? 'changed' : 'added', { name }))) this.editing.set(null);
   }
 
-  private reload(id: string): void {
-    forkJoin({ members: this.team.members(id), roles: this.team.roles(), users: this.team.users() }).subscribe({
-      next: r => {
-        this.members.set(r.members);
-        this.roles.set(r.roles);
-        this.users.set(r.users);
-      },
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e) || null),
-    });
+  protected async remove(member: TeamMember): Promise<void> {
+    const [id, name] = [this.recordId(), this.nameOf(member)];
+    if (!id || !await this.dialogs.confirm({ message: this.say('removeAsk', { name }), confirmText: this.say('removeGo'), variant: 'danger' })) return;
+    await this.work.run(this.team.removeMember(id, member.id), this.say('removed', { name }), this.say('ownerStays'));
   }
 
-  userLabel(m: TeamMember): string {
-    return (m.user_ref && this.userNames().get(m.user_ref)) ?? m.user_ref ?? m.partner_contact_ref ?? '';
-  }
+  protected want(role: string, on: boolean): void { this.wanted.update(all => (on ? [...all, role] : all.filter(one => one !== role))); }
 
-  roleLabel(m: TeamMember): string {
-    return (m.team_role_ref && this.roleNames().get(m.team_role_ref)) ?? '';
-  }
-
-  accessKey(level: string | null): string {
-    return level === 'edit' ? 'xrm.sales.team.accessEdit' : 'xrm.sales.team.accessRead';
-  }
-
-  add(): void {
+  protected async copy(): Promise<void> {
     const id = this.recordId();
-    const user = this.newUser();
-    const role = this.newRole();
-    if (!id || !user || !role) {
-      this.error.set(this.lang.translate('xrm.sales.team.pickBoth'));
-      return;
-    }
-    this.run(this.team.addMember(id, { user_ref: user, team_role_ref: role, access_level: this.newAccess() }), id);
+    if (!id) return;
+    await this.work.run(this.team.copyAccountTeam(id, [...this.wanted()]), ({ added, skipped }) =>
+      [this.say('copied', { count: added }), skipped ? this.say('leftOut', { count: skipped }) : ''].filter(Boolean).join(' '));
+    this.copying.set(false);
   }
 
-  remove(member: TeamMember): void {
-    const id = this.recordId();
-    if (id) this.run(this.team.removeMember(id, member.id), id);
+  /** The one refusal somebody can do something about, in words. */
+  private inWords<T>(what: Observable<T>, name: string): Observable<T> {
+    return what.pipe(catchError((error: ApiError) => throwError((): ApiError => (
+      error.message?.startsWith('access_above_role') ? { ...error, message: this.say('accessAboveRole', { name }) } : error))));
   }
 
-  copy(): void {
-    const id = this.recordId();
-    const roles = this.copyRoles().split(',').map(r => r.trim()).filter(r => r.length > 0);
-    if (!id || roles.length === 0) return;
-    this.busy.set(true);
-    this.error.set(null);
-    this.team.copyAccountTeam(id, roles).subscribe({
-      next: r => {
-        this.busy.set(false);
-        this.notice.set(this.lang.translate('xrm.sales.team.copied', { added: r.added, skipped: r.skipped }));
-        this.reload(id);
-      },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(this.lang.errorText(e) || null);
-      },
-    });
-  }
-
-  private run(call: Observable<unknown>, id: string): void {
-    this.busy.set(true);
-    this.error.set(null);
-    this.notice.set(null);
-    call.subscribe({
-      next: () => {
-        this.busy.set(false);
-        this.newUser.set('');
-        this.reload(id);
-      },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(this.lang.errorText(e) || null);
-      },
-    });
-  }
+  private say(key: string, values?: Record<string, string | number>): string { return this.lang.translate(`xrm.sales.team.${key}`, values); }
 }

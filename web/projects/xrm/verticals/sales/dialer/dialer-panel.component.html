@@ -1,0 +1,68 @@
+<section class="page-stack" data-testid="dp">
+  <base-page-header [heading]="listName() || ('salesDialer.title' | translate)" [lead]="'salesDialer.lead' | translate" [crumb]="'salesDialer.lists' | translate" crumbLink="/xrm/entity/call_list/list" />
+  @if (failed(); as text) {
+    <base-message kind="error" [text]="text" (retry)="loadList(id())" />
+  } @else {
+    @if (error(); as text) { <p class="notice" data-tone="danger" role="alert" data-failed><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+    <div [class.with-aside]="script().length">
+      <div>
+        @if (phase() === 'idle') {
+          <base-message kind="empty" icon="las la-phone" [heading]="'salesDialer.ready' | translate" [text]="'salesDialer.readyText' | translate: { count: countdownSeconds(), time: seconds(countdownSeconds()) }">
+            <button type="button" class="btn btn-primary" data-testid="dp-start" [disabled]="busy()" (click)="next()">{{ 'salesDialer.start' | translate }}</button>
+          </base-message>
+        } @else if (phase() === 'done') {
+          <base-message kind="empty" icon="las la-check-circle" [heading]="'salesDialer.done' | translate" [text]="'salesDialer.doneText' | translate" data-testid="dp-done">
+            <a class="btn btn-primary" routerLink="/xrm/entity/call_list/list">{{ 'salesDialer.lists' | translate }}</a>
+          </base-message>
+        } @else if (member(); as m) {
+          <section class="card field-stack" data-testid="dp-member">
+            <div class="who">
+              <h2><a class="cell-link" [routerLink]="['/xrm/entity', m.entity_name, 'form']" [queryParams]="{ id: m.record_id }" target="_blank">{{ preview().name || ('names.unnamed' | translate) }}</a></h2>
+              @if (preview().detail; as detail) { <p class="muted" dir="auto">{{ detail }}</p> }
+              @if (m.phone) { <p><span dir="ltr" class="dp-phone">{{ m.phone }}</span></p> }
+              @else { <p class="notice" data-tone="warning"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'salesDialer.noPhone' | translate }}</p> }
+            </div>
+
+            @if (phase() === 'countdown') {
+              <p class="count" role="timer" data-testid="dp-countdown">{{ (paused() ? 'salesDialer.pausedAt' : 'salesDialer.callingIn') | translate: { time: seconds(remaining()) } }}</p>
+              <div class="btn-row">
+                <button type="button" class="btn btn-primary" data-testid="dp-now" [disabled]="busy()" (click)="dialNow()"><i class="las la-phone" aria-hidden="true"></i>{{ 'salesDialer.callNow' | translate }}</button>
+                <button type="button" class="btn" data-testid="dp-pause" (click)="togglePause()">{{ (paused() ? 'salesDialer.resume' : 'salesDialer.pause') | translate }}</button>
+                <button type="button" class="btn" data-testid="dp-snooze" [disabled]="busy()" (click)="record('call_back_later')">{{ 'salesDialer.outcomes.call_back_later' | translate }}</button>
+                <button type="button" class="btn" data-testid="dp-skip" [disabled]="busy()" (click)="skip()">{{ 'salesDialer.skip' | translate }}</button>
+              </div>
+            } @else {
+              @if (m.phone && !askOutcome()) { <p class="muted" role="status">{{ (native.isNative() ? 'salesDialer.callingHere' : 'salesDialer.calling') | translate }}</p> }
+              <fieldset class="bare" [attr.data-testid]="askOutcome() ? 'dp-ask-outcome' : null">
+                <legend>{{ 'salesDialer.howDidItGo' | translate }}</legend>
+                <div class="btn-row">
+                  @for (one of outcomes; track one) {
+                    <button type="button" class="btn" [attr.data-outcome]="one" [disabled]="busy()" (click)="record(one)">{{ 'salesDialer.outcomes.' + one | translate }}</button>
+                  }
+                  <button type="button" class="btn-link" data-testid="dp-skip" [disabled]="busy()" (click)="skip()">{{ 'salesDialer.skip' | translate }}</button>
+                </div>
+              </fieldset>
+              @if (voicemailEnabled() && call()) {
+                <div class="field">
+                  <label for="dp-message">{{ 'salesDialer.voicemailUrl' | translate }}</label>
+                  <div class="with-buttons">
+                    <input id="dp-message" class="grow" type="url" dir="ltr" [value]="voicemailUrl()" (input)="voicemailUrl.set($any($event.target).value)" />
+                    <button type="button" class="btn" data-testid="dp-voicemail" [disabled]="busy() || !voicemailUrl().trim()" (click)="dropVoicemail()">{{ 'salesDialer.dropVoicemail' | translate }}</button>
+                  </div>
+                </div>
+              }
+            }
+          </section>
+        } @else { <base-message kind="loading" [rows]="3" /> }
+      </div>
+      @if (script().length) {
+        <aside class="card" [attr.aria-label]="'salesDialer.script' | translate">
+          <h2>{{ 'salesDialer.script' | translate }}</h2>
+          <ol class="says">
+            @for (step of script(); track $index) { <li dir="auto"><strong>{{ step.title }}</strong>@if (step.guidance) { <p class="muted">{{ step.guidance }}</p> }</li> }
+          </ol>
+        </aside>
+      }
+    </div>
+  }
+</section>

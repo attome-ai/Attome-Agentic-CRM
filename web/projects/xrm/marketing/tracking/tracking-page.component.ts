@@ -1,14 +1,20 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { ATTOME_CONFIG, ApiError, LangService, LocalNumberPipe, TranslatePipe } from '@attome/base';
-import { DataColumn, DataTableComponent, MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ATTOME_CONFIG, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { CellDirective, CopyComponent, type DataColumn, DataTableComponent, MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { AddRecordComponent } from '@attome/xrm/core/entity/pickers';
 import { AppMissingComponent } from '@attome/xrm/core/generic/components';
-import { catchError, of } from 'rxjs';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
 
-import { LiveVisitor, ReportRow, TrackedSite, TrackingReport, TrackingService } from './tracking.service';
+import { type LiveVisitor, type ReportRow, TrackingService } from './tracking.service';
 
-/** The snippet that loads the tracking script for `siteKey` from `base`. Pure. */
+const PERIODS = [7, 30, 90] as const;
+/** How often the page looks who is on the site now. */
+const LIVE_EVERY_MS = 30_000;
+
+/** The line that loads the tracking script for `siteKey` from `base`. Pure. */
 export function embedSnippet(base: string, siteKey: string): string {
   const origin = base.replace(/\/+$/, '');
   return `<script async src="${origin}/api/v1/track/script.js?site=${encodeURIComponent(siteKey)}"></script>`;
@@ -20,219 +26,153 @@ export function barShares(rows: readonly ReportRow[]): number[] {
   return rows.map(r => (top > 0 ? Math.round((r.visits * 100) / top) : 0));
 }
 
-/** One top list as the template draws it. */
-interface TopList {
-  key: 'sources' | 'landingPages' | 'campaigns';
-  rows: { label: string; visits: number; share: number }[];
-}
-
 /**
- * Website tracking (roadmap E14-T12): for one tracked site, the embed code
- * to paste on its pages, its visits over a period (how many, how many by a
- * known contact or lead, the top sources, landing pages and campaigns) and
- * who is on the site now. Sites themselves are records with their own form;
- * without one the page offers to add it. Reads `POST /api/v1/query/execute`
- * for the sites, `GET /api/v1/marketing/tracking/report` and
- * `GET /api/v1/marketing/tracking/live`, all gated on
- * `marketing_tracked_site.read`. Arabic mirrors the layout; URLs and code
- * stay left to right.
+ * Website tracking (roadmap E14-T12): for one tracked site, its visits over a
+ * period (how many, how many by people known here, where they came from, where
+ * they arrived and by which campaign), who is on the site now, and the line of
+ * code for its pages. While nobody has visited, the code comes first. The sites
+ * themselves are records; without one the page offers to add it.
  */
 @Component({
   selector: 'xrm-tracking-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AddRecordComponent, AppMissingComponent, DataTableComponent, LocalNumberPipe, MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
+  imports: [AddRecordComponent, AppMissingComponent, CellDirective, CopyComponent, DataTableComponent, MessageComponent, NgTemplateOutlet, PageHeaderComponent, RecordNameComponent, RouterLink, TranslatePipe],
   template: `
-    <section class="page-stack" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'">
+    <section class="page-stack">
       <base-page-header [heading]="'marketingTracking.title' | translate" [lead]="'marketingTracking.lead' | translate">
-        @if (sites()?.length) {
-          <label class="inline-field"><span>{{ 'marketingTracking.site' | translate }}</span>
-            <select data-testid="tp-site" (change)="pickSite($event)">
-              @for (s of sites(); track s.site_key) { <option [value]="s.site_key" [selected]="s.site_key === siteKey()">{{ s.name ?? s.site_key }}</option> }
-            </select>
-          </label>
-          <label class="inline-field"><span>{{ 'marketingTracking.window' | translate }}</span>
-            <select data-testid="tp-days" (change)="pickDays($event)">
-              @for (d of windows; track d) { <option [value]="d" [selected]="d === days()">{{ 'marketingTracking.lastDays' | translate: { n: d } }}</option> }
-            </select>
-          </label>
-          <a class="btn" routerLink="/xrm/entity/marketing_tracked_site/list">{{ 'marketingTracking.manageSites' | translate }}</a>
-        }
+        @if (shown()) { <a class="btn" routerLink="/xrm/entity/marketing_tracked_site/list">{{ 'marketingTracking.manageSites' | translate }}</a> }
       </base-page-header>
 
-      @if (missing()) {
+      @if (sites.problem()?.status === 404) {
         <xrm-app-missing />
-      } @else if (failed(); as message) {
-        <base-message kind="error" [text]="message" (retry)="load()" />
-      } @else if (sites() === null) {
+      } @else if (sites.error(); as text) {
+        <base-message kind="error" [text]="text" (retry)="turn.set(turn() + 1)" />
+      } @else if (!sites.value()) {
         <base-message kind="loading" [rows]="4" />
-      } @else if (!sites()!.length) {
-        <base-message kind="empty" icon="las la-globe" [heading]="'marketingTracking.noSites' | translate" [text]="'marketingTracking.noSitesText' | translate" data-testid="tp-no-sites">
-          <xrm-add-record entity="marketing_tracked_site" testId="tp-add-site">{{ 'marketingTracking.addSite' | translate }}</xrm-add-record>
-        </base-message>
-      } @else {
-        @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
-        @if (report(); as r) {
+      } @else if (shown(); as site) {
+        <div class="filter-bar">
+          @if (sites.value()!.length > 1) {
+            <select data-testid="tp-site" [attr.aria-label]="'marketingTracking.site' | translate" (change)="go({ site: $any($event.target).value })">
+              @for (one of sites.value(); track one.site_key) { <option [value]="one.site_key" [selected]="one.site_key === site.site_key">{{ one.name ?? one.site_key }}</option> }
+            </select>
+          }
+          <div class="seg" role="group" [attr.aria-label]="'marketingTracking.window' | translate">
+            @for (one of periods; track one) { <button type="button" [attr.data-days]="one" [attr.aria-pressed]="length() === one" (click)="go({ days: one === 30 ? null : one })">{{ 'marketingTracking.lastDays' | translate: { n: format.number(one) } }}</button> }
+          </div>
+        </div>
+        @if (!site.enabled) { <p class="notice" data-tone="warning" data-testid="tp-off"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'marketingTracking.off' | translate }}</p> }
+
+        @if (report.error(); as text) {
+          <base-message kind="error" [text]="text" (retry)="turn.set(turn() + 1)" />
+        } @else if (report.value(); as r) {
+          @if (!r.visits) { <ng-container [ngTemplateOutlet]="code" /> }
           <div class="figures" data-testid="tp-totals">
-            <div class="figure"><span class="figure-name">{{ 'marketingTracking.visits' | translate }}</span><span class="figure-value">{{ r.visits | localNumber }}</span></div>
-            <div class="figure"><span class="figure-name">{{ 'marketingTracking.identified' | translate }}</span><span class="figure-value">{{ r.identified | localNumber }}</span></div>
-            <div class="figure"><span class="figure-name">{{ 'marketingTracking.live' | translate }}</span><span class="figure-value">{{ live().length | localNumber }}</span></div>
+            <div class="figure"><span class="figure-name">{{ 'marketingTracking.visits' | translate }}</span><span class="figure-value">{{ format.number(r.visits) }}</span></div>
+            <div class="figure"><span class="figure-name">{{ 'marketingTracking.identified' | translate }}</span><span class="figure-value">{{ format.number(r.identified) }}</span></div>
+            <div class="figure"><span class="figure-name">{{ 'marketingTracking.live' | translate }}</span><span class="figure-value">{{ live.value() ? format.number(live.value()!.length) : '—' }}</span></div>
           </div>
-          <div class="tp-lists">
-            @for (list of lists(); track list.key) {
-              <section class="card" [attr.data-testid]="'tp-' + list.key">
-                <h2>{{ 'marketingTracking.' + list.key | translate }}</h2>
-                @if (list.rows.length) {
-                  <ul>
-                    @for (row of list.rows; track row.label) {
-                      <li>
-                        <span class="tp-label" dir="ltr" [title]="row.label">{{ row.label }}</span><span class="tp-count">{{ row.visits | localNumber }}</span>
-                        <span class="tp-bar" aria-hidden="true"><span [style.inline-size.%]="row.share"></span></span>
-                      </li>
-                    }
-                  </ul>
-                } @else { <p class="muted">{{ 'marketingTracking.noData' | translate }}</p> }
-              </section>
-            }
-          </div>
-        }
+          @if (r.visits) {
+            <div class="card-grid">
+              @for (list of lists(); track list.key) {
+                <section class="card" [attr.data-testid]="'tp-' + list.key">
+                  <h2>{{ 'marketingTracking.' + list.key | translate }}</h2>
+                  @if (list.rows.length) {
+                    <ul class="bars">
+                      @for (row of list.rows; track row.label) {
+                        <li><span class="bar-name" dir="ltr" [title]="row.label">{{ row.label }}</span><span class="num">{{ format.number(row.visits) }}</span><span class="bar" aria-hidden="true"><span [style.inline-size.%]="row.share"></span></span></li>
+                      }
+                    </ul>
+                  } @else { <p class="muted">{{ 'marketingTracking.none.' + list.key | translate }}</p> }
+                </section>
+              }
+            </div>
+          }
+        } @else { <base-message kind="loading" [rows]="4" /> }
 
-        <section aria-labelledby="tp-live-title">
-          <div class="section-header">
-            <h2 id="tp-live-title">{{ 'marketingTracking.live' | translate }}</h2>
-            <button type="button" class="btn btn-sm" data-testid="tp-refresh" (click)="refreshLive()"><i class="las la-sync" aria-hidden="true"></i>{{ 'marketingTracking.refresh' | translate }}</button>
-          </div>
-          <base-data-table [label]="'marketingTracking.live' | translate" [columns]="columns()" [rows]="live()" rowKey="session_id" testId="tp-live"
-                           [emptyHeading]="'marketingTracking.noLive' | translate" />
+        <section class="page-stack">
+          <h2>{{ 'marketingTracking.live' | translate }}</h2>
+          <base-data-table testId="tp-live" rowKey="session_id" sort="-last_seen_at" [columns]="columns()" [rows]="live.value()" [error]="live.error()" [label]="'marketingTracking.live' | translate" [emptyHeading]="'marketingTracking.noLive' | translate" (retry)="turn.set(turn() + 1)">
+            <ng-template [baseCell]="live.value()" column="visitor" let-row>
+              @if (row.contact_ref) { <xrm-record-name entity="contact" [id]="row.contact_ref" link /> }
+              @else if (row.lead_ref) { <xrm-record-name entity="lead" [id]="row.lead_ref" link /> }
+              @else { <span class="muted">{{ 'marketingTracking.anonymous' | translate }}</span> }
+            </ng-template>
+          </base-data-table>
         </section>
-
-        <section class="card" aria-labelledby="tp-embed-title">
-          <div class="section-header">
-            <h2 id="tp-embed-title">{{ 'marketingTracking.embed' | translate }}</h2>
-            <button type="button" class="btn btn-sm" data-testid="tp-copy" (click)="copy()">
-              <i [class]="copied() ? 'las la-check' : 'las la-copy'" aria-hidden="true"></i>{{ (copied() ? 'marketingTracking.copied' : 'marketingTracking.copy') | translate }}
-            </button>
-          </div>
-          <p class="muted">{{ 'marketingTracking.embedHint' | translate }}</p>
-          <pre dir="ltr" data-testid="tp-snippet"><code>{{ snippet() }}</code></pre>
-        </section>
+        @if (report.value()?.visits) { <ng-container [ngTemplateOutlet]="code" /> }
+      } @else {
+        <base-message kind="empty" icon="las la-globe" [heading]="'marketingTracking.noSites' | translate" [text]="'marketingTracking.noSitesText' | translate" data-testid="tp-no-sites">
+          <xrm-add-record main entity="marketing_tracked_site" testId="tp-add-site">{{ 'marketingTracking.addSite' | translate }}</xrm-add-record>
+        </base-message>
       }
     </section>
+
+    <ng-template #code>
+      <section class="card field-stack">
+        <div class="section-header"><h2>{{ 'marketingTracking.embed' | translate }}</h2><base-copy [text]="snippet()" /></div>
+        <p class="hint">{{ 'marketingTracking.embedHint' | translate }}</p>
+        <pre dir="ltr" tabindex="0" data-testid="tp-snippet">{{ snippet() }}</pre>
+      </section>
+    </ng-template>
   `,
-  styles: [`
-    pre { margin: .75rem 0 0; padding: .75rem; overflow-x: auto; border-radius: var(--radius); background: var(--color-surface-muted); }
-    .tp-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; }
-    .tp-lists .card { margin: 0; }
-    .tp-lists ul { display: grid; gap: .625rem; margin: 0; padding: 0; list-style: none; }
-    .tp-lists li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .75rem; }
-    .tp-label { overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
-    .tp-count { font-variant-numeric: tabular-nums; }
-    .tp-bar { grid-column: 1 / -1; block-size: 6px; border-radius: 3px; background: var(--color-surface-muted); }
-    .tp-bar > span { display: block; block-size: 100%; border-radius: 3px; background: var(--color-accent); }
-  `],
+  styles: `
+    h2 { margin: 0; }
+    .card > h2 { margin-block-end: .75rem; }
+    .bars { display: grid; gap: .625rem; margin: 0; padding: 0; list-style: none; }
+    .bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .75rem; }
+    .bar-name { overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+    .bar { grid-column: 1 / -1; block-size: 6px; border-radius: 3px; background: var(--color-surface-muted); }
+    .bar > span { display: block; block-size: 100%; border-radius: 3px; background: var(--color-accent); }
+  `,
 })
 export class TrackingPageComponent {
   private readonly service = inject(TrackingService);
-  private readonly config = inject(ATTOME_CONFIG);
-  protected readonly lang = inject(LangService);
-  protected readonly windows = [7, 30, 90];
+  private readonly lang = inject(LangService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly origin = inject(ATTOME_CONFIG).apiUrl || location.origin;
+  protected readonly format = inject(LocalFormat);
 
-  /** Null while they are read. */
-  readonly sites = signal<TrackedSite[] | null>(null);
-  readonly siteKey = signal('');
-  readonly days = signal(30);
-  readonly report = signal<TrackingReport | null>(null);
-  readonly live = signal<LiveVisitor[]>([]);
-  readonly copied = signal(false);
-  readonly error = signal<string | null>(null);
-  /** Why the sites could not be read. */
-  readonly failed = signal<string | null>(null);
-  /** The app this page belongs to is not installed here. */
-  readonly missing = signal(false);
+  readonly site = input<string>();
+  readonly days = input<string>();
 
-  readonly snippet = computed(() =>
-    this.siteKey() ? embedSnippet(this.config.apiUrl || globalThis.location?.origin || '', this.siteKey()) : '');
+  protected readonly periods = PERIODS;
+  protected readonly length = computed(() => PERIODS.find(one => String(one) === this.days()) ?? 30);
+  protected readonly turn = signal(0);
+  private readonly tick = signal(0);
 
-  protected readonly lists = computed<TopList[]>(() => {
-    const r = this.report();
+  protected readonly sites = answerTo(() => ({ turn: this.turn() }), () => this.service.sites());
+  protected readonly shown = computed(() => { const all = this.sites.value() ?? []; return all.find(one => one.site_key === this.site()) ?? all.find(one => one.enabled) ?? all.at(0) ?? null; });
+  private readonly key = computed(() => this.shown()?.site_key ?? null);
+  protected readonly report = answerTo(() => { const site = this.key(); return site ? { site, days: this.length(), turn: this.turn() } : null; }, ({ site, days }) => this.service.report(site, days));
+  protected readonly live = answerTo(() => { const site = this.key(); return site ? { site, turn: this.turn(), tick: this.tick() } : null; }, ({ site }) => this.service.live(site));
+
+  protected readonly snippet = computed(() => embedSnippet(this.origin, this.key() ?? ''));
+  protected readonly lists = computed(() => {
+    const r = this.report.value();
     if (!r) return [];
-    const list = (key: TopList['key'], rows: ReportRow[]): TopList => {
-      const shares = barShares(rows);
-      return { key, rows: rows.map((row, i) => ({ ...row, share: shares[i] })) };
-    };
-    return [list('sources', r.sources), list('landingPages', r.landing_pages), list('campaigns', r.campaigns)];
+    const shares = (rows: readonly ReportRow[]) => { const all = barShares(rows); return rows.map((row, i) => ({ ...row, share: all[i] })); };
+    return [{ key: 'sources', rows: shares(r.sources) }, { key: 'landingPages', rows: shares(r.landing_pages) }, { key: 'campaigns', rows: shares(r.campaigns) }];
   });
-
   protected readonly columns = computed<DataColumn<LiveVisitor>[]>(() => [
-    { key: 'current_url', label: this.lang.translate('marketingTracking.page') },
-    { key: 'visitor', label: this.lang.translate('marketingTracking.visitor'), value: v => this.lang.translate(v.contact_ref || v.lead_ref ? 'marketingTracking.known' : 'marketingTracking.anonymous') },
-    { key: 'page_count', label: this.lang.translate('marketingTracking.pages'), kind: 'number' },
-    { key: 'last_seen_at', label: this.lang.translate('marketingTracking.lastSeen'), kind: 'ago' },
+    { key: 'visitor', label: this.say('visitor'), sortable: false },
+    { key: 'current_url', label: this.say('page') },
+    { key: 'page_count', label: this.say('pages'), kind: 'number' },
+    { key: 'last_seen_at', label: this.say('lastSeen'), kind: 'ago' },
   ]);
 
   constructor() {
-    this.load();
-  }
-
-  load(): void {
-    this.failed.set(null);
-    this.service.sites().subscribe({
-      next: sites => {
-        this.sites.set(sites);
-        const first = sites.find(s => s.enabled) ?? sites[0];
-        if (first) this.select(first.site_key);
-      },
-      error: (e: ApiError) => {
-        if (e.status === 404) this.missing.set(true);
-        else this.failed.set(this.lang.errorText(e));
-      },
+    effect(onCleanup => {
+      if (!this.key() || this.live.loading()) return;
+      const timer = setTimeout(() => this.tick.update(tick => tick + 1), LIVE_EVERY_MS);
+      onCleanup(() => clearTimeout(timer));
     });
   }
 
-  protected pickSite(event: Event): void {
-    this.select((event.target as HTMLSelectElement).value);
+  protected go(queryParams: Record<string, string | number | null>): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: 'merge' });
   }
 
-  protected pickDays(event: Event): void {
-    this.days.set(Number((event.target as HTMLSelectElement).value) || 30);
-    this.loadReport();
-  }
-
-  /** Shows `siteKey`'s embed code, report and live visitors. */
-  select(siteKey: string): void {
-    this.siteKey.set(siteKey);
-    this.copied.set(false);
-    this.loadReport();
-    this.refreshLive();
-  }
-
-  refreshLive(): void {
-    const site = this.siteKey();
-    if (!site) return;
-    this.service.live(site).pipe(catchError(e => this.fail(e, [] as LiveVisitor[]))).subscribe(v => this.live.set(v));
-  }
-
-  copy(): void {
-    const text = this.snippet();
-    if (!text) return;
-    const clipboard = globalThis.navigator?.clipboard;
-    if (!clipboard) return;
-    clipboard.writeText(text).then(
-      () => this.copied.set(true),
-      () => this.copied.set(false),
-    );
-  }
-
-  private loadReport(): void {
-    const site = this.siteKey();
-    if (!site) return;
-    this.service.report(site, this.days())
-      .pipe(catchError(e => this.fail(e, null)))
-      .subscribe(r => this.report.set(r));
-  }
-
-  private fail<T>(e: unknown, fallback: T) {
-    this.error.set(this.lang.errorText(e as ApiError));
-    return of(fallback);
-  }
+  private say(key: string): string { return this.lang.translate(`marketingTracking.${key}`); }
 }

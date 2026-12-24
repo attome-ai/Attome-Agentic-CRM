@@ -5,20 +5,18 @@ import { DialogService } from '@attome/base/dialog';
 import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import type { EntitySchema, FieldSchema } from '@attome/xrm';
 import { AdminService, ChangesetContextService } from '@attome/xrm/core/admin/data';
-import { EntityService, fieldShape, targetOf } from '@attome/xrm/core/entity/data';
+import { EntityService } from '@attome/xrm/core/entity/data';
 import { ConditionWords, ConditionsComponent, isTechnical } from '@attome/xrm/core/entity/list';
 import { TypePickerComponent } from '@attome/xrm/core/entity/pickers';
 import { type DayClock, asSet, conditionFields } from '@attome/xrm/core/entity/shared';
 import { isLockedLayer } from '@attome/xrm/core/generic/components';
 import { QueryAdminService, type QueryDetail } from '@attome/xrm/core/query/data';
+import {
+  AddColumnComponent, BUILDER_FUNCS, type BuilderAggregate, type BuilderFunc, type BuilderGroup, type BuilderState, type ColumnField, DATE_BUCKETS, QueryColumns,
+  type ResultColumn, ResultTableComponent, aliasesOf, buildSpec, emptyState, everyRecordColumns, stateFromFilter, stateFromSpec, totalsOf,
+} from '@attome/xrm/core/query/parts';
 import { EntityNames } from '@attome/xrm/core/shipped-names';
 import { firstValueFrom } from 'rxjs';
-import { AddColumnComponent, type ColumnField, columnField, everyRecordColumns } from '../add-column.component';
-import { type ResultColumn, ResultTableComponent } from '../result-table.component';
-import {
-  BUILDER_FUNCS, type BuilderAggregate, type BuilderFunc, type BuilderGroup, type BuilderState, DATE_BUCKETS, type DateBucket, aliasesOf, buildSpec,
-  emptyState, stateFromFilter, stateFromSpec, totalsOf,
-} from './query-builder.model';
 
 type Row = Readonly<Record<string, unknown>>;
 /** `POST /api/v1/query/run`: rows with a cursor, or groups with their figures. */
@@ -26,9 +24,6 @@ interface RunAnswer { items?: Row[]; next_cursor?: string | null; groups?: { key
 interface Result { columns: ResultColumn[]; rows: Row[]; more: boolean }
 /** `search.parse_filter`'s outcome. */
 interface ParseOutcome { status: string; result?: { status?: string; filter?: { entity: string; where?: unknown } } }
-
-const FIGURES: ReadonlySet<string | null | undefined> = new Set(['number', 'currency']);
-const DAYS: ReadonlySet<string | null | undefined> = new Set(['date', 'date_time']);
 
 /**
  * A14-T3: a query made by choosing: a record type, its columns (also those of
@@ -57,6 +52,7 @@ export class QueryBuilderComponent {
   private readonly sdk = inject(SdkService);
   private readonly api = inject(QueryAdminService);
   private readonly entities = inject(EntityService);
+  private readonly columns = inject(QueryColumns);
   private readonly admin = inject(AdminService);
   private readonly names = inject(EntityNames);
   private readonly words = inject(ConditionWords);
@@ -114,7 +110,7 @@ export class QueryBuilderComponent {
     const kept = this.sorts();
     return [
       ...this.narrowable().filter(field => kept.has(field.name)).map(field => ({ name: field.name, label: field.display_name || field.name })),
-      ...everyRecordColumns(this.lang).filter(({ shape }) => DAYS.has(shape.type)),
+      ...everyRecordColumns(this.lang).filter(({ shape }) => shape.type === 'date_time'),
     ];
   });
 
@@ -165,7 +161,7 @@ export class QueryBuilderComponent {
   /** Shows this state, once the fields it names are known. */
   private async take(state: BuilderState): Promise<void> {
     const schema = await firstValueFrom(this.entities.getSchema(state.entity));
-    const linked = await this.linkedColumns(schema, state.select.filter(name => name.includes('.')));
+    const linked = await this.columns.linked(schema, state.select.filter(name => name.includes('.')));
     this.schema.set(schema);
     this.linked.set(linked);
     this.result.set(null);
@@ -175,25 +171,6 @@ export class QueryBuilderComponent {
       // Then only the days every record has are offered.
       error: () => this.sorts.set(new Set()),
     });
-  }
-
-  /** What the fields of linked records are called: each path is followed through its links. */
-  private async linkedColumns(schema: EntitySchema, paths: readonly string[]): Promise<Map<string, ColumnField>> {
-    const found = new Map<string, ColumnField>();
-    for (const path of paths) {
-      let [from, link] = [schema, null as { name: string; label: string } | null];
-      for (const step of path.split('.')) {
-        const field = from.fields.find(one => one.name === step);
-        if (!field) break;
-        const column = columnField(field, link);
-        if (column.name === path) { found.set(path, column); break; }
-        const target = targetOf(field);
-        if (!target) break;
-        link = { name: column.name, label: column.label };
-        from = await firstValueFrom(this.entities.getSchema(target));
-      }
-    }
-    return found;
   }
 
   // ── choosing ───────────────────────────────────────────────────────────
@@ -233,26 +210,12 @@ export class QueryBuilderComponent {
   }
   removeAggregate(at: number): void { this.update({ aggregates: this.state().aggregates.filter((_, i) => i !== at) }); }
 
-  protected isDate(name: string): boolean { return DAYS.has(this.shapeOf(name)?.type); }
-
-  /** The fields a figure can be worked out from. */
-  protected measurable(func: BuilderFunc): readonly FieldSchema[] {
-    switch (func) {
-      case 'sum':
-      case 'avg': return this.narrowable().filter(field => FIGURES.has(fieldShape(field).type));
-      case 'min':
-      case 'max': return this.narrowable().filter(field => FIGURES.has(fieldShape(field).type) || DAYS.has(fieldShape(field).type));
-      default: return this.narrowable();
-    }
-  }
+  protected isDate(name: string): boolean { return this.columns.isDay(name, this.fields()); }
+  protected measurable(func: BuilderFunc): readonly FieldSchema[] { return this.columns.measurable(func, this.narrowable()); }
 
   protected typeName(entity: string): string { return this.names.label(entity); }
 
-  protected columnOf(name: string): ColumnField {
-    const field = this.fieldOf(name);
-    return (field && columnField(field)) ?? this.linked().get(name) ?? everyRecordColumns(this.lang).find(one => one.name === name)
-      ?? { name, label: name.replaceAll('_', ' '), shape: { name } };
-  }
+  protected columnOf(name: string): ColumnField { return this.columns.of(name, this.fields(), this.linked()); }
 
   // ── a sentence ─────────────────────────────────────────────────────────
   async ask(): Promise<void> {
@@ -301,37 +264,9 @@ export class QueryBuilderComponent {
     return { columns: names.map(name => this.columnOf(name)), rows: items, more: !!next_cursor };
   }
 
-  /** The columns of a table of totals: each group, then each figure. */
   private totalColumns(): ResultColumn[] {
     const { groups, aggregates } = totalsOf(this.state());
-    const aliases = aliasesOf(aggregates);
-    return [
-      ...groups.map(({ field, bucket }): ResultColumn => {
-        const column = this.columnOf(field);
-        return bucket ? { ...column, say: value => this.period(value, bucket) } : column;
-      }),
-      ...aggregates.map(({ func, field }, i): ResultColumn => {
-        const of = field ? this.columnOf(field) : null;
-        const counts = func === 'count' || func === 'count_distinct';
-        const label = this.lang.translate('queryBuilder.totalOf', {
-          func: this.lang.translate(`queryBuilder.funcs.${func}`), field: of?.label ?? this.lang.translate('queryBuilder.records'),
-        });
-        return { name: aliases[i], label, shape: counts || !of ? { name: aliases[i], type: 'number' } : of.shape };
-      }),
-    ];
-  }
-
-  /** The stretch of time a group stands for, by its first day. */
-  private period(value: unknown, bucket: DateBucket): string {
-    const day = typeof value === 'string' ? value.slice(0, 10) : '';
-    if (!day) return '';
-    const [year, month] = day.split('-');
-    switch (bucket) {
-      case 'month': return this.format.month(day);
-      case 'quarter': return this.lang.translate('queryBuilder.quarterOf', { quarter: Math.ceil(Number(month) / 3), year });
-      case 'year': return year;
-      default: return this.format.day(day);
-    }
+    return this.columns.totals(groups, aggregates, name => this.columnOf(name));
   }
 
   // ── saving ─────────────────────────────────────────────────────────────
@@ -363,11 +298,6 @@ export class QueryBuilderComponent {
   }
 
   private fieldOf(name: string): FieldSchema | undefined { return this.fields().find(field => field.name === name); }
-  private shapeOf(name: string) {
-    const field = this.fieldOf(name);
-    return field && fieldShape(field);
-  }
-
   private clock(): DayClock {
     return { today: this.format.today(), startOf: day => this.format.at(day).toISOString() };
   }

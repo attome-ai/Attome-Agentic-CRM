@@ -800,13 +800,6 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/callintel').then(m => m.CallPageComponent),
           },
           {
-            // F11-T13 — a revenue contract change's preview, then apply or
-            // discard (the id is the `contract_change` record's).
-            path: 'revrec/changes/:changeId',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/ledger/revrec').then(m => m.RevrecChangePreviewComponent),
-          },
-          {
             // M72: how full each person's weeks are.
             path: 'resources/capacity',
             canActivate: [authGuard],
@@ -1142,12 +1135,6 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/sales/sequences').then(m => m.SequenceBuilderComponent),
           },
           {
-            // E10-T2: build a marketing form and copy its embed snippet.
-            path: 'marketing/forms/:id',
-            canActivate: [authGuard],
-            loadComponent: () => import('@attome/xrm/marketing/forms').then(m => m.FormBuilderComponent),
-          },
-          {
             // E2-T1: the emails that campaigns and journeys send, and the designer of one (`new` for a fresh one).
             path: 'marketing/email-designer',
             providers: [provideLayerCatalog(
@@ -1393,6 +1380,13 @@ export const xrmShellRoutes: Routes = [
             canDeactivate: [keepsUnsavedWork],
             runGuardsAndResolvers: 'paramsOrQueryParamsChange',
             loadComponent: () => import('@attome/xrm/core/security').then(m => m.RoleFormComponent),
+          },
+          {
+            // F11-T13 — so has a contract change: what it does to every open
+            // month, to be applied or discarded.
+            path: 'entity/contract_change/form',
+            canActivate: [authGuard],
+            loadComponent: () => import('@attome/xrm/ledger/revrec').then(m => m.ContractChangeComponent),
           },
           // AB4-T1 — the reliability engine's pages (`/xrm/ops/**`), one lazy
           // chunk; the server answers only with the `ops` module on.

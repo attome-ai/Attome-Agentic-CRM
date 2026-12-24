@@ -5,7 +5,7 @@ import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { testChoice, testColumn, testField, testLink } from '../../../../../testing/list';
 import { pageProviders } from '../../../../../testing/page-providers';
-import { AddColumnComponent } from '../../../editor/add-column.component';
+import { AddColumnComponent } from '@attome/xrm/core/query/parts';
 import { ViewEditorComponent } from './view-editor.component';
 
 const SQL = 'SELECT id, created_at, name, stage FROM deal WHERE is_active IS NOT FALSE';

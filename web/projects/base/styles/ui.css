@@ -703,6 +703,8 @@ button.figure:disabled { cursor: default; }
 :where(tbody:last-child > tr:last-child > *) { border-block-end: 0; }
 :where(.table-wrap tbody tr:hover > td) { background: color-mix(in srgb, var(--color-text-primary) 3%, transparent); }
 .table-wrap tbody tr.editing > td { background: var(--color-accent-soft); }
+/* What the rows above come to. */
+:where(tfoot :is(th, td)) { border-block: 1px solid var(--color-border) 0; color: var(--color-text-primary); font-size: var(--text-body); font-weight: 600; }
 /* The first column stays while the others scroll sideways. */
 .keeps-first tr > :first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--color-bg-alt); }
 .keeps-first thead tr > :first-child { background: var(--color-surface-muted); }

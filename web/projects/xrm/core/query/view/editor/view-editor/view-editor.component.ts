@@ -17,7 +17,7 @@ import {
 } from '@attome/xrm/core/query/data';
 import { EntityNames } from '@attome/xrm/core/shipped-names';
 import { catchError, firstValueFrom, map, of } from 'rxjs';
-import { AddColumnComponent, type ColumnField, columnField, everyRecordColumns } from '../../../editor/add-column.component';
+import { AddColumnComponent, type ColumnField, columnField, everyRecordColumns } from '@attome/xrm/core/query/parts';
 import { ChartSettingsComponent } from './chart-settings.component';
 import { withField } from './select-list';
 import { type ColumnDraft, columnFor, isLinked, matchColumns, moved, plainSelect } from './view-columns';

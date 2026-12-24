@@ -23,12 +23,12 @@ where the script may report from.
 ## Setting up a site
 
 1. Turn on `marketing.tracking`.
-2. Add a **tracked site** (`marketing_tracked_site`; the tracking screen's "Tracked sites" link opens the list):
+2. Add a **tracked site** (`marketing_tracked_site`; **Add a website** on the tracking page):
    its `name`, a `site_key`, its `domains` (the only origins whose batches are accepted), and optionally
    `excluded_paths`, `key_pages` (paths that matter, one per line), `office_networks` (addresses whose
    visits are dropped), `retention_days` (395 by default) and `enabled`.
-3. Open **Marketing, Website tracking**, pick the site and copy the embed code onto every page, before
-   `</body>`:
+3. Open **Website tracking** (`/xrm/marketing/tracking`), choose the site and copy its line of code onto
+   every page, before `</body>`:
 
    ```html
    <script async src="https://<your deployment>/api/v1/track/script.js?site=<site key>"></script>
@@ -74,11 +74,12 @@ and the answer is kept on the session as `likely_company`, with `likely_account_
 account has that `email_domain`. Answers are cached for 24 hours per address. It is never put on a
 person: a network is not a named visitor.
 
-## The tracking screen
+## The tracking page
 
-**Marketing, Website tracking** (`marketing_tracked_site.read`) shows, per site, the embed code, visits
-over 7, 30 or 90 days with how many were by known people and the top sources, landing pages and
-campaigns, and who is on the site now (the last five minutes).
+**Website tracking** (`/xrm/marketing/tracking?site=<site key>&days=7|90`, `marketing_tracked_site.read`)
+shows, for one site at a time, the visits over 7, 30 or 90 days with how many were by known people, the top
+sources, landing pages and campaigns, who is on the site now (the last five minutes, asked again every half
+minute), and the line of code. While nobody has visited, the code comes first.
 
 - `GET /api/v1/marketing/tracking/report?site=&days=`
 - `GET /api/v1/marketing/tracking/live?site=`

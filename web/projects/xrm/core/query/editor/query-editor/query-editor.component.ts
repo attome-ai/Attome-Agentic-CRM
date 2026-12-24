@@ -6,7 +6,7 @@ import { ChangesetContextService } from '@attome/xrm/core/admin/data';
 import { isLockedLayer } from '@attome/xrm/core/generic/components';
 import { QueryAdminService, type QueryDetail, type QueryExecResponse, QueryService } from '@attome/xrm/core/query/data';
 import { EntityNames } from '@attome/xrm/core/shipped-names';
-import { type ResultColumn, ResultTableComponent } from '../result-table.component';
+import { type ResultColumn, ResultTableComponent } from '@attome/xrm/core/query/parts';
 
 /**
  * A query written in SQL: its name, the statement, who may run it, and its

@@ -336,7 +336,7 @@ const SETTING_HELP: Record<string, readonly [string, string?]> = {
   ],
   'revrec.posting_target': [
     'Where approved revenue entries are posted: ledger for Attome\'s own books, or connector: followed by the integration system\'s ID.',
-    'أين تُرحَّل قيود الإيراد المعتمدة: اكتب ledger لدفاتر أتوم، أو connector: يليها معرّف نظام التكامل.',
+    'أين تُرحَّل قيود الإيراد المعتمدة: اكتب ledger لدفاتر Attome، أو connector: يليها معرّف نظام التكامل.',
   ],
   'sales.discount_policy': [
     'Discounts that need approval. A quote over any row goes to the approval process of the strictest one.',
@@ -381,7 +381,7 @@ const SETTING_HELP: Record<string, readonly [string, string?]> = {
   ],
   'voice.agent_number': [
     'Your own phone number, with its country code, or your extension. A call placed from Attome rings it first, then the customer.',
-    'رقم هاتفك مع رمز البلد، أو رقم تحويلتك. ترن المكالمة من أتوم عليه أولًا ثم على العميل.',
+    'رقم هاتفك مع رمز البلد، أو رقم تحويلتك. ترن المكالمة من Attome عليه أولًا ثم على العميل.',
   ],
   'ops.read_only': [
     'While on, nobody can change anything. Reading, signing in and this switch keep working.',

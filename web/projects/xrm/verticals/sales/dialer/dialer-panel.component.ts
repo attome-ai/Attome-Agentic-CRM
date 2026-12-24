@@ -1,10 +1,12 @@
 import {
   ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked,
 } from '@angular/core';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { PageHeaderComponent } from '@attome/base/ui';
-import { NativeService } from '@attome/base/native';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
+import { ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { NativeService } from '@attome/base/native';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { EntityService } from '@attome/xrm/core/entity';
 import { catchError, of } from 'rxjs';
 
@@ -38,11 +40,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * The power dialer (roadmap D21-T11): takes the list's next member, shows
  * who they are, counts down (pausable) and rings the agent's phone then
  * theirs, then records the outcome and moves to the next. Skip passes a
- * member over with a reason; snooze is the "call back later" outcome. A
- * recorded voicemail can be dropped when the list allows it. The list's
- * script, when it names a playbook, shows its steps. Nothing dials without
- * the agent having started the list. Phone numbers stay left to right in
- * Arabic.
+ * member over with a reason. A recorded voicemail can be left when the list
+ * allows it. The list's script, when it names a playbook, shows its steps.
+ * Nothing dials without the agent having started the list. Phone numbers stay
+ * left to right in Arabic.
  *
  * D21-T12: in the phone app (the B17 shell) the call goes through the
  * phone's own dialer (a `tel:` link) instead of ringing through the
@@ -53,96 +54,24 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   selector: 'xrm-sales-dialer-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PageHeaderComponent, TranslatePipe],
-  template: `
-    <section class="page-stack dp" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="dp-title" data-testid="dp">
-      <base-page-header [heading]="'salesDialer.title' | translate">
-        <ng-container titleNote><span class="dp-list">{{ listName() }}</span></ng-container>
-@if (phase() === 'idle') {
-          <button type="button" class="btn btn-primary" data-testid="dp-start" (click)="next()">
-            {{ 'salesDialer.start' | translate }}</button>
-        }
-      </base-page-header>
-      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
-
-      @if (phase() === 'done') {
-        <p class="dp-muted" data-testid="dp-done">{{ 'salesDialer.done' | translate }}</p>
-      }
-
-      @if (member(); as m) {
-        <article class="dp-card" data-testid="dp-member">
-          <h2>{{ preview().name }}</h2>
-          @if (preview().detail; as d) { <p class="dp-muted">{{ d }}</p> }
-          @if (m.phone) { <p><span dir="ltr" class="dp-phone">{{ m.phone }}</span></p> }
-
-          @if (phase() === 'countdown') {
-            <p class="dp-count" role="timer" aria-live="polite" data-testid="dp-countdown">
-              {{ 'salesDialer.callingIn' | translate }} {{ remaining() }}</p>
-            <button type="button" data-testid="dp-pause" (click)="togglePause()">
-              {{ (paused() ? 'salesDialer.resume' : 'salesDialer.pause') | translate }}</button>
-            <button type="button" (click)="dialNow()">{{ 'salesDialer.callNow' | translate }}</button>
-          }
-          @if (phase() === 'calling' && askOutcome()) {
-            <p class="dp-ask" role="status" data-testid="dp-ask-outcome">{{ 'salesDialer.howDidItGo' | translate }}</p>
-          } @else if (phase() === 'calling') {
-            <p class="dp-muted" role="status">{{ 'salesDialer.calling' | translate }}</p>
-            @if (voicemailEnabled() && call()) {
-              <div class="dp-vm">
-                <label>{{ 'salesDialer.voicemailUrl' | translate }}
-                  <input type="url" dir="ltr" [value]="voicemailUrl()" (input)="voicemailUrl.set(text($event))"></label>
-                <button type="button" data-testid="dp-voicemail" [disabled]="busy() || !voicemailUrl()" (click)="dropVoicemail()">
-                  {{ 'salesDialer.dropVoicemail' | translate }}</button>
-              </div>
-            }
-          }
-
-          <div class="dp-outcomes" role="group" [attr.aria-label]="'salesDialer.outcome' | translate">
-            @for (o of outcomes; track o) {
-              <button type="button" [attr.data-outcome]="o" [disabled]="busy()" (click)="record(o)">
-                {{ 'salesDialer.outcomes.' + o | translate }}</button>
-            }
-          </div>
-          <div class="dp-actions">
-            <label>{{ 'salesDialer.skipReason' | translate }}
-              <input [value]="skipReason()" (input)="skipReason.set(text($event))" data-testid="dp-skip-reason"></label>
-            <button type="button" data-testid="dp-skip" [disabled]="busy() || !skipReason().trim()" (click)="skip()">
-              {{ 'salesDialer.skip' | translate }}</button>
-            <button type="button" data-testid="dp-snooze" [disabled]="busy()" (click)="record('call_back_later')">
-              {{ 'salesDialer.snooze' | translate }}</button>
-          </div>
-        </article>
-      }
-
-      @if (script().length) {
-        <aside class="dp-script" [attr.aria-label]="'salesDialer.script' | translate">
-          <h2>{{ 'salesDialer.script' | translate }}</h2>
-          <ol>
-            @for (s of script(); track $index) {
-              <li><strong>{{ s.title }}</strong> @if (s.guidance) { <span class="dp-muted">{{ s.guidance }}</span> }</li>
-            }
-          </ol>
-        </aside>
-      }
-    </section>
+  imports: [MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
+  templateUrl: './dialer-panel.component.html',
+  styles: `
+    .who { display: grid; gap: .25rem; }
+    .who > * { margin: 0; }
+    .dp-phone { font-size: var(--text-section); font-variant-numeric: tabular-nums; }
+    .count { margin: 0; font-size: var(--text-title); font-variant-numeric: tabular-nums; }
+    .says { display: grid; gap: .75rem; margin: 0; padding-inline-start: 1.25rem; }
+    .says p { margin: 0; }
   `,
-  styles: [`
-    .dp { display: flex; flex-direction: column; gap: 12px; }
-    .dp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-    .dp-card { border: 1px solid var(--color-border); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-    .dp-card h3 { margin: 0; }
-    .dp-outcomes, .dp-actions, .dp-vm { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
-    .dp-count { font-size: var(--text-figure); margin: 0; }
-    .dp-script ol { margin: 0; padding-inline-start: 16px; }
-    .dp-muted { color: var(--color-text-secondary); margin: 0; }
-    .dp-error { color: var(--color-danger); margin: 0; }
-    .dp-ask { font-weight: 600; margin: 0; }
-  `],
 })
 export class DialerPanelComponent {
   private readonly dialer = inject(DialerService);
   private readonly entities = inject(EntityService);
-  private readonly native = inject(NativeService);
-  protected readonly lang = inject(LangService);
+  private readonly dialogs = inject(DialogService);
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  protected readonly native = inject(NativeService);
 
   /** The call list (route parameter). */
   readonly id = input.required<string>();
@@ -160,9 +89,11 @@ export class DialerPanelComponent {
   readonly call = signal<CallHandle | null>(null);
   readonly voicemailUrl = signal('');
   readonly voicemailDropped = signal(false);
-  readonly skipReason = signal('');
   readonly busy = signal(false);
+  /** Why the last step did not work. */
   readonly error = signal<string | null>(null);
+  /** Why the list itself could not be read. */
+  readonly failed = signal<string | null>(null);
   readonly preview = computed(() => previewLines(this.memberData()));
   /** D21-T12: back from the phone's dialer, waiting for the outcome. */
   readonly askOutcome = signal(false);
@@ -186,8 +117,8 @@ export class DialerPanelComponent {
     });
   }
 
-  text(event: Event): string {
-    return (event.target as HTMLInputElement).value;
+  protected seconds(count: number): string {
+    return this.format.number(count, { style: 'unit', unit: 'second', unitDisplay: 'long' });
   }
 
   /** Takes the next member and starts its countdown. */
@@ -197,7 +128,6 @@ export class DialerPanelComponent {
     this.askOutcome.set(false);
     this.dialedOnPhone = false;
     this.voicemailDropped.set(false);
-    this.skipReason.set('');
     this.error.set(null);
     this.busy.set(true);
     this.dialer.claim(this.id()).subscribe({
@@ -244,10 +174,17 @@ export class DialerPanelComponent {
     });
   }
 
-  skip(): void {
+  /** Passes over the member; the list keeps the reason, so it is asked for. Nobody is called meanwhile. */
+  async skip(): Promise<void> {
     const m = this.member();
-    const reason = this.skipReason().trim();
-    if (!m || !reason) return;
+    if (!m) return;
+    const waited = this.paused();
+    this.paused.set(true);
+    const reason = (await this.dialogs.prompt({
+      title: this.lang.translate('salesDialer.skipAsk', { name: this.preview().name || this.lang.translate('names.unnamed') }),
+      label: this.lang.translate('salesDialer.skipReason'), confirmText: this.lang.translate('salesDialer.skipGo'),
+    }))?.trim();
+    if (!reason) { this.paused.set(waited); return; }
     this.stopTimer();
     this.busy.set(true);
     this.dialer.skip(m.member_id, reason).subscribe({
@@ -317,7 +254,8 @@ export class DialerPanelComponent {
     this.error.set(this.lang.errorText(e));
   }
 
-  private loadList(id: string): void {
+  loadList(id: string): void {
+    this.failed.set(null);
     this.entities.get('call_list', id).subscribe({
       next: r => {
         const d = r.data as Record<string, unknown>;
@@ -328,7 +266,7 @@ export class DialerPanelComponent {
         const script = typeof d['script_ref'] === 'string' ? d['script_ref'].trim() : '';
         if (UUID.test(script)) this.loadScript(script);
       },
-      error: (e: ApiError) => this.fail(e),
+      error: (e: ApiError) => this.failed.set(this.lang.errorText(e)),
     });
   }
 

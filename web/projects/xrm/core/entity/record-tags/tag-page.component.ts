@@ -1,9 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
-import { PageHeaderComponent } from '@attome/base/ui';
-
+import { compareText, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { MenuService } from '@attome/xrm/core/admin/data';
 import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
 
 /** `tags::TaggedRecord`. */
 export interface TaggedRecord {
@@ -12,72 +14,76 @@ export interface TaggedRecord {
   label: string | null;
 }
 
-/**
- * B4-T4: every record carrying a tag, across entities, that the caller may
- * read (the server leaves out the rest), grouped by entity; each group links
- * to that entity's list filtered by the tag.
- */
+/** So many records of a type stand in its card; its list has them all. */
+const IN_CARD = 8;
+/** The newest records the server names. */
+const MOST = 200;
+
+/** Every record a tag is on: a card for each record type, with the way to that type's list of them. */
 @Component({
   selector: 'xrm-tag-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PageHeaderComponent, RouterLink, TranslatePipe],
+  imports: [MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
   template: `
-    <section class="page-stack tp">
-      <base-page-header [heading]="'recordTags.pageTitle' | translate" />
-      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
-      @if (groups().length === 0 && !error()) {
-        <p class="tp-muted">{{ 'recordTags.pageEmpty' | translate }}</p>
-      }
-      @for (group of groups(); track group.entity) {
-        <section class="tp-group" [attr.data-entity]="group.entity">
-          <h2>
-            <a [routerLink]="listRoute(group.entity)" [queryParams]="{ tag: tagId() }">{{ group.entity }}</a>
-            <span class="tp-count">{{ group.records.length }}</span>
-          </h2>
-          <ul>
-            @for (r of group.records; track r.record_id) {
-              <li><a [routerLink]="formRoute(r.entity)" [queryParams]="{ id: r.record_id }">{{ r.label || r.record_id }}</a></li>
+    <section class="page-stack">
+      <base-page-header [heading]="name() ? ('recordTags.pageNamed' | translate: { tag: name() }) : ('recordTags.pageTitle' | translate)" [lead]="lead() | translate" />
+      @if (found.problem()?.kind === 'not_found') {
+        <base-message kind="empty" icon="las la-tag" data-gone [heading]="'recordTags.gone' | translate" [text]="'recordTags.goneText' | translate" />
+      } @else if (found.error(); as message) {
+        <base-message kind="error" [text]="message" (retry)="turn.set(turn() + 1)" />
+      } @else if (found.value()) {
+        @if (groups().length) {
+          <ul class="card-grid">
+            @for (group of groups(); track group.entity) {
+              <li class="card" [attr.data-type]="group.entity">
+                <h2>{{ group.name }}&ngsp;<span class="count">{{ group.count }}</span></h2>
+                <ul class="row-list">
+                  @for (one of group.records; track one.record_id) {
+                    <li><a class="cell-link" dir="auto" [routerLink]="form(one.entity)" [queryParams]="{ id: one.record_id }">{{ one.label || ('names.unnamed' | translate) }}</a></li>
+                  }
+                  <li><a data-list [routerLink]="list(group.entity)" [queryParams]="{ tag: tagId() }">{{ (group.more ? 'recordTags.allInList' : 'recordTags.asList') | translate }}</a></li>
+                </ul>
+              </li>
             }
           </ul>
-        </section>
+        } @else {
+          <base-message kind="empty" icon="las la-tag" [heading]="'recordTags.pageEmpty' | translate" [text]="'recordTags.pageEmptyText' | translate" />
+        }
+      } @else {
+        <base-message kind="loading" />
       }
     </section>
   `,
-  styles: [`
-    :host { display: block; }
-    .tp { display: flex; flex-direction: column; gap: 0.75rem; }
-    .tp h2, .tp h3 { margin-block: 0; }
-    .tp-group ul { margin-block: 0.25rem; padding-inline-start: 1.25rem; }
-    .tp-count { margin-inline-start: 0.5rem; color: var(--color-text-secondary); font-size: var(--text-body); }
-    .tp-muted { color: var(--color-text-secondary); }
-    .tp-error { color: var(--color-danger); }
-  `],
 })
 export class TagPageComponent {
-  private readonly lang = inject(LangService);
   private readonly sdk = inject(SdkService);
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly menu = inject(MenuService);
+  private readonly names = inject(RecordNames);
 
-  /** From the route, `/xrm/tags/:tagId`. */
+  /** The tag, from the address. */
   readonly tagId = input.required<string>();
-  readonly records = signal<TaggedRecord[]>([]);
-  readonly error = signal<string | null>(null);
-  readonly groups = computed(() => {
-    const byEntity = new Map<string, TaggedRecord[]>();
-    for (const r of this.records()) byEntity.set(r.entity, [...(byEntity.get(r.entity) ?? []), r]);
-    return [...byEntity.entries()].map(([entity, records]) => ({ entity, records }));
+  /** What it is called: whoever leads here says so (`?name=`). */
+  readonly name = input<string>();
+
+  protected readonly form = entityFormRoute;
+  protected readonly list = entityListRoute;
+  protected readonly turn = signal(0);
+  protected readonly found = answerTo(
+    () => ({ id: this.tagId(), turn: this.turn() }),
+    ({ id }) => this.sdk.get<{ items: TaggedRecord[] }>(`/api/v1/tags/${encodeURIComponent(id)}/records`),
+  );
+  protected readonly lead = computed(() => ((this.found.value()?.items.length ?? 0) < MOST ? 'recordTags.pageLead' : 'recordTags.pageLeadMost'));
+
+  protected readonly groups = computed(() => {
+    const byType = new Map<string, TaggedRecord[]>();
+    for (const one of this.found.value()?.items ?? []) byType.set(one.entity, [...(byType.get(one.entity) ?? []), one]);
+    return [...byType].map(([entity, records]) => ({
+      entity, name: this.typeName(entity), count: this.format.number(records.length), records: records.slice(0, IN_CARD), more: records.length > IN_CARD,
+    })).sort((a, b) => compareText(a.name, b.name, this.lang.intlLocale()));
   });
 
-  constructor() {
-    effect(() => {
-      const id = this.tagId();
-      this.sdk.get<{ items: TaggedRecord[] }>(`/api/v1/tags/${encodeURIComponent(id)}/records`).subscribe({
-        next: page => { this.error.set(null); this.records.set(page.items); },
-        error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-      });
-    });
-  }
-
-  listRoute(entity: string): string[] { return entityListRoute(entity); }
-  formRoute(entity: string): string[] { return entityFormRoute(entity); }
+  private typeName(entity: string): string { return this.menu.listName(entity) ?? this.names.type(entity)?.name ?? ''; }
 }

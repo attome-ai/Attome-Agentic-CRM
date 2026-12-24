@@ -33,6 +33,8 @@ describe('sequence builder (D17-T2)', () => {
 
   it('builds a logical name and a starter graph', () => {
     expect(logicalNameOf('  Q4 Renewal — Gulf ')).toBe('q4_renewal_gulf');
+    // regression: with an Arabic name the button stayed grey, and nothing said why.
+    expect(logicalNameOf('التجديد')).toMatch(/^sequence_[0-9a-f]{8}$/);
     const graph = starterGraph(['reply', 'meeting']) as {
       nodes: { type: string; config: Record<string, unknown> }[];
       settings: { sequence: { exit_on: string[] } };

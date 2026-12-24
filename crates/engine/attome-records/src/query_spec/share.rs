@@ -109,7 +109,7 @@ pub struct QuerySharesResponse {
     pub shares: Vec<QueryShare>,
 }
 
-/// A stored query shared with the caller.
+/// A stored query the caller can run by id.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SharedQuery {
     pub id: Uuid,
@@ -119,6 +119,11 @@ pub struct SharedQuery {
     /// Whether it holds a QuerySpec, so `query/run` can run it by id.
     pub runnable: bool,
     pub parameters: Vec<ParamDecl>,
+    /// Its QuerySpec, so that a page can say what it is about and name its
+    /// columns. It grants nothing: a run compiles it with the caller's own
+    /// record and field security.
+    #[schema(value_type = Option<Object>)]
+    pub query_spec: Option<Value>,
 }
 
 /// The caller's role and team ids, for matching shares.
@@ -364,14 +369,16 @@ struct SharedRow {
     id: Uuid,
     record_no: Option<String>,
     parameters: Option<Value>,
-    runnable: bool,
+    query_spec: Option<Value>,
     can_edit: bool,
 }
 
-/// List the stored queries shared with me
+/// List the stored queries I can run
 ///
 /// A14-T2: every live stored query shared with one of the caller's roles or
-/// teams, with the access the shares give and the parameters a run takes.
+/// teams, with the access the shares give and the parameters a run takes. An
+/// administrator also gets, to edit, every query with a QuerySpec that was
+/// made on this deployment; the product's own figures are left out.
 #[utoipa::path(
     get,
     path = "/api/v1/queries/shared",
@@ -379,7 +386,7 @@ struct SharedRow {
     operation_id = "list_shared_queries",
     params(OnePageQuery),
     responses(
-        (status = 200, description = "The queries shared with the caller", body = PaginatedResponse<SharedQuery>),
+        (status = 200, description = "The queries the caller can run by id", body = PaginatedResponse<SharedQuery>),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 422, description = "Request failed validation", body = ErrorResponse),
     ),
@@ -392,32 +399,38 @@ pub(crate) async fn list_shared_queries(
 ) -> Result<Json<PaginatedResponse<SharedQuery>>, AppError> {
     let window = query.window();
     let (roles, teams) = principals(&ctx);
+    // `$3` is whether the caller is an administrator.
+    let reachable = format!(
+        "FROM sql_query q LEFT JOIN sql_query_share s \
+           ON s.query_id = q.id AND {SHARE_MATCH_1_2} \
+          WHERE {LIVE_QUERY} \
+            AND (s.query_id IS NOT NULL \
+                 OR ($3 AND q.query_spec IS NOT NULL \
+                     AND q.owner_layer IN ('project', 'customer')))"
+    );
     let rows: Vec<SharedRow> = sqlx::query_as(&format!(
-        "SELECT q.id, q.record_no, q.parameters, q.query_spec IS NOT NULL AS runnable, \
-                bool_or(s.access = 'edit') AS can_edit \
-           FROM sql_query_share s JOIN sql_query q ON q.id = s.query_id \
-          WHERE {LIVE_QUERY} AND {SHARE_MATCH_1_2} \
+        "SELECT q.id, q.record_no, q.parameters, q.query_spec, \
+                $3 OR COALESCE(bool_or(s.access = 'edit'), false) AS can_edit \
+           {reachable} \
           GROUP BY q.id, q.record_no, q.parameters, q.query_spec \
           ORDER BY q.record_no NULLS LAST, q.id \
-          LIMIT $3 OFFSET $4"
+          LIMIT $4 OFFSET $5"
     ))
     .bind(&roles)
     .bind(&teams)
+    .bind(ctx.is_admin)
     .bind(window.page_size)
     .bind(window.offset)
     .fetch_all(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    let total: i64 = sqlx::query_scalar(&format!(
-        "SELECT COUNT(DISTINCT q.id) \
-           FROM sql_query_share s JOIN sql_query q ON q.id = s.query_id \
-          WHERE {LIVE_QUERY} AND {SHARE_MATCH_1_2}"
-    ))
-    .bind(&roles)
-    .bind(&teams)
-    .fetch_one(&state.base.db)
-    .await
-    .map_err(AppError::internal)?;
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(DISTINCT q.id) {reachable}"))
+        .bind(&roles)
+        .bind(&teams)
+        .bind(ctx.is_admin)
+        .fetch_one(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
 
     let items = rows
         .into_iter()
@@ -439,8 +452,9 @@ pub(crate) async fn list_shared_queries(
                 } else {
                     ShareAccess::Read
                 },
-                runnable: r.runnable,
+                runnable: r.query_spec.is_some(),
                 parameters,
+                query_spec: r.query_spec,
             })
         })
         .collect::<Result<Vec<_>, AppError>>()?;

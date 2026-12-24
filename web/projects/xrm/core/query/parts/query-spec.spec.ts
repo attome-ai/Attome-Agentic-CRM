@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { testChoice, testField } from '../../../../testing/list';
-import { aliasesOf, buildSpec, emptyState, stateFromFilter, stateFromSpec } from './query-builder.model';
+import { testChoice, testField } from '../../../testing/list';
+import { aliasesOf, buildSpec, emptyState, stateFromFilter, stateFromSpec } from './query-spec';
 
 const fields = [testField('name'), testChoice('stage', ['open', 'won']), testField('closed_on', 'date'), testField('score', 'number'), testField('amount', 'currency')];
 const fieldOf = (name: string) => fields.find(field => field.name === name);

@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { SdkService } from '@attome/base';
+import { LangService, SdkService } from '@attome/base';
 import { map, Observable } from 'rxjs';
 
 /** A member's access to the deal (D7-T2). */
@@ -68,6 +68,12 @@ function has(row: Record<string, unknown>, name: string): boolean {
 @Injectable({ providedIn: 'root' })
 export class SalesTeamApiService {
   private readonly sdk = inject(SdkService);
+  private readonly lang = inject(LangService);
+
+  /** A role or a split type in the reader's language. */
+  private named(row: Record<string, unknown>): string {
+    return (this.lang.current() === 'ar' ? text(field(row, 'name_ar')) : null) ?? text(field(row, 'name')) ?? '';
+  }
 
   private list(entity: string, params: Record<string, string>): Observable<Record<string, unknown>[]> {
     return this.sdk
@@ -89,21 +95,19 @@ export class SalesTeamApiService {
 
   roles(): Observable<PickOption[]> {
     return this.list('sales_team_role', { sort: 'name' }).pipe(
-      map(rows => rows.map(r => ({ id: String(r['id']), label: text(field(r, 'name')) ?? String(r['id']) }))),
-    );
-  }
-
-  users(): Observable<PickOption[]> {
-    return this.list('user_account', { select: 'id,user_name,email', sort: 'email' }).pipe(
-      map(rows => rows.map(r => ({
-        id: String(r['id']),
-        label: text(field(r, 'user_name')) ?? text(field(r, 'email')) ?? String(r['id']),
-      }))),
+      map(rows => rows.map(r => ({ id: String(r['id']), label: this.named(r) }))),
     );
   }
 
   addMember(opportunity: string, body: { user_ref: string; team_role_ref: string; access_level: TeamAccess }): Observable<unknown> {
     return this.sdk.post(`/api/v1/sales/opportunities/${encodeURIComponent(opportunity)}/team`, { body });
+  }
+
+  changeMember(opportunity: string, member: string, body: { team_role_ref: string; access_level?: TeamAccess }): Observable<unknown> {
+    return this.sdk.patch(
+      `/api/v1/sales/opportunities/${encodeURIComponent(opportunity)}/team/${encodeURIComponent(member)}`,
+      { body },
+    );
   }
 
   removeMember(opportunity: string, member: string): Observable<unknown> {
@@ -123,7 +127,7 @@ export class SalesTeamApiService {
     return this.list('sales_split_type', { sort: 'name' }).pipe(
       map(rows => rows.map(r => ({
         id: String(r['id']),
-        name: text(field(r, 'name')) ?? String(r['id']),
+        name: this.named(r),
         must_total_100: field(r, 'must_total_100') === true,
       }))),
     );

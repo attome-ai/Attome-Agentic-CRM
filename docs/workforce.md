@@ -102,7 +102,8 @@ plugs one in, and nothing is written without one.
 
 `GET /api/v1/workforce/groups/{id}/kpis?from=YYYY-MM-DD&to=YYYY-MM-DD` (at most 31 days,
 `wfm_schedule.read`) answers a planning group's seven measures, each with the screen holding the
-records behind it, and the workforce page shows them for the last seven days on its KPIs tab:
+records behind it. **Workforce** (`/xrm/workforce`) shows them for the last seven days on its tab
+**Measures**:
 
 | KPI | How it is measured |
 |---|---|

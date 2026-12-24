@@ -6,7 +6,7 @@ import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { testChoice, testField, testLink } from '../../../../testing/list';
 import { pageProviders } from '../../../../testing/page-providers';
-import { AddColumnComponent } from '../add-column.component';
+import { AddColumnComponent } from '@attome/xrm/core/query/parts';
 import { QueryBuilderComponent } from './query-builder.component';
 
 const SPEC = {

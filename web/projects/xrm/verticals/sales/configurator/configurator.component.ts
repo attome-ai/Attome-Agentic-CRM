@@ -84,17 +84,17 @@ export function listTotal(bundlePrice: number | null, options: OptionChoice[], c
         </base-message>
       } @else {
         <div class="filter-bar cfg-pick">
-          <label class="field">
-            <span>{{ 'configurator.bundle' | translate }}</span>
-            <base-combo [options]="bundles()!" [value]="bundleId()" [text]="names.record('product', bundleId()) ?? ''" (valueChange)="pick({ bundleId: $event })"
+          <div class="field">
+            <label for="cfg-bundle">{{ 'configurator.bundle' | translate }}</label>
+            <base-combo inputId="cfg-bundle" [options]="bundles()!" [value]="bundleId()" [text]="names.record('product', bundleId()) ?? ''" (valueChange)="pick({ bundleId: $event })"
                         required [placeholder]="'configurator.chooseBundle' | translate" testId="cfg-bundle" />
-          </label>
+          </div>
           @if (priceLists().length) {
-            <label class="field">
-              <span>{{ 'configurator.priceList' | translate }}</span>
-              <base-combo [options]="priceLists()" [value]="priceListId()" (valueChange)="pick({ priceListId: $event })"
+            <div class="field">
+              <label for="cfg-price-list">{{ 'configurator.priceList' | translate }}</label>
+              <base-combo inputId="cfg-price-list" [options]="priceLists()" [value]="priceListId()" (valueChange)="pick({ priceListId: $event })"
                           [placeholder]="'configurator.choosePriceList' | translate" testId="cfg-price-list" />
-            </label>
+            </div>
           }
         </div>
         @if (!bundleId()) {

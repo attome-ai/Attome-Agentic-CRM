@@ -1,11 +1,11 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
-import { EntityService } from '@attome/xrm/core/entity';
+import { DialogService } from '@attome/base/dialog';
 import { NativeService } from '@attome/base/native';
+import { EntityService } from '@attome/xrm/core/entity';
 import { Subject, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pageProviders } from '../../../testing/page-providers';
 import { DialerPanelComponent, previewLines } from './dialer-panel.component';
 import { DialerService } from './dialer.service';
 
@@ -17,15 +17,14 @@ describe('dialer helpers (D21-T11)', () => {
   });
 });
 
-describe('DialerPanelComponent (D21-T11)', () => {
+describe('the call screen (D21-T11)', () => {
   const dialer = { claim: vi.fn(), dial: vi.fn(), outcome: vi.fn(), skip: vi.fn(), voicemail: vi.fn() };
   const entities = { get: vi.fn(), list: vi.fn() };
-  const current = signal<'en' | 'ar'>('en');
+  const prompt = vi.fn();
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.resetAllMocks();
-    current.set('en');
     entities.get.mockImplementation((entity: string, id: string) => of(entity === 'call_list'
       ? { id, row_version: 1, data: { name: 'Renewals', countdown_seconds: 3, voicemail_enabled: false } }
       : { id, row_version: 1, data: { full_name: id === 'c1' ? 'Lina Haddad' : 'Omar Saleh' } }));
@@ -34,18 +33,12 @@ describe('DialerPanelComponent (D21-T11)', () => {
       .mockReturnValueOnce(of({ member: { member_id: 'm2', entity_name: 'contact', record_id: 'c2', phone: '+966500000002' }, skipped: [] }));
     dialer.dial.mockReturnValue(of({ call_id: 'call-1', activity_id: 'a1' }));
     dialer.outcome.mockReturnValue(of({ attempt_id: 't1', attempt_number: 1, member_status: 'done' }));
+    dialer.skip.mockReturnValue(of({}));
     TestBed.configureTestingModule({
       imports: [DialerPanelComponent],
       providers: [
-        { provide: DialerService, useValue: dialer },
-        { provide: EntityService, useValue: entities },
-        {
-          provide: LangService,
-          useValue: {
-            translate: (k: string) => k, current, errorText: () => 'failed',
-            isRtl: () => current() === 'ar',
-          },
-        },
+        ...pageProviders({ get: vi.fn(() => of({ items: [] })) }),
+        { provide: DialerService, useValue: dialer }, { provide: EntityService, useValue: entities }, { provide: DialogService, useValue: { prompt } },
       ],
     });
   });
@@ -58,34 +51,49 @@ describe('DialerPanelComponent (D21-T11)', () => {
     fixture.detectChanges();
     TestBed.flushEffects();
     fixture.detectChanges();
-    return fixture;
+    const el: HTMLElement = fixture.nativeElement;
+    const press = (selector: string) => { el.querySelector<HTMLElement>(selector)!.click(); fixture.detectChanges(); };
+    return { fixture, el, press };
   }
 
-  it('shows next record after outcome', () => {
-    const fixture = render();
-    const el: HTMLElement = fixture.nativeElement;
-    (el.querySelector('[data-testid="dp-start"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+  it('shows the next person after an outcome', () => {
+    const { fixture, el, press } = render();
+    expect(el.querySelector('h1')?.textContent).toContain('Renewals');
+    press('[data-testid="dp-start"]');
     expect(el.querySelector('[data-testid="dp-member"]')?.textContent).toContain('Lina Haddad');
-    expect(el.querySelector('[data-testid="dp-countdown"]')?.textContent).toContain('3');
+    expect(el.querySelector('[data-testid="dp-countdown"]')?.textContent).toContain('3 seconds');
+    // Nothing to say about a call that has not begun.
+    expect(el.querySelector('[data-outcome]')).toBeNull();
     vi.advanceTimersByTime(3000);
     fixture.detectChanges();
     expect(dialer.dial).toHaveBeenCalledWith('list-1', { to: '+966500000001', entity_name: 'contact', record_id: 'c1' });
-    (el.querySelector('[data-outcome="connected"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    press('[data-outcome="connected"]');
     expect(dialer.outcome).toHaveBeenCalledWith('m1', expect.objectContaining({ outcome: 'connected', activity_id: 'a1' }));
     expect(el.querySelector('[data-testid="dp-member"]')?.textContent).toContain('Omar Saleh');
   });
 
-  it('mobile shell opens tel link and asks outcome', () => {
+  it('asks why somebody is skipped, and calls nobody meanwhile', async () => {
+    const { fixture, el, press } = render();
+    let answer: (text: string | null) => void = () => undefined;
+    prompt.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+    press('[data-testid="dp-start"]');
+    press('[data-testid="dp-skip"]');
+    vi.advanceTimersByTime(10_000);
+    expect(dialer.dial).not.toHaveBeenCalled();
+    answer('On holiday');
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(dialer.skip).toHaveBeenCalledWith('m1', 'On holiday');
+    expect(el.querySelector('[data-testid="dp-member"]')?.textContent).toContain('Omar Saleh');
+  });
+
+  it('lets the phone make the call in the phone app, and asks how it went afterwards', () => {
     // D21-T12: inside the phone app the phone's own dialer places the call.
     const resumed = new Subject<void>();
     const native = { isNative: () => true, openTel: vi.fn(), onResume: () => resumed.asObservable() };
     TestBed.overrideProvider(NativeService, { useValue: native });
-    const fixture = render();
-    const el: HTMLElement = fixture.nativeElement;
-    (el.querySelector('[data-testid="dp-start"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    const { fixture, el, press } = render();
+    press('[data-testid="dp-start"]');
     vi.advanceTimersByTime(3000);
     fixture.detectChanges();
     expect(native.openTel).toHaveBeenCalledWith('+966500000001');
@@ -95,22 +103,14 @@ describe('DialerPanelComponent (D21-T11)', () => {
     resumed.next();
     fixture.detectChanges();
     expect(el.querySelector('[data-testid="dp-ask-outcome"]')?.textContent).toContain('salesDialer.howDidItGo');
-    (el.querySelector('[data-outcome="no_answer"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    expect(dialer.outcome).toHaveBeenCalledWith('m1', expect.objectContaining({
-      outcome: 'no_answer', activity_id: null, duration_seconds: 45,
-    }));
+    press('[data-outcome="no_answer"]');
+    expect(dialer.outcome).toHaveBeenCalledWith('m1', expect.objectContaining({ outcome: 'no_answer', activity_id: null, duration_seconds: 45 }));
     expect(el.querySelector('[data-testid="dp-ask-outcome"]')).toBeNull();
   });
 
-  it('renders right to left in Arabic', () => {
-    current.set('ar');
-    const fixture = render();
-    const panel = fixture.nativeElement.querySelector('[data-testid="dp"]') as HTMLElement;
-    expect(panel.getAttribute('dir')).toBe('rtl');
-    (fixture.nativeElement.querySelector('[data-testid="dp-start"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
-    const phone = fixture.nativeElement.querySelector('.dp-phone') as HTMLElement;
-    expect(phone.getAttribute('dir')).toBe('ltr');
+  it('keeps phone numbers left to right', () => {
+    const { el, press } = render();
+    press('[data-testid="dp-start"]');
+    expect(el.querySelector('.dp-phone')?.getAttribute('dir')).toBe('ltr');
   });
 });

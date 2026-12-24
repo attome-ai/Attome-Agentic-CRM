@@ -27,10 +27,10 @@
     @if (error(); as message) {
       <p class="notice" data-tone="danger" role="alert" data-testid="sequence-error"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
     }
-    <label class="field">
-      <span>{{ 'sequences.list' | translate }}</span>
-      <xrm-record-picker entity="marketing_list" [(value)]="listId" required [placeholder]="'sequences.chooseList' | translate" testId="sequence-list" />
-    </label>
+    <div class="field">
+      <label for="sequence-list">{{ 'sequences.list' | translate }}</label>
+      <xrm-record-picker entity="marketing_list" inputId="sequence-list" [(value)]="listId" required [placeholder]="'sequences.chooseList' | translate" testId="sequence-list" />
+    </div>
   </div>
   <ng-container modalActions>
     <button type="button" class="btn" (click)="selected.set(null)">{{ 'work.keep' | translate }}</button>
@@ -50,8 +50,9 @@
     <fieldset class="field-stack">
       <legend>{{ 'sequences.exitsLegend' | translate }}</legend>
       @for (e of exits; track e) {
-        <label><input type="checkbox" [checked]="newExits().includes(e)" (change)="toggleExit(e)" [attr.data-exit]="e" />{{ 'sequences.exit.' + e | translate }}</label>
+        <label class="checkbox-row"><input type="checkbox" [checked]="newExits().includes(e)" (change)="toggleExit(e)" [attr.data-exit]="e" /><span>{{ 'sequences.exit.' + e | translate }}</span></label>
       }
+      @if (!newExits().length) { <p class="field-error" role="alert" data-testid="sequence-no-exit">{{ 'sequences.exitNeeded' | translate }}</p> }
     </fieldset>
   </form>
   <ng-container modalActions>
