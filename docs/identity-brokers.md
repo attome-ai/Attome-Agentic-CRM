@@ -66,9 +66,9 @@ accepts only a token whose `auth_time` is fresh. The broker must pass that on to
 provider as a forced authentication (`ForceAuthn`); a broker that only re-checks its own
 session proves a fresh sign-in at the broker, not at the SAML provider.
 
-**Email-first sign-in and domains.** A provider added on screen (Security > Sign-in
-providers) signs in only people whose email domain is verified for it. A configured provider
-in `config.json` needs no domain.
+**Email-first sign-in and domains.** A provider added on screen (Administration >
+Sign-in providers) signs in only people whose email domain is verified for it; its "Email domains" tab
+shows the record to publish and checks it. A configured provider in `config.json` needs no domain.
 1. Add the domain: `POST /api/v1/admin/security/oidc-domains` with `provider_id` and
    `domain`. The answer gives a TXT record name, `_attome-verify.<domain>`, and its value,
    `attome-verify=<token>`.

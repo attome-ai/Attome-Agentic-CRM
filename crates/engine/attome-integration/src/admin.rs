@@ -152,10 +152,18 @@ async fn create_system(
         )));
     }
     if !state.base.config.integration.enabled {
-        return Err(AppError::Validation(
-            "integration systems are disabled on this deployment (integration.enabled = false)"
+        return Err(AppError::Translated {
+            message: "Connected systems are switched off on this server. Set integration.enabled \
+                      to true in its configuration first."
                 .into(),
-        ));
+            translations: [(
+                "ar".to_owned(),
+                "الأنظمة المرتبطة متوقفة على هذا الخادم. اضبط integration.enabled على true في \
+                 إعداداته أولًا."
+                    .to_owned(),
+            )]
+            .into(),
+        });
     }
     let url = reqwest::Url::parse(&body.base_url)
         .map_err(|_| AppError::Validation("base_url is not a valid URL".into()))?;

@@ -180,13 +180,15 @@ pub fn items_sql(providers: &[&dyn InboxProvider]) -> Option<String> {
 
 /// The one query over every provider with rows, what is due first at the top
 /// and what asks for nothing at the end, cut to `$2`/`$3`; `None` when no
-/// provider has any. Pure.
+/// provider has any. The columns are named here, as only the first provider's
+/// own query names them and any kind can be asked for alone. Pure.
 pub fn inbox_sql(providers: &[&dyn InboxProvider]) -> Option<String> {
     items_sql(providers).map(|items| {
         format!(
             "SELECT source, id, entity, record_id, related_id, detail, field, since, due_at, \
                     count(*) OVER () AS total \
-               FROM ({items}) items \
+               FROM ({items}) AS items (source, id, entity, record_id, related_id, detail, \
+                                        field, since, due_at) \
               ORDER BY due_at NULLS LAST, since, id LIMIT $2 OFFSET $3"
         )
     })
@@ -476,6 +478,9 @@ mod tests {
         let sql = inbox_sql(&all).expect("four providers have rows");
         assert_eq!(sql.matches("UNION ALL").count(), 3);
         assert!(sql.ends_with("ORDER BY due_at NULLS LAST, since, id LIMIT $2 OFFSET $3"));
+        // regression: one kind alone had no column names, unless it was the first.
+        let alone: [&dyn InboxProvider; 1] = [&QualityIssues];
+        assert!(inbox_sql(&alone).is_some_and(|sql| sql.contains(") AS items (source, id, ")));
         let none: [&dyn InboxProvider; 1] = [&Pending("dsr_scope")];
         assert!(inbox_sql(&none).is_none());
         assert_eq!(

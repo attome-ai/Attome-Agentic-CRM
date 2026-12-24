@@ -12,7 +12,7 @@
     @default { <base-message kind="error" [text]="lang.errorText(failure)" (retry)="f.retry()" /> }
   }
 } @else if (f.schema(); as schema) {
-  <div class="xf-page page-stack" [attr.data-reading]="f.reading() || null" (keydown.control.s)="saveByKey($event)" (keydown.meta.s)="saveByKey($event)">
+  <div class="xf-page page-stack" [attr.data-reading]="f.reading() || null">
     <header class="page-header record-head" [attr.data-editing]="atRest() ? null : ''">
       <div>
         <p class="page-crumb">

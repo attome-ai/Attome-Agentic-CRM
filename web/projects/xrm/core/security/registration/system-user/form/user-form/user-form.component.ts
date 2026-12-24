@@ -6,8 +6,8 @@ import {
   EngineFormBase, FieldInputComponent, ImageUploadComponent, XrmBaseFormComponent, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
 import type { EntityRecordResponse, XrmFormTabDef } from '@attome/xrm/core/entity';
-import { JoinedRecordsComponent } from '@attome/xrm/core/entity/tabs';
-import { UserSecurityPanelComponent } from '../user-security-panel/user-security-panel.component';
+import { AccountAccessComponent } from './account-access.component';
+import { AccountStatusComponent } from './account-status.component';
 
 /**
  * What an administrator fills in. Theme, language, currency and the rest are
@@ -31,7 +31,7 @@ function text(v: unknown): string {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    FieldInputComponent, ImageUploadComponent, ReactiveFormsModule, JoinedRecordsComponent, TranslatePipe, UserSecurityPanelComponent,
+    AccountAccessComponent, AccountStatusComponent, FieldInputComponent, ImageUploadComponent, ReactiveFormsModule, TranslatePipe,
     XrmBaseFormComponent, XrmTabDirective,
   ],
   templateUrl: './user-form.component.html',

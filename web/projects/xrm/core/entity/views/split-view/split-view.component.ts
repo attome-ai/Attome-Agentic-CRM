@@ -47,11 +47,11 @@ const filled = (value: unknown): boolean => value !== null && value !== undefine
       <div class="panes" [class.waiting]="answer.slow()">
         <div>
           <div class="pane-body">
-            <ul class="pick-list" data-testid="split-list" (keydown)="onKey($event)">
+            <ul class="pick-list" data-testid="split-list">
               @for (record of rows; track record.id; let i = $index) {
                 <li>
                   <button type="button" [attr.aria-current]="i === index() ? 'true' : null" [tabindex]="i === index() ? 0 : -1" [attr.data-record-id]="record.id"
-                          (click)="index.set(i)" (dblclick)="open()">
+                          (click)="index.set(i)" (dblclick)="open()" (keydown)="onKey($event)">
                     <strong dir="auto">{{ title(record) }}</strong>
                     @if (second(record); as text) { <span class="row-note" dir="auto">{{ text }}</span> }
                   </button>

@@ -95,11 +95,9 @@ export interface ApiError {
   message: string;
   status:  number;
   /**
-   * The server's raw `error` code, when the body carried one — except a
-   * Solution 7 changeset refusal (`changeset_required`, `layer_mismatch`, …),
-   * which is a plain `conflict` on the wire and carries its stable code as the
-   * message prefix; `ApiService` puts that code here instead (`kind` stays
-   * `conflict`).
+   * The server's raw `error` code, when the body carried one. A `conflict`
+   * whose message starts with the reason (`layer_mismatch`, `role_conflict`,
+   * `domain_taken`, …) has that reason here instead.
    */
   code?:   string;
   /**

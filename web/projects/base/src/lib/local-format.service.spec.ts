@@ -50,6 +50,14 @@ describe('LocalFormat', () => {
     expect([format.fromInput(''), format.fromInput('soon'), format.fromInput('2027-04-01T21:05:00Z')]).toEqual([null, null, null]);
   });
 
+  it('lets something last through the chosen day, and shows that day again', () => {
+    const { format, prefs } = setUp();
+    prefs.setTimezone('Asia/Riyadh');
+    expect(format.endOf('2027-04-01')).toBe('2027-04-01T21:00:00.000Z');
+    expect(format.lastDay('2027-04-01T21:00:00Z')).toBe('2027-04-01');
+    expect([format.endOf(''), format.endOf('soon'), format.lastDay(null)]).toEqual([null, null, '']);
+  });
+
   it('knows the viewer\'s day and its midnight', () => {
     const { format, prefs } = setUp();
     prefs.setTimezone('Asia/Riyadh');

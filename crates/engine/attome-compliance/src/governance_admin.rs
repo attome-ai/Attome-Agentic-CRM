@@ -516,6 +516,7 @@ async fn delete_domain(
     Path(id): Path<Uuid>,
     Query(query): Query<DeleteDomainQuery>,
 ) -> Result<StatusCode, AppError> {
+    recording.preflight(&state.base.db).await?;
     let current = fetch_domain(&state.base.db, id)
         .await?
         .ok_or(AppError::NotFound)?;

@@ -146,6 +146,8 @@ pub struct PortalUserDetail {
     /// email.
     pub username: Option<String>,
     pub status: PortalUserStatus,
+    /// The role the user holds; none until one is given.
+    pub role_id: Option<Uuid>,
     pub row_version: i64,
 }
 
@@ -631,9 +633,12 @@ type UserRow = (
     Option<String>,
     String,
     i64,
+    Option<Uuid>,
 );
 
-const USER_COLUMNS: &str = "id, webportal_ref, name, email, username, status, row_version";
+const USER_COLUMNS: &str = "id, webportal_ref, name, email, username, status, row_version, \
+     (SELECT ur.role_id FROM webportal_user_role ur \
+       WHERE ur.webportal_user_id = webportal_user.id) AS role_id";
 
 fn user_from_row(r: UserRow) -> Result<PortalUserDetail, AppError> {
     Ok(PortalUserDetail {
@@ -646,6 +651,7 @@ fn user_from_row(r: UserRow) -> Result<PortalUserDetail, AppError> {
         username: r.4,
         status: PortalUserStatus::parse(&r.5)?,
         row_version: r.6,
+        role_id: r.7,
     })
 }
 

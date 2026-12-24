@@ -1,6 +1,6 @@
 import { inject, Injectable, Pipe, PipeTransform } from '@angular/core';
 import { CurrencyService, formatAmount } from './currency.service';
-import { atMinute } from './days';
+import { addDays, atMinute } from './days';
 import { LangService } from './lang.service';
 import { dateText, localDay, localeTag } from './local-date.pipe';
 import { UserPreferencesService } from './user-preferences.service';
@@ -76,6 +76,16 @@ export class LocalFormat {
   /** The instant the viewer's clock shows `minutes` after midnight on `day`. */
   at(day: string, minutes = 0): Date {
     return atMinute(day, minutes, this.prefs.timezone());
+  }
+
+  /** The moment a chosen last day is over; null while none is chosen. */
+  endOf(day: string | null | undefined): string | null {
+    return day && DAY_ONLY.test(day) ? this.at(addDays(day, 1)).toISOString() : null;
+  }
+
+  /** The last day before something ends, `YYYY-MM-DD`: for what `endOf` made, the day that was chosen. Empty without an end. */
+  lastDay(end: string | null | undefined): string {
+    return end ? this.dayOf(Date.parse(end) - 1) : '';
   }
 
   /** A moment as a `datetime-local` field holds it, on the viewer's clock: `2027-04-01T14:05`. */

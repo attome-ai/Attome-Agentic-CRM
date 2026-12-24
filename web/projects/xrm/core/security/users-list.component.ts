@@ -1,79 +1,73 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { LangService, TranslatePipe } from '@attome/base';
+import { type DataColumn, DataTableComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { answerTo } from '@attome/xrm/core/query/data';
 
-import { SecurityAdminService, UserListItem } from './security-admin.service';
+import { SecurityAdminService, type UserListItem } from './security-admin.service';
 
+const KINDS = ['people', 'system'] as const;
+/** The domain of the accounts the product works with itself; nobody signs in with one. */
+const OWN_DOMAIN = '@internal.attome';
+
+/** Everybody with an account; `?kind=system` shows the accounts of agents and of the product itself. */
 @Component({
   selector: 'xrm-users-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, MessageComponent, PageHeaderComponent, TranslatePipe],
+  imports: [DataTableComponent, PageHeaderComponent, RouterLink, RowActionsDirective, TranslatePipe],
   template: `
-    <base-page-header [heading]="'usersList.title' | translate" [lead]="'usersList.subtitle' | translate">
-      <button class="btn" (click)="load()"><i class="las la-sync"></i> {{ 'usersList.refresh' | translate }}</button>
-    </base-page-header>
-    <div class="create-panel">
-      <div class="field"><label for="users-filter">{{ 'usersList.searchUsers' | translate }}</label>
-        <input id="users-filter" [(ngModel)]="filter" [placeholder]="'usersList.filterPlaceholder' | translate" autocomplete="off">
-      </div>
-    </div>
-    @if (loading()) { <base-message kind="loading" /> }
-    @else if (error()) { <base-message kind="error" [text]="error()" (retry)="load()" /> }
-    @else if (filteredUsers().length === 0) { <base-message kind="empty" [heading]="'usersList.empty' | translate" /> }
-    @else {
-      <div class="table-wrap"><table>
-        <thead><tr><th>{{ 'usersList.colName' | translate }}</th><th>{{ 'usersList.colEmail' | translate }}</th><th>{{ 'usersList.colStatus' | translate }}</th><th>{{ 'usersList.colId' | translate }}</th></tr></thead>
-        <tbody>@for (user of filteredUsers(); track user.id) {
-          <tr><td>{{ user.user_name ?? '—' }}</td><td>{{ user.email ?? '—' }}</td>
-            <td>{{ (user.is_active ? 'usersList.active' : 'usersList.inactive') | translate }}</td><td class="cell-mono">{{ user.id }}</td></tr>
-        }</tbody>
-      </table></div>
-    }
+    <section class="page-stack">
+      <base-page-header [heading]="'usersList.title' | translate" [lead]="'usersList.lead' | translate">
+        @if (adds()) { <a class="btn btn-primary" data-new routerLink="/xrm/entity/user_account/form">{{ 'usersList.add' | translate }}</a> }
+      </base-page-header>
+      <base-data-table testId="users" sort="name" [columns]="columns()" [rows]="rows()" [error]="found.error()" (retry)="turn.set(turn() + 1)"
+                       [label]="'usersList.title' | translate" [emptyHeading]="'usersList.none.' + shown() | translate">
+        <div tableFilter class="seg" role="group" [attr.aria-label]="'usersList.title' | translate">
+          @for (one of kinds; track one) {
+            <button type="button" [attr.data-kind]="one" [attr.aria-pressed]="shown() === one" (click)="show(one)">{{ 'usersList.kinds.' + one | translate }}</button>
+          }
+        </div>
+        <ng-template [baseRowActions]="rows()" let-row>
+          <a class="btn btn-sm" routerLink="/xrm/admin/security/users" [queryParams]="{ id: row.id }" [attr.data-access]="row.id">{{ 'usersList.access' | translate }}</a>
+        </ng-template>
+      </base-data-table>
+    </section>
   `,
 })
-export class UsersListComponent implements OnInit {
+export class UsersListComponent {
+  private readonly service = inject(SecurityAdminService);
+  private readonly access = inject(AccessService);
   private readonly lang = inject(LangService);
-  private readonly svc = inject(SecurityAdminService);
-  readonly users = signal<UserListItem[]>([]);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
-  filter = '';
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
-  filteredUsers(): UserListItem[] {
-    const needle = this.filter.trim().toLowerCase();
-    if (!needle) return this.users();
-    return this.users().filter(user =>
-      (user.user_name ?? '').toLowerCase().includes(needle) ||
-      (user.email ?? '').toLowerCase().includes(needle));
-  }
+  readonly kind = input<string>();
 
-  ngOnInit(): void { this.load(); }
+  protected readonly kinds = KINDS;
+  protected readonly shown = computed(() => KINDS.find(one => one === this.kind()) ?? 'people');
+  protected readonly turn = signal(0);
+  protected readonly found = answerTo(() => this.turn() + 1, () => this.service.allUsers());
+  private readonly rights = answerTo(() => 1, () => this.access.ready());
+  protected readonly adds = computed(() => !this.rights.loading() && this.access.hasPrivilege('user_account.create'));
+  protected readonly rows = computed(() => {
+    const own = this.shown() === 'system';
+    return this.found.value()?.filter(user => !!user.email?.toLowerCase().endsWith(OWN_DOMAIN) === own);
+  });
 
-  load(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    this.users.set([]);
-    this.loadPage(1);
-  }
-
-  // Backend now paginates (was a flat `LIMIT 500` with no way to see past
-  // row 500 — admins past that row were simply invisible with no signal
-  // truncation had happened). This screen still shows "all users" with
-  // client-side search, so it walks every page and accumulates rather than
-  // exposing pager controls.
-  private loadPage(page: number): void {
-    this.svc.listUsers(page).subscribe({
-      next: res => {
-        this.users.update(existing => [...existing, ...res.items]);
-        if (res.page_size > 0 && page * res.page_size < res.total) {
-          this.loadPage(page + 1);
-        } else {
-          this.loading.set(false);
-        }
+  protected readonly columns = computed<DataColumn<UserListItem>[]>(() => {
+    const say = (key: string) => this.lang.translate(`usersList.${key}`);
+    return [
+      {
+        key: 'name', label: say('name'), value: user => user.user_name?.trim() || user.email,
+        note: user => (user.user_name?.trim() && this.shown() === 'people' ? user.email : null), link: user => `/xrm/entity/user_account/form?id=${user.id}`,
       },
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
-    });
+      { key: 'state', label: say('state'), kind: 'status', value: user => say(user.is_active ? 'active' : 'off'), tone: user => (user.is_active ? 'good' : 'neutral'), choose: say('everyState') },
+    ];
+  });
+
+  protected show(kind: string): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { kind: kind === KINDS[0] ? null : kind }, queryParamsHandling: 'merge' });
   }
 }

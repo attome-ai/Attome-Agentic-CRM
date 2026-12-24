@@ -2,10 +2,9 @@ import { EntityRouteRegistry } from '@attome/xrm/core/entity';
 import { WebportalFormComponent } from './forms/webportal-form/webportal-form.component';
 import { WebportalUserFormComponent } from './forms/webportal-user-form/webportal-user-form.component';
 
-// The web portal entities' own forms (SYSTEM-CHANGES.md Topic 14: every
-// entity has one), scaffolded from changesets/platform/0041-attome-portal.json and still
-// to be designed by hand (D-773). Portal administration proper stays on
-// PortalAdminComponent.
+// The record forms of a portal and of a portal's person: name, description and
+// the fields a deployment added. Everything else about a portal is changed on
+// its page (portal-admin/).
 //
 // Called from `EntityRouteRegistry.ensureLoaded`'s lazy `import()`, not
 // eagerly — see that class's doc comment for why (260KB lazy-chunk cap).

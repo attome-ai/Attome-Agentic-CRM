@@ -453,19 +453,16 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/core/security').then(m => m.FieldSecurityProfilesComponent),
               },
               {
-                path: 'security',
-                canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/core/security').then(m => m.SecurityAdminOverviewComponent),
-              },
-              {
                 path: 'security/role-entity-access',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/core/security').then(m => m.RoleEntityAccessComponent),
+                loadComponent: () => import('@attome/xrm/core/security').then(m => m.AccessLevelsComponent),
               },
               {
-                // Q10-T12: permission sets, conflict rules and role templates.
+                // The list, or one set at `?id=`, which has forms.
                 path: 'security/permission-sets',
                 canActivate: [authGuard],
+                canDeactivate: [keepsUnsavedWork],
+                runGuardsAndResolvers: 'paramsOrQueryParamsChange',
                 loadComponent: () => import('@attome/xrm/core/security/access-admin').then(m => m.PermissionSetsComponent),
               },
               {
@@ -479,19 +476,18 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/core/security/access-admin').then(m => m.RoleTemplatesComponent),
               },
               {
-                // Q5-T10: who has which second factor.
+                // Who has which second step.
                 path: 'security/mfa-coverage',
                 canActivate: [authGuard],
                 loadComponent: () => import('@attome/xrm/core/security').then(m => m.MfaCoverageComponent),
               },
               {
-                // Q8-T9: live sessions per person or role, and ending them.
+                // Who is signed in where.
                 path: 'security/sessions',
                 canActivate: [authGuard],
                 loadComponent: () => import('@attome/xrm/core/security').then(m => m.SessionsAdminComponent),
               },
               {
-                // Q1-T14: sign-in providers added on screen.
                 path: 'security/oidc-providers',
                 canActivate: [authGuard],
                 loadComponent: () => import('@attome/xrm/core/security').then(m => m.OidcProvidersComponent),
@@ -499,6 +495,8 @@ export const xrmShellRoutes: Routes = [
               {
                 path: 'security/oidc-providers/:id',
                 canActivate: [authGuard],
+                canDeactivate: [keepsUnsavedWork],
+                runGuardsAndResolvers: 'paramsOrQueryParamsChange',
                 loadComponent: () => import('@attome/xrm/core/security').then(m => m.OidcProviderFormComponent),
               },
               {
@@ -512,12 +510,7 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/core/security').then(m => m.UserAccessComponent),
               },
               {
-                path: 'security/organizations',
-                canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/core/security').then(m => m.OrganizationsListComponent),
-              },
-              {
-                // Q11-T1: access review campaigns and decisions.
+                // The list, or one review at `?id=`.
                 path: 'security/access-reviews',
                 canActivate: [authGuard],
                 loadComponent: () => import('@attome/xrm/core/security').then(m => m.AccessReviewsComponent),
@@ -528,31 +521,29 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/core/security').then(m => m.RecordSharesComponent),
               },
               {
-                // Web portal administration (web portal plan Phase 13 step 6,
-                // G-8/G-14): portals, users, roles and grants, erasure, export.
                 path: 'portals',
                 providers: [provideLayerCatalog(
                   () => import('@attome/xrm/portal').then(m => m.portalAdminEn),
                   () => import('@attome/xrm/portal').then(m => m.portalAdminAr),
                 )],
                 canActivate: [authGuard, layerCatalogsReady],
-                loadComponent: () => import('@attome/xrm/portal').then(m => m.PortalAdminComponent),
+                canDeactivate: [keepsUnsavedWork],
+                runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+                loadComponent: () => import('@attome/xrm/portal').then(m => m.PortalsComponent),
               },
               {
                 path: 's2s/clients',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/s2s').then(m => m.S2sClientListComponent),
+                loadComponent: () => import('@attome/xrm/s2s').then(m => m.IntegrationClientsComponent),
               },
               {
                 path: 's2s/clients/:id',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/s2s').then(m => m.S2sClientEditorComponent),
+                canDeactivate: [keepsUnsavedWork],
+                runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+                loadComponent: () => import('@attome/xrm/s2s').then(m => m.IntegrationClientComponent),
               },
               {
-                // M19 gap list — the dedicated audit search surface
-                // (`GET /api/v1/admin/audit/search`/`/export`), same
-                // "own standalone admin page, not a per-entity list override"
-                // shape as s2s/clients above.
                 path: 'audit/search',
                 canActivate: [authGuard],
                 loadComponent: () => import('@attome/xrm/audit').then(m => m.AuditSearchComponent),
@@ -766,15 +757,14 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/core/jobs').then(m => m.FailedJobsComponent),
               },
               {
-                // J5-T3: WhatsApp numbers and their templates.
                 path: 'whatsapp',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/integration').then(m => m.WhatsAppSetupComponent),
+                loadComponent: () => import('@attome/xrm/integration').then(m => m.WhatsAppComponent),
               },
               {
                 path: 'webhooks',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/integration').then(m => m.WebhookSubscriptionsComponent),
+                loadComponent: () => import('@attome/xrm/integration').then(m => m.WebhooksComponent),
               },
               {
                 // M12-T3: every schedule in one place.
@@ -1422,11 +1412,12 @@ export const xrmShellRoutes: Routes = [
             loadComponent: () => import('@attome/xrm/core/entity/tabs').then(m => m.DocumentsPageComponent),
           },
           {
-            // D-369/D-371/D-372: a role's own tabbed form (what it may do,
-            // record access, who has it) in place of the general one, ahead of
-            // the entity wildcard, which still opens the list of roles.
+            // A role has a page of its own (what it may do, who has it) ahead
+            // of the entity wildcard, which still opens the list of roles.
             path: 'entity/role/form',
             canActivate: [authGuard],
+            canDeactivate: [keepsUnsavedWork],
+            runGuardsAndResolvers: 'paramsOrQueryParamsChange',
             loadComponent: () => import('@attome/xrm/core/security').then(m => m.RoleFormComponent),
           },
           // AB4-T1 — the reliability engine's pages (`/xrm/ops/**`), one lazy

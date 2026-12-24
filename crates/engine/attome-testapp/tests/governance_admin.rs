@@ -225,6 +225,16 @@ fn a_compliance_administrator_names_the_people_of_a_domain() {
             return;
         };
         let officer = seed_user(app.db(), "l3-officer").await;
+        // A boot applies the platform changesets that bring it; a test does not.
+        attome_security::db::ensure_privilege(
+            app.db(),
+            "admin.compliance",
+            "Compliance",
+            "test",
+            attome_core::changeset::Layer::Platform,
+        )
+        .await
+        .unwrap();
         let role = Uuid::now_v7();
         sqlx::query("INSERT INTO role (id, name, owner_layer) VALUES ($1, $2, 'project')")
             .bind(role)

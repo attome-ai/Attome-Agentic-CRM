@@ -1,14 +1,11 @@
-// @attome/xrm/portal — web portal administration (D-576; web portal plan
-// Phase 13 step 6). The staff side only: the portal web app itself is a
-// separate project that never imports @attome/xrm (plan Phase 6).
-export { PortalAdminService } from './portal-admin.service';
-export type {
-  PortalDetail, PortalUserDetail, RoleSummary, RoleView, GrantSpec, GrantView,
-  ConditionSpec, FieldSpec, EntityConfigView, ErasureRequest, ExportResult,
-} from './portal-admin.service';
-export { PortalAdminComponent } from './portal-admin/portal-admin.component';
+/*
+ * @attome/xrm/portal — web portals, seen from the staff's side: their people,
+ * roles, sign-up rules and erasure requests. What visitors of a portal see has
+ * entry points of its own (portal/portal-shell, portal/store, …).
+ */
+export { PortalsComponent } from './portal-admin/portals.component';
 
-// Every entity's own form (SYSTEM-CHANGES.md Topic 14).
+// The forms of the record types this area has.
 export { registerPortalEntityForms } from './provide-portal-entity-forms';
-// Y14-T4: this screen's own catalogue.
+// The texts of these pages, for their route.
 export { portalAdminAr, portalAdminEn } from './portal-admin.i18n';

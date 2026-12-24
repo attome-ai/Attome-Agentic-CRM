@@ -64,12 +64,12 @@ function create() {
   return { fixture, el: fixture.nativeElement as HTMLElement };
 }
 
-describe('DashboardMetricDefinitionFormComponent (P9-T14)', () => {
+describe('The form of a metric', () => {
   it('shows its sections', () => {
     setUp(false);
     const { el } = create();
     const titles = Array.from(el.querySelectorAll('.xf-section-title')).map(h => h.textContent?.trim());
-    expect(titles).toEqual(['metricForm.sections.details', 'metricForm.sections.builder', 'metricForm.sections.governance']);
+    expect(titles).toEqual(['metricForm.sections.details', 'metricForm.sections.builder', 'metricForm.sections.governance', 'metricForm.sections.certification']);
     expect(el.querySelector('[data-testid="certification"]')?.textContent).toContain('metricForm.notCertified');
   });
 

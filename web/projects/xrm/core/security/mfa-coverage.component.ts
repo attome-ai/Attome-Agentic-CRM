@@ -1,124 +1,92 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { CellDirective, type DataColumn, DataTableComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { EntityNames, PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
 
-import { MfaCoverageRow, MfaCoverageSummary, RoleItem, SecurityAdminService } from './security-admin.service';
+import { type MfaCoverageRow, type MfaCoverageSummary, SecurityAdminService } from './security-admin.service';
 
-/**
- * Q5-T10: second-factor coverage (`admin/security/mfa-coverage`), over the
- * Q5-T9 report: per role, how many members have a second factor, and the
- * accounts with their factors, filtered by role or to those with none.
- * Administrators missing a phishing-resistant factor are marked.
- */
+const HERE = '/xrm/admin/security/mfa-coverage';
+
+/** Who confirms their sign-in with a second step, by role and by person; `?role=` and `?without=1` narrow the people. */
 @Component({
   selector: 'xrm-mfa-coverage',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MessageComponent, PageHeaderComponent, TranslatePipe],
+  imports: [CellDirective, DataTableComponent, PageHeaderComponent, StatusComponent, TranslatePipe],
   template: `
-    <base-page-header [heading]="'mfaCoverage.title' | translate" [lead]="'mfaCoverage.subtitle' | translate">
-      <button type="button" class="btn" (click)="load()"><i class="las la-sync"></i> {{ 'mfaCoverage.refresh' | translate }}</button>
-    </base-page-header>
-    @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
-
-    <div class="table-wrap" tabindex="0" role="region" [attr.aria-label]="'mfaCoverage.title' | translate"><table>
-      <thead><tr>
-        <th>{{ 'mfaCoverage.colRole' | translate }}</th><th>{{ 'mfaCoverage.colUsers' | translate }}</th>
-        <th>{{ 'mfaCoverage.colWithTotp' | translate }}</th><th>{{ 'mfaCoverage.colWithout' | translate }}</th>
-      </tr></thead>
-      <tbody>@for (s of summary(); track s.role_id ?? 'none') {
-        <tr [attr.data-summary]="s.role_id ?? 'none'">
-          <td>{{ s.role ?? ('mfaCoverage.noRole' | translate) }}</td><td>{{ s.users }}</td>
-          <td>{{ s.with_totp }}</td><td [class.cell-muted]="s.without_mfa === 0">{{ s.without_mfa }}</td>
-        </tr>
-      }</tbody>
-    </table></div>
-
-    <div class="filter-bar" role="search">
-      <div class="field">
-        <label for="mfa-coverage-role">{{ 'mfaCoverage.role' | translate }}</label>
-        <select id="mfa-coverage-role" (change)="onRole($event)" [value]="roleId()" data-testid="coverage-role">
-          <option value="">{{ 'mfaCoverage.allRoles' | translate }}</option>
-          @for (r of roles(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
-        </select>
-      </div>
-      <label class="checkbox-row">
-        <input type="checkbox" [checked]="missingOnly()" (change)="onMissingOnly($event)" data-testid="coverage-missing">
-        {{ 'mfaCoverage.missingOnly' | translate }}
-      </label>
-    </div>
-
-    @if (loading()) { <base-message kind="loading" /> }
-    @else if (rows().length === 0) { <base-message kind="empty" [heading]="'mfaCoverage.empty' | translate" /> }
-    @else {
-      <div class="table-wrap" tabindex="0" role="region" [attr.aria-label]="'mfaCoverage.title' | translate"><table>
-        <thead><tr>
-          <th>{{ 'mfaCoverage.colEmail' | translate }}</th><th>{{ 'mfaCoverage.colRoles' | translate }}</th>
-          <th>{{ 'mfaCoverage.colFactors' | translate }}</th>
-        </tr></thead>
-        <tbody>@for (r of rows(); track r.user_id) {
-          <tr [attr.data-user]="r.user_id">
-            <td dir="ltr">{{ r.email ?? r.user_id }}
-              @if (r.is_admin) { <span class="badge badge-other">{{ 'mfaCoverage.admin' | translate }}</span> }
-            </td>
-            <td>{{ r.roles.join(', ') }}</td>
-            <td>
-              @if (r.factors.length === 0) { <span class="error-msg" data-none>{{ 'mfaCoverage.none' | translate }}</span> }
-              @else { {{ factorNames(r) }} }
-              @if (r.admin_missing_phishing_resistant) { <span class="warn-msg" data-phishing>{{ 'mfaCoverage.needsPasskey' | translate }}</span> }
-            </td>
-          </tr>
-        }</tbody>
-      </table></div>
-    }
+    <section class="page-stack">
+      <base-page-header [heading]="'mfaCoverage.title' | translate" [lead]="'mfaCoverage.lead' | translate" />
+      <base-data-table testId="step-roles" rowKey="role_id" sort="role" [columns]="roleColumns()" [rows]="summary.value()" [error]="summary.error()" (retry)="reload()"
+                       [label]="'mfaCoverage.byRole' | translate" [emptyHeading]="'mfaCoverage.noneAtAll' | translate" />
+      <h2>{{ 'mfaCoverage.people' | translate }}</h2>
+      <base-data-table testId="step-people" rowKey="user_id" [columns]="columns()" [rows]="people.value()" [error]="people.error()" (retry)="reload()"
+                       [label]="'mfaCoverage.people' | translate" [emptyHeading]="(without() ? 'mfaCoverage.everybodyHas' : 'mfaCoverage.noneSuch') | translate">
+        <ng-container tableFilter>
+          <select data-role [attr.aria-label]="'mfaCoverage.role' | translate" (change)="narrow({ role: $any($event.target).value || null })">
+            <option value="" [selected]="!role()">{{ 'mfaCoverage.everyRole' | translate }}</option>
+            @for (one of roles.value(); track one.id) { <option [value]="one.id" [selected]="role() === one.id">{{ types.shipped(one.name) }}</option> }
+          </select>
+          <label class="checkbox-row"><input type="checkbox" data-without [checked]="!!without()" (change)="narrow({ without: $any($event.target).checked ? '1' : null })" />{{ 'mfaCoverage.onlyWithout' | translate }}</label>
+        </ng-container>
+        <ng-template [baseCell]="people.value()" column="factors" let-row>
+          @if (row.factors.length) {
+            <span class="cell-body"><span>{{ steps(row) }}</span>
+              @if (row.admin_missing_phishing_resistant) { <span class="cell-muted" data-passkey>{{ 'mfaCoverage.needsPasskey' | translate }}</span> }</span>
+          } @else { <base-status data-none [tone]="row.is_admin ? 'danger' : 'warning'" [label]="'mfaCoverage.none' | translate" /> }
+        </ng-template>
+      </base-data-table>
+    </section>
   `,
 })
-export class MfaCoverageComponent implements OnInit {
-  private readonly svc = inject(SecurityAdminService);
+export class MfaCoverageComponent {
+  private readonly service = inject(SecurityAdminService);
   private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly names = inject(RecordNames);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  protected readonly types = inject(EntityNames);
 
-  readonly summary = signal<MfaCoverageSummary[]>([]);
-  readonly rows = signal<MfaCoverageRow[]>([]);
-  readonly roles = signal<RoleItem[]>([]);
-  readonly roleId = signal('');
-  readonly missingOnly = signal(false);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
+  readonly role = input<string>();
+  readonly without = input<string>();
 
-  ngOnInit(): void {
-    this.svc.listRoles().subscribe({ next: r => this.roles.set(r), error: () => this.roles.set([]) });
-    this.load();
-  }
+  private readonly turn = signal(0);
+  protected readonly summary = answerTo(() => this.turn() + 1, () => this.service.mfaCoverageSummary());
+  protected readonly roles = answerTo(() => 1, () => this.service.listRoles());
+  protected readonly people = answerTo(
+    () => ({ roleId: this.role(), missingOnly: !!this.without(), turn: this.turn() }),
+    ({ roleId, missingOnly }) => this.service.mfaCoverage({ roleId, missingOnly }),
+  );
 
-  load(): void {
-    this.error.set(null);
-    this.svc.mfaCoverageSummary().subscribe({
-      next: s => this.summary.set(s),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
-    this.loadRows();
-  }
+  protected readonly roleColumns = computed<DataColumn<MfaCoverageSummary>[]>(() => {
+    const say = (key: string) => this.lang.translate(`mfaCoverage.${key}`);
+    const without = ({ role_id, without_mfa }: MfaCoverageSummary) => (role_id && without_mfa ? `${HERE}?role=${role_id}&without=1` : null);
+    return [
+      { key: 'role', label: say('role'), value: row => (row.role ? this.types.shipped(row.role) : say('noRole')) },
+      { key: 'users', label: say('count'), kind: 'number' },
+      { key: 'with_totp', label: say('withApp'), kind: 'number' },
+      { key: 'without_mfa', label: say('without'), kind: 'number', link: without },
+    ];
+  });
 
-  private loadRows(): void {
-    this.loading.set(true);
-    this.svc.mfaCoverage({ roleId: this.roleId() || undefined, missingOnly: this.missingOnly() }).subscribe({
-      next: rows => { this.rows.set(rows); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
-    });
-  }
+  protected readonly columns = computed<DataColumn<MfaCoverageRow>[]>(() => {
+    const say = (key: string) => this.lang.translate(`mfaCoverage.${key}`);
+    return [
+      {
+        key: 'person', label: say('person'), value: row => this.names.record(PERSON, row.user_id) || row.email, note: row => (row.is_admin ? say('admin') : null),
+        link: row => `/xrm/entity/user_account/form?id=${row.user_id}`,
+      },
+      { key: 'roles', label: say('roles'), value: row => row.roles.map(role => this.types.shipped(role)).join(', ') },
+      { key: 'factors', label: say('steps'), value: row => this.steps(row) || say('none') },
+    ];
+  });
 
-  onRole(event: Event): void {
-    this.roleId.set((event.target as HTMLSelectElement).value);
-    this.loadRows();
-  }
-
-  onMissingOnly(event: Event): void {
-    this.missingOnly.set((event.target as HTMLInputElement).checked);
-    this.loadRows();
-  }
-
-  /** The account's factors in the reader's language. */
-  factorNames(r: MfaCoverageRow): string {
-    return r.factors.map(f => this.lang.translate(`roleForm.mfa.factor.${f}`)).join(', ');
+  /** The person's second steps in words. */
+  protected steps(row: MfaCoverageRow): string { return this.format.list(row.factors.map(factor => this.lang.translate(`roleForm.mfa.factor.${factor}`))); }
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+  protected narrow(queryParams: Record<string, string | null>): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: 'merge' });
   }
 }

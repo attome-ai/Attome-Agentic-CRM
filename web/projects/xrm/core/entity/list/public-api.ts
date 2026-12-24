@@ -17,6 +17,8 @@ export type { ListAddress, ListOrder } from './list-address';
 export { ListToolbarComponent } from './list-toolbar.component';
 export { ConditionsComponent } from './conditions.component';
 export { ConditionWords } from './condition-words';
+export { COMPARISONS, RightConditionWords, RightConditionsComponent } from './right-conditions.component';
+export type { Caller, Comparison, RightCondition } from './right-conditions.component';
 export { ListToolsComponent } from './list-tools.component';
 export { ListExport } from './list-export';
 export { NewRecordComponent } from './new-record.component';

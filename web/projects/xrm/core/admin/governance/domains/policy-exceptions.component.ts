@@ -74,7 +74,7 @@ export class PolicyExceptionsComponent {
   protected readonly columns = computed<DataColumn<PolicyException>[]>(() => [
     { key: 'target_ref', label: this.words.say('covers'), value: row => this.words.target(row.target_ref), note: row => row.reason },
     { key: 'status', label: this.words.say('state'), kind: 'status' },
-    { key: 'expires_at', label: this.words.say('until'), kind: 'day', written: row => this.format.day(row.expires_at) },
+    { key: 'expires_at', label: this.words.say('until'), kind: 'day', value: row => this.format.lastDay(row.expires_at) },
     { key: 'requested_by', label: this.words.say('askedBy'), value: row => (row.requested_by ? this.words.person(row.requested_by) : null) },
   ]);
 
@@ -95,7 +95,7 @@ export class PolicyExceptionsComponent {
     this.busy.set(true);
     try {
       // It holds through the day that was chosen.
-      const expires_at = until ? this.format.fromInput(`${addDays(until, 1)}T00:00`) : null;
+      const expires_at = this.format.endOf(until);
       await firstValueFrom(this.service.askException(this.policy().id, { target_ref, reason, expires_at }));
       this.asking.set(false);
       this.done.set(this.words.say('exceptionSent'));

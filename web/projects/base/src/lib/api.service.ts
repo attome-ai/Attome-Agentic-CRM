@@ -117,34 +117,18 @@ export const CHANGESET_HEADER = 'X-Attome-Changeset';
 export const BACKGROUND_HEADER = 'x-attome-background';
 
 /**
- * The stable codes a changeset refusal's message starts with
- * (`attome_core::changeset::errors`, `HARD_DELETE_NOT_RECORDABLE`). Until
- * `AppError` gains a variant carrying them, each one reaches the wire as a
- * `409 conflict` whose message reads `conflict: <code>: <prose>`; `ApiService`
- * lifts the code into `ApiError.code` so `LangService.errorText` renders the
- * catalog's `errors.<code>` rather than the generic "someone else changed this".
+ * The code that says why a `409 conflict` was refused, or `null`. The server
+ * puts it at the start of the message, as in `conflict: role_conflict: <prose>`
+ * or just `conflict: domain_taken`. `apiErrorOf` lifts it into `ApiError.code`,
+ * so that `LangService.errorText` says what `errors.<code>` says and not only
+ * that something is in the way.
  */
-export const CHANGESET_REFUSAL_CODES = [
-  'changeset_required',
-  'changeset_ambiguous',
-  'changeset_not_open',
-  'layer_mismatch',
-  'hard_delete_not_recordable',
-] as const;
-export type ChangesetRefusalCode = typeof CHANGESET_REFUSAL_CODES[number];
-
-/** The refusal code a `409 conflict` message starts with, or `null`. */
-export function changesetRefusalCode(message: unknown): ChangesetRefusalCode | null {
-  if (typeof message !== 'string') return null;
-  const rest = message.startsWith('conflict: ') ? message.slice('conflict: '.length) : message;
-  const code = rest.split(':', 1)[0].trim();
-  return (CHANGESET_REFUSAL_CODES as readonly string[]).includes(code)
-    ? code as ChangesetRefusalCode
-    : null;
+export function refusalCode(message: unknown): string | null {
+  return typeof message === 'string' ? /^(?:conflict: )?([a-z0-9]+(?:_[a-z0-9]+)+)(?::|$)/.exec(message)?.[1] ?? null : null;
 }
 
 /** `conflict: layer_mismatch: this object is …` → `This object is …`. */
-function refusalProse(message: string, code: ChangesetRefusalCode): string {
+function refusalProse(message: string, code: string): string {
   const at = message.indexOf(`${code}:`);
   const prose = at >= 0 ? message.slice(at + code.length + 1).trim() : message;
   return prose ? prose.charAt(0).toUpperCase() + prose.slice(1) : message;
@@ -244,13 +228,10 @@ export function apiErrorOf(status: number, body: any, headerId: string | null): 
     message: typeof body?.message === 'string' ? body.message : '',
   };
   if (typeof body?.error === 'string') error.code = body.error;
-  // Solution 7 (D-785): a changeset refusal is a plain `conflict` on the
-  // wire; its stable code is the message's prefix. Lifting it into `code`
-  // is what makes the UI say "open a changeset first" or "owned by another
-  // layer" instead of "someone else changed this first". `kind` stays
-  // `conflict`, so every existing 409 branch still sees a conflict.
+  // With its code the UI can say "open a changeset first" or "another layer
+  // owns this". `kind` stays `conflict` for whoever asks for any conflict.
   if (error.kind === 'conflict') {
-    const refusal = changesetRefusalCode(body?.message);
+    const refusal = refusalCode(body?.message);
     if (refusal) {
       error.code = refusal;
       // The many screens that still print `err.message` show the server's

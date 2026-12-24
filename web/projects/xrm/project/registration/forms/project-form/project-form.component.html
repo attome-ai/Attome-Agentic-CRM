@@ -9,7 +9,7 @@
 
   <ng-template xrmTab="details">
     @if (id(); as project) {
-      @defer { <attome-project-overview-tab class="stands" [projectId]="project" /> }
+      @defer { <attome-project-overview-tab [projectId]="project" /> }
       @placeholder { <base-message kind="loading" [rows]="2" /> }
     }
     <xrm-form-section [form]="this" heading="projectForm.about" [names]="about" />

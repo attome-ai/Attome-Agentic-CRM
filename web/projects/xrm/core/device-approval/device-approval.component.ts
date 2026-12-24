@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
-import { ApiError, SdkService, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal } from '@angular/core';
+import { LangService, MomentPipe, SdkService, TranslatePipe } from '@attome/base';
+import { OutcomeComponent, PageHeaderComponent, pageWork } from '@attome/base/ui';
+import { answerTo } from '@attome/xrm/core/query/data';
 
-/** A pending device grant, as `GET /api/v1/oauth/device` returns it. */
-interface PendingGrant {
+/** What a device waits for, as `GET /api/v1/oauth/device` returns it. */
+interface Waiting {
   client_id: string;
   client_name: string;
   user_code: string;
@@ -11,118 +12,76 @@ interface PendingGrant {
   expires_at: string;
 }
 
-/** `user_code` as the server stores it: letters only, upper case. Pure. */
+/** A typed code as the server keeps it: letters and digits only, in capitals. */
 export function normaliseUserCode(code: string): string {
   return code.replace(/[^a-z0-9]/gi, '').toUpperCase();
 }
 
 /**
- * C7-T1 / T4-T1 — a device (the CLI, the Outlook add-in, the Gmail add-on)
- * shows a code; the signed-in person enters it here, sees which application
- * asks, and approves or denies it. Routed at `/xrm/device`, with
- * `?user_code=` filled in from the device's link.
+ * Signs in a device that cannot show the sign-in page itself (the command line,
+ * the Outlook add-in, the Gmail add-on). It shows a code; its link opens this
+ * page with that code (`?user_code=`), or a person types it.
  */
 @Component({
   selector: 'xrm-device-approval',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, TranslatePipe],
+  imports: [MomentPipe, OutcomeComponent, PageHeaderComponent, TranslatePipe],
   template: `
-    <main class="da" data-testid="device-approval">
-      <h1>{{ 'deviceApproval.title' | translate }}</h1>
-      @switch (state()) {
-        @case ('done') {
-          <p class="da-done" role="status" data-done>
-            {{ (approved() ? 'deviceApproval.approved' : 'deviceApproval.denied') | translate }}
-          </p>
-        }
-        @case ('found') {
-          @if (grant(); as g) {
-            <p data-client>{{ 'deviceApproval.asks' | translate: { name: g.client_name } }}</p>
-            <p class="da-muted">{{ 'deviceApproval.code' | translate }} <strong dir="ltr">{{ g.user_code }}</strong>
-              · {{ 'deviceApproval.expires' | translate }} {{ g.expires_at | localDate: { timeStyle: 'short' } }}</p>
-            <p class="da-warn">{{ 'deviceApproval.warning' | translate }}</p>
-            <div class="da-actions">
-              <button type="button" class="primary" data-approve [disabled]="busy()" (click)="decide(true)">
-                {{ 'deviceApproval.approve' | translate }}
-              </button>
-              <button type="button" data-deny [disabled]="busy()" (click)="decide(false)">
-                {{ 'deviceApproval.deny' | translate }}
-              </button>
-            </div>
-          }
-        }
-        @default {
-          <form class="da-form" (submit)="$event.preventDefault(); find()">
-            <label for="da-code">{{ 'deviceApproval.enterCode' | translate }}</label>
-            <input id="da-code" dir="ltr" autocomplete="off" autocapitalize="characters" maxlength="12"
-                   [value]="code()" (input)="code.set($any($event.target).value)" />
-            <button type="submit" [disabled]="busy() || !code()">{{ 'deviceApproval.continue' | translate }}</button>
-          </form>
-        }
+    <section class="page-stack" data-testid="device-approval">
+      <base-page-header [heading]="'deviceApproval.title' | translate" [lead]="'deviceApproval.lead' | translate" />
+      <base-outcome [work]="work" />
+      @if (waiting(); as one) {
+        <div class="card" data-client>
+          <h2>{{ 'deviceApproval.asks' | translate: { name: one.client_name } }}</h2>
+          <dl class="facts">
+            <dt>{{ 'deviceApproval.code' | translate }}</dt><dd><strong dir="ltr">{{ one.user_code }}</strong></dd>
+            <dt>{{ 'deviceApproval.until' | translate }}</dt><dd>{{ one.expires_at | moment }}</dd>
+          </dl>
+          <p class="notice" data-tone="warning"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'deviceApproval.warning' | translate }}</p>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary" data-approve [disabled]="work.busy()" (click)="decide(one, true)">{{ 'deviceApproval.approve' | translate }}</button>
+            <button type="button" class="btn" data-deny [disabled]="work.busy()" (click)="decide(one, false)">{{ 'deviceApproval.deny' | translate }}</button>
+          </div>
+        </div>
+      } @else if (!work.done()) {
+        <form class="card field-stack" (submit)="$event.preventDefault(); asked.set(code() || null)">
+          <div class="field">
+            <label for="device-code">{{ 'deviceApproval.enterCode' | translate }}</label>
+            <input id="device-code" dir="ltr" required maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" data-code [value]="typed()" (input)="typed.set($any($event.target).value)" />
+            @if (unknown(); as text) { <p class="field-error" role="alert">{{ text }}</p> }
+          </div>
+          <div class="btn-row"><button type="submit" class="btn btn-primary" data-continue [disabled]="found.loading() || !code()">{{ 'deviceApproval.continue' | translate }}</button></div>
+        </form>
       }
-      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
-    </main>
+    </section>
   `,
-  styles: [`
-    :host { display: block; }
-    .da { max-inline-size: 32rem; margin-inline: auto; padding: 1rem; display: grid; gap: .75rem; }
-    .da-form { display: grid; gap: .5rem; }
-    .da-form input { font-size: var(--text-title); letter-spacing: .2em; text-transform: uppercase; }
-    .da-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
-    .da-muted { color: var(--color-text-secondary); margin: 0; }
-    .da-warn { color: var(--color-warning); margin: 0; }
-    .da-error { color: var(--color-danger); margin: 0; }
-  `],
+  styles: `
+    .card { max-inline-size: 32rem; }
+    .facts, .notice { margin-block-end: 1rem; }
+    input { max-inline-size: 16rem; font-size: var(--text-title); letter-spacing: .15em; text-transform: uppercase; }
+  `,
 })
-export class DeviceApprovalComponent implements OnInit {
+export class DeviceApprovalComponent {
   private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
-  private readonly route = inject(ActivatedRoute);
 
-  readonly code = signal('');
-  readonly grant = signal<PendingGrant | null>(null);
-  readonly state = signal<'enter' | 'found' | 'done'>('enter');
-  readonly approved = signal(false);
-  readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
+  /** The code the device's link carries. */
+  readonly user_code = input<string>();
 
-  ngOnInit(): void {
-    // The device's link carries the code as `?user_code=`.
-    const given = this.route.snapshot.queryParamMap.get('user_code');
-    if (given) {
-      this.code.set(given);
-      this.find();
-    }
-  }
+  protected readonly typed = linkedSignal(() => this.user_code() ?? '');
+  protected readonly code = computed(() => normaliseUserCode(this.typed()));
+  /** The code that is looked up: which device it belongs to. */
+  protected readonly asked = linkedSignal<string | null>(() => normaliseUserCode(this.user_code() ?? '') || null);
+  protected readonly found = answerTo(() => this.asked(), user_code => this.sdk.get<Waiting>('/api/v1/oauth/device', { query: { user_code } }));
+  protected readonly waiting = computed(() => (this.asked() && !this.found.error() ? this.found.value() : null));
+  protected readonly unknown = computed(() => (this.found.problem()?.status === 404 ? this.lang.translate('deviceApproval.notFound') : this.found.error()));
+  protected readonly work = pageWork();
 
-  /** Looks the code up: which application asks. */
-  find(): void {
-    const code = normaliseUserCode(this.code());
-    if (!code) return;
-    this.busy.set(true);
-    this.error.set(null);
-    this.sdk.get<PendingGrant>('/api/v1/oauth/device', { query: { user_code: code } }).subscribe({
-      next: grant => { this.busy.set(false); this.grant.set(grant); this.state.set('found'); },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(e.status === 404 ? this.lang.translate('deviceApproval.notFound') : this.lang.errorText(e));
-      },
-    });
-  }
-
-  /** Approves or denies the grant. */
-  decide(approve: boolean): void {
-    const grant = this.grant();
-    if (!grant) return;
-    this.busy.set(true);
-    this.error.set(null);
-    this.sdk.post('/api/v1/oauth/device/approve', { body: { user_code: normaliseUserCode(grant.user_code), approve } }).subscribe({
-      next: () => { this.busy.set(false); this.approved.set(approve); this.state.set('done'); },
-      error: (e: ApiError) => {
-        this.busy.set(false);
-        this.error.set(e.status === 404 ? this.lang.translate('deviceApproval.notFound') : this.lang.errorText(e));
-      },
-    });
+  protected async decide(one: Waiting, approve: boolean): Promise<void> {
+    await this.work.run(this.sdk.post('/api/v1/oauth/device/approve', { body: { user_code: normaliseUserCode(one.user_code), approve } }), this.lang.translate(approve ? 'deviceApproval.approved' : 'deviceApproval.denied'));
+    // A code works once: whether it was used now or had run out, there is nothing left to answer.
+    this.typed.set('');
+    this.asked.set(null);
   }
 }

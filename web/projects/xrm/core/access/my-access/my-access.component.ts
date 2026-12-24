@@ -1,58 +1,29 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { SdkService, TranslatePipe } from '@attome/base';
 import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
-import { humanise } from '@attome/xrm/core/admin/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { MayDoComponent } from '@attome/xrm/core/shipped-names';
 
-interface SecurityContext {
-  user_id:    string;
-  is_admin:   boolean;
-  privileges: string[];
-}
-
-/** The permissions of one area: `sales.quote.approve` is "Quote approve" under "Sales". */
-export interface AccessArea {
-  name: string;
-  permissions: { key: string; name: string }[];
-}
-
-/** Permission codes as words, by area. */
-export function accessAreas(privileges: readonly string[]): AccessArea[] {
-  const areas = new Map<string, AccessArea>();
-  for (const key of [...privileges].sort()) {
-    const dot = key.indexOf('.');
-    const area = dot > 0 ? key.slice(0, dot) : key;
-    if (!areas.has(area)) areas.set(area, { name: humanise(area), permissions: [] });
-    areas.get(area)?.permissions.push({ key, name: humanise(dot > 0 ? key.slice(dot + 1) : key) });
-  }
-  return [...areas.values()];
-}
+interface Me { is_admin: boolean; privileges: string[] }
 
 /** What the signed-in person may do, in words. */
 @Component({
-  selector:   'xrm-my-access',
+  selector: 'xrm-my-access',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MessageComponent, PageHeaderComponent, TranslatePipe],
-  styleUrl: './my-access.component.css',
-  templateUrl: './my-access.component.html',
+  imports: [MayDoComponent, MessageComponent, PageHeaderComponent, TranslatePipe],
+  template: `
+    <section class="page-stack">
+      <base-page-header [heading]="'myAccess.title' | translate" [lead]="'myAccess.lead' | translate" />
+      @if (me.error(); as text) { <base-message kind="error" [text]="text" (retry)="turn.set(turn() + 1)" /> }
+      @else if (me.value(); as now) {
+        <xrm-may-do [codes]="now.privileges" [everything]="now.is_admin ? ('myAccess.administrator' | translate) : ''" [none]="'myAccess.none' | translate" [noneText]="'myAccess.noneHint' | translate" />
+      } @else { <base-message kind="loading" /> }
+    </section>
+  `,
 })
-export class MyAccessComponent implements OnInit {
+export class MyAccessComponent {
   private readonly sdk = inject(SdkService);
-  private readonly lang = inject(LangService);
-
-  readonly ctx     = signal<SecurityContext | null>(null);
-  readonly error   = signal<string | null>(null);
-  readonly areas   = computed(() => accessAreas(this.ctx()?.privileges ?? []));
-
-  ngOnInit(): void {
-    this.load();
-  }
-
-  load(): void {
-    this.error.set(null);
-    this.sdk.get<SecurityContext>('/api/v1/admin/security/whoami').subscribe({
-      next:  c => this.ctx.set(c),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
-  }
+  protected readonly turn = signal(1);
+  protected readonly me = answerTo(() => this.turn(), () => this.sdk.get<Me>('/api/v1/admin/security/whoami'));
 }

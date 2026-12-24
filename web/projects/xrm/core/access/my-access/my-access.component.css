@@ -1,2 +1,0 @@
-.areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)); gap: 1rem; }
-ul { display: grid; gap: .25rem; margin-block-start: .5rem; padding: 0; list-style: none; }

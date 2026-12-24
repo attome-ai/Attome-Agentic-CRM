@@ -1,149 +1,67 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
-import { ApiError, DayPipe, LangService, MomentPipe, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { DayPipe, LangService, LocalFormat, TranslatePipe, addDays } from '@attome/base';
+import { CellDirective, type DataColumn, DataTableComponent, PageHeaderComponent, StatusComponent, type Tone } from '@attome/base/ui';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
 
-import {
-  ClientListItem, CreateClientBody, S2S_ENVIRONMENTS, S2sAdminService, S2sEnvironment,
-} from '../services/s2s-admin.service';
+import { type ClientSummary, IntegrationClientsService } from './integration-clients.service';
+import { NewClientComponent } from './new-client.component';
 
-/** The credential a new client was given, held only until it is dismissed. */
-export interface IssuedCredential {
-  clientDbId: string;
-  clientId:   string;
-  publicId:   string;
-  secret:     string;
-}
+/** For how many days before its end a client is marked: its owner is reminded then too. */
+const SOON_DAYS = 14;
+export const STATE_TONES: Record<ClientSummary['status'], Tone> = { active: 'good', suspended: 'warning', revoked: 'danger' };
 
-/**
- * The end of the chosen day, as the instant the API takes (`expires_at`).
- * `''` is no expiry.
- */
-export function expiryInstant(day: string): string | undefined {
-  return day ? new Date(`${day}T23:59:59Z`).toISOString() : undefined;
-}
-
-/**
- * S11-T6: the integration clients, with owner, purpose, how each signs in,
- * expiry and last use; and a new client, whose first key secret is shown
- * once with a copy button and never again.
- */
+/** Other systems that work with this one: who answers for each, how it signs in, and whether it is still used. */
 @Component({
-  selector:   'attome-s2s-clients',
+  selector: 'xrm-integration-clients',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DayPipe, FormsModule, MessageComponent, MomentPipe, PageHeaderComponent, RouterLink, StatusComponent, TranslatePipe],
-  styleUrl: './clients.component.css',
-  templateUrl: './clients.component.html',
+  imports: [CellDirective, DataTableComponent, DayPipe, NewClientComponent, PageHeaderComponent, StatusComponent, TranslatePipe],
+  template: `
+    <section class="page-stack">
+      <base-page-header [heading]="'integrationClients.title' | translate" [lead]="'integrationClients.lead' | translate">
+        @if (found.value()?.length) { <button type="button" class="btn btn-primary" data-new (click)="making.set(true)">{{ 'integrationClients.new' | translate }}</button> }
+      </base-page-header>
+      <base-data-table testId="integration-clients" sort="name" [columns]="columns()" [rows]="found.value()" [error]="found.error()" (retry)="turn.set(turn() + 1)" [label]="'integrationClients.title' | translate"
+                       [emptyHeading]="'integrationClients.none' | translate" [emptyText]="'integrationClients.noneText' | translate">
+        <button emptyAction type="button" class="btn btn-primary" data-new (click)="making.set(true)">{{ 'integrationClients.new' | translate }}</button>
+        <ng-template [baseCell]="found.value()" column="expires_at" let-row>
+          @if (row.expires_at; as end) { @if (isSoon(end)) { <base-status tone="warning" [label]="lastDay(end) | day" /> } @else { {{ lastDay(end) | day }} } } @else { — }
+        </ng-template>
+      </base-data-table>
+    </section>
+    @if (making()) { <xrm-new-client (made)="open($event)" (closed)="making.set(false)" /> }
+  `,
 })
-export class S2sClientListComponent implements OnInit {
-  private readonly svc    = inject(S2sAdminService);
+export class IntegrationClientsComponent {
+  private readonly service = inject(IntegrationClientsService);
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly records = inject(RecordNames);
   private readonly router = inject(Router);
-  private readonly lang   = inject(LangService);
 
-  readonly environments = S2S_ENVIRONMENTS;
-
-  readonly clients      = signal<ClientListItem[]>([]);
-  readonly loading      = signal(true);
-  readonly error        = signal<string | null>(null);
-  readonly showCreate   = signal(false);
-  readonly creating     = signal(false);
-  readonly createError  = signal<string | null>(null);
-  readonly statusFilter = signal('');
-  readonly search       = signal('');
-  /** The new client's secret: shown until dismissed, never fetched again. */
-  readonly issued       = signal<IssuedCredential | null>(null);
-  readonly copied       = signal(false);
-
-  newClientId    = '';
-  newName        = '';
-  newPurpose     = '';
-  newEnvironment: S2sEnvironment | '' = '';
-  newExpiry      = '';
-
-  readonly filtered = computed(() => {
-    const q = this.search().toLowerCase();
-    return this.clients().filter(c =>
-      q === ''
-      || c.name.toLowerCase().includes(q)
-      || c.client_id.includes(q)
-      || (c.purpose ?? '').toLowerCase().includes(q)
-      || (c.owner_email ?? '').toLowerCase().includes(q)
-    );
+  protected readonly turn = signal(0);
+  protected readonly making = signal(false);
+  protected readonly found = answerTo(() => this.turn() + 1, () => this.service.list());
+  protected readonly columns = computed<DataColumn<ClientSummary>[]>(() => {
+    const say = (key: string) => this.lang.translate(`integrationClients.${key}`);
+    return [
+      { key: 'name', label: say('name'), link: row => `/xrm/admin/s2s/clients/${row.id}`, note: row => row.purpose ?? row.client_id },
+      { key: 'status', label: say('state'), kind: 'status', value: row => say(`states.${row.status}`), tone: row => STATE_TONES[row.status], choose: say('everyState') },
+      { key: 'environment', label: say('environment'), value: row => (row.environment ? say(`environments.${row.environment}`) : null), choose: say('everyEnvironment'), wideOnly: true },
+      { key: 'owner_user_ref', label: say('owner'), value: row => (row.owner_user_ref ? this.records.record(PERSON, row.owner_user_ref) : null) },
+      { key: 'methods', label: say('signsIn'), value: row => (row.methods.length ? this.format.list(row.methods.map(method => say(`methods.${method}`))) : say('methods.none')), wideOnly: true },
+      { key: 'expires_at', label: say('lastDay'), kind: 'day' },
+      { key: 'last_used_at', label: say('lastUsed'), kind: 'ago', wideOnly: true },
+    ];
   });
 
-  ngOnInit(): void { this.load(); }
+  protected lastDay(end: string): string { return this.format.lastDay(end); }
+  protected isSoon(end: string): boolean { return this.lastDay(end) <= addDays(this.format.today(), SOON_DAYS); }
 
-  setStatus(s: string): void { this.statusFilter.set(s); this.load(); }
-
-  load(): void {
-    this.loading.set(true);
-    this.svc.listClients(this.statusFilter() || undefined).subscribe({
-      next:  cs => { this.clients.set(cs); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
-    });
-  }
-
-  toggleCreate(): void {
-    this.showCreate.update(v => !v);
-    this.newClientId = ''; this.newName = ''; this.newPurpose = '';
-    this.newEnvironment = ''; this.newExpiry = '';
-    this.createError.set(null);
-  }
-
-  /** Creates the client, then its primary key, whose secret is shown once. */
-  create(): void {
-    const client_id = this.newClientId.trim();
-    const name      = this.newName.trim();
-    if (!client_id || !name) {
-      this.createError.set(this.lang.translate('s2sClients.required'));
-      return;
-    }
-    const body: CreateClientBody = {
-      client_id,
-      name,
-      purpose:     this.newPurpose.trim() || undefined,
-      environment: this.newEnvironment || undefined,
-      expires_at:  expiryInstant(this.newExpiry),
-    };
-    this.creating.set(true);
-    this.createError.set(null);
-    this.svc.createClient(body).subscribe({
-      next: c => {
-        this.svc.generateKey(c.id, { slot: 'primary' }).subscribe({
-          next: key => {
-            this.creating.set(false);
-            this.showCreate.set(false);
-            this.copied.set(false);
-            this.issued.set({ clientDbId: c.id, clientId: c.client_id, publicId: key.public_id, secret: key.secret });
-            this.load();
-          },
-          error: () => {
-            // The client exists without a key; its page generates one.
-            this.creating.set(false);
-            this.router.navigate(['/xrm/admin/s2s/clients', c.id]);
-          },
-        });
-      },
-      error: (e: ApiError) => { this.creating.set(false); this.createError.set(this.lang.errorText(e)); },
-    });
-  }
-
-  copySecret(): void {
-    const issued = this.issued();
-    if (!issued) return;
-    navigator.clipboard?.writeText(issued.secret).then(
-      () => this.copied.set(true),
-      () => this.copied.set(false),
-    );
-  }
-
-  /** Forgets the secret for good and opens the new client. */
-  dismissSecret(): void {
-    const issued = this.issued();
-    this.issued.set(null);
-    this.copied.set(false);
-    if (issued) this.router.navigate(['/xrm/admin/s2s/clients', issued.clientDbId]);
+  protected open(id: string): void {
+    this.making.set(false);
+    void this.router.navigate(['/xrm/admin/s2s/clients', id]);
   }
 }

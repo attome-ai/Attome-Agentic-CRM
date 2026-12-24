@@ -18,10 +18,12 @@ can also be scripted with an API key.
   progress under **My background work**.
 - **Field profiles** open sensitive fields (salaries, national IDs) to the roles that need them;
   everyone else sees them masked.
-- **Access reviews** (`/api/v1/admin/security/access-reviews`) ask managers to confirm who still
-  needs what.
-- **Sessions**: revoke a person's sessions at once with `/api/v1/admin/security/sessions/revoke`;
-  removing a role ends that person's sessions too.
+- **Access reviews** (Administration > Access reviews, `/api/v1/admin/security/access-reviews`) ask
+  managers to confirm who still needs what; "New review" starts one.
+- **Sessions** (Administration > Sessions): sign a person, or everybody with a role, out on every
+  device, also with `/api/v1/admin/security/sessions/revoke`; removing a role signs its person out too.
+- **User access** (from Administration > Users) shows what one person may do and which role, team or
+  permission set gives it.
 
 ## Settings
 

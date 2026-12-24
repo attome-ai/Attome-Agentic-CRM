@@ -23,7 +23,7 @@ async fn place(app: &TestApp, matter: &str, people: &[Uuid]) -> (StatusCode, Val
         Method::POST,
         HOLDS,
         Some(json!({
-            "entity_logicalname": "account",
+            "entity_logicalname": "team",
             "record_id": Uuid::now_v7(),
             "matter_reference": matter,
             "user_ids": people,
@@ -187,7 +187,7 @@ fn only_compliance_administrators_manage_holds() {
         assert_eq!(code, StatusCode::CREATED, "{hold}");
         let user = seed_user(app.db(), "hold-user").await;
         let one = format!("{HOLDS}/{}", id(&hold));
-        let new = json!({ "entity_logicalname": "account", "matter_reference": matter });
+        let new = json!({ "entity_logicalname": "team", "matter_reference": matter });
         for (method, path, body) in [
             (Method::GET, HOLDS.to_owned(), None),
             (Method::POST, HOLDS.to_owned(), Some(new)),

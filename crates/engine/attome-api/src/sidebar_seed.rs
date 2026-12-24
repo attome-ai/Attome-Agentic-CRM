@@ -28,7 +28,7 @@ use uuid::Uuid;
 use crate::sidebar::ADMINISTRATION_ROUTE;
 
 /// Bump with every change to [`MENU`].
-const SEED_VERSION: &str = "23";
+const SEED_VERSION: &str = "24";
 
 const PLATFORM: &str = "platform";
 
@@ -369,7 +369,7 @@ const PEOPLE: &[Entry] = &[
         30,
         "Organizations",
         "las la-sitemap",
-        "/xrm/admin/security/organizations",
+        "/xrm/entity/organization/list",
     ),
     page(40, "Roles", "las la-users-cog", "/xrm/entity/role/list"),
     page(

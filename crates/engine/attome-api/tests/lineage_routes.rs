@@ -488,7 +488,17 @@ fn a_form_is_found_by_the_field_it_shows() {
             .unwrap();
         }
 
-        // Someone with the compliance area and nothing else.
+        // Someone with the compliance area and nothing else. (A boot applies the
+        // platform changesets that bring the privilege; a test does not.)
+        attome_security::db::ensure_privilege(
+            &db,
+            "admin.compliance",
+            "Compliance",
+            "test",
+            attome_core::changeset::Layer::Platform,
+        )
+        .await
+        .unwrap();
         let keeper = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO user_account (id, user_name, email, is_active) \

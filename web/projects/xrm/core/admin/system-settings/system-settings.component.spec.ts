@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService } from '@attome/base';
+import type { WritableSignal } from '@angular/core';
+import { LangService, SdkService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { pageProviders } from '../../../testing/page-providers';
@@ -32,6 +33,7 @@ function setUp(lang = 'en') {
       { provide: SdkService, useValue: sdkFromApi({ get: (p: string) => of({ items: p.includes('admin') ? ITEMS : [] }), getAllPages: () => of(ENTITIES), put }) },
     ],
   });
+  (TestBed.inject(LangService).current as WritableSignal<string>).set(lang);
   const fixture = TestBed.createComponent(SystemSettingsComponent);
   fixture.detectChanges();
   const c = fixture.componentInstance;
@@ -42,14 +44,14 @@ describe('SystemSettingsComponent', () => {
   it('shows names, never [object Object], for every kind of value', async () => {
     const { fixture, root } = setUp('ar');
     await fixture.whenStable();
-    const names = Array.from(root.querySelectorAll('.setting-copy strong')).map(e => e.textContent);
+    const names = Array.from(root.querySelectorAll('.setting .row-text > strong')).map(e => e.textContent);
     expect(names).toEqual(ITEMS.map(i => settingName(i.key, 'ar')));
     const values = Array.from(root.querySelectorAll<HTMLInputElement>('.setting-control input')).map(e => e.value);
     expect(values.join()).not.toMatch(/\[object|[[{]/);
     const picked = Array.from(root.querySelectorAll<HTMLSelectElement>('.setting-control select')).map(e => e.selectedOptions[0].textContent?.trim());
     expect(picked).toEqual(['جهة الاتصال', 'ألمانيا', 'النمسا', 'خطوة في مسار موافقة']);
     expect(Array.from(root.querySelectorAll<HTMLInputElement>('input[type=time]')).map(e => e.value)).toEqual(['08:00', '18:00']);
-    expect(root.querySelector('.setting-copy code')).toBeNull();
+    expect(root.querySelector('.setting code')).toBeNull();
   });
 
   it('saves a structured value with its button, without the empty rows', () => {
@@ -58,7 +60,7 @@ describe('SystemSettingsComponent', () => {
     c.edit(quiet, [{ start: '22:00', end: '06:00' }, { start: '', end: '' }], false);
     expect(put).not.toHaveBeenCalled();
     fixture.detectChanges();
-    root.querySelector<HTMLButtonElement>('.value-actions .primary')!.click();
+    root.querySelector<HTMLButtonElement>('[data-testid="setting-save"]')!.click();
     expect(put.mock.lastCall?.[1].value).toEqual([{ start: '22:00', end: '06:00' }]);
     expect(quiet.dirty()).toBe(false);
   });
@@ -68,7 +70,7 @@ describe('SystemSettingsComponent', () => {
     await fixture.whenStable();
     const admission = row('ai.mcp_entity_admission');
     const part = root.querySelector('[data-setting="ai.mcp_entity_admission"]')!;
-    part.querySelector<HTMLButtonElement>('.sv-add')!.click();
+    [...part.querySelectorAll<HTMLButtonElement>('[data-testid="value-add"]')].at(-1)!.click();
     fixture.detectChanges();
     const added = part.querySelectorAll<HTMLSelectElement>('select')[1];
     added.value = 'lead';

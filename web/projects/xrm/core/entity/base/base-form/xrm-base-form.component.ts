@@ -70,6 +70,7 @@ import { XrmTabDirective } from './xrm-tab.directive';
   selector: 'xrm-base-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(keydown.control.s)': 'saveByKey($event)', '(keydown.meta.s)': 'saveByKey($event)' },
   imports: [
     ConflictDialogComponent, DuplicateBannerSlotComponent, FieldInputComponent, FieldValueComponent, MessageComponent, NgTemplateOutlet, PendingTimersComponent,
     PredictionBannerComponent, RecordAncestorsComponent, RecordChangedBannerComponent, RecordTabPanelsComponent, RecordTagsComponent, RecordToolsComponent, RouterLink,

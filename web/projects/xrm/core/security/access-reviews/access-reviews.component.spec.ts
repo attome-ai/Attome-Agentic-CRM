@@ -1,86 +1,76 @@
-import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
-import { AuthService, LangService } from '@attome/base';
-import { of } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { openInTest } from '../../../testing/page';
+import { securityPage } from '../../../testing/security';
 import { AccessReviewsComponent } from './access-reviews.component';
-import { AccessReviewCampaign, AccessReviewItem, AccessReviewsService, evidenceCsv } from './access-reviews.service';
+import { type AccessReviewItem, evidenceCsv } from './access-reviews.service';
 
-const CAMPAIGN: AccessReviewCampaign = {
-  id: 'c1',
-  name: 'Q4 roles',
-  scope: 'role',
-  due_date: '2026-12-31T00:00:00Z',
-  status: 'active',
-  item_count: 2,
-  decided_count: 0,
-  created_at: '2026-10-01T00:00:00Z',
+const REVIEW = {
+  id: 'c1', name: 'Sales, winter', scope: 'role', scope_role_id: 'r1', scope_team_id: null, scope_entity_id: null, due_date: '2027-01-08T00:00:00Z', status: 'active',
+  item_count: 3, decided_count: 1, created_by: 'u-9', created_at: '2026-12-20T08:00:00Z',
 };
+const item = (id: string, over: object = {}): AccessReviewItem => ({
+  id, subject_user_id: `s-${id}`, reviewer_user_id: null, grant_id: `g-${id}`, approval_request_id: `a-${id}`, decision: null, decision_reason: null, decided_by: null, decided_at: null, revoked_at: null, ...over,
+} as unknown as AccessReviewItem);
+const ITEMS = [item('i1', { reviewer_user_id: 'u-9' }), item('i2', { subject_user_id: 'u-9' }), item('i3', { decision: 'keep', decided_by: 'u-9', decided_at: '2026-12-21T08:00:00Z' })];
+const ANSWERS = { 'access-reviews': [REVIEW], 'access-reviews/c1': REVIEW, 'access-reviews/c1/items': ITEMS };
 
-const ITEMS: AccessReviewItem[] = [
-  { id: 'i1', approval_request_id: 'a1', subject_user_id: 'u1', grant_id: 'g1', reviewer_user_id: 'me' },
-  { id: 'i2', approval_request_id: 'a2', subject_user_id: 'u2', grant_id: 'g2', reviewer_user_id: 'someone-else' },
-];
+afterEach(() => { vi.unstubAllGlobals(); });
 
-describe('AccessReviewsComponent', () => {
-  let service: Record<string, ReturnType<typeof vi.fn>>;
-
-  beforeEach(() => {
-    service = {
-      listCampaigns: vi.fn().mockReturnValue(of([CAMPAIGN])),
-      listItems: vi.fn().mockReturnValue(of(ITEMS)),
-      decide: vi.fn().mockReturnValue(
-        of({ ...ITEMS[0], decision: 'revoke', decision_reason: 'left the team', decided_by: 'me' }),
-      ),
-    };
-    TestBed.configureTestingModule({
-      imports: [AccessReviewsComponent],
-      providers: [
-        { provide: AccessReviewsService, useValue: service },
-        { provide: AuthService, useValue: { userId: signal('me') } },
-        { provide: LangService, useValue: { translate: (k: string) => k, intlLocale: () => 'en' } },
-      ],
-    });
-    TestBed.overrideComponent(AccessReviewsComponent, { set: { template: '' } });
+describe('access reviews', () => {
+  it('lists the reviews with what they go through and how far they are', async () => {
+    securityPage(ANSWERS);
+    const page = await openInTest(AccessReviewsComponent);
+    expect(page.rows('access-reviews')[0]).toContain('accessReviews.covers.role name of r1');
+    expect(page.rows('access-reviews')[0]).toContain('accessReviews.progress 1 3');
   });
 
-  function create(): AccessReviewsComponent {
-    const fixture = TestBed.createComponent(AccessReviewsComponent);
-    fixture.detectChanges();
-    return fixture.componentInstance;
-  }
-
-  it('lists campaigns and shows only my accesses when asked', () => {
-    const c = create();
-    expect(c.campaigns()).toEqual([CAMPAIGN]);
-    c.open(CAMPAIGN);
-    expect(c.shown().length).toBe(2);
-    c.mineOnly.set(true);
-    expect(c.shown().map(i => i.id)).toEqual(['i1']);
-    expect(c.undecided()).toBe(1);
+  it('starts one for a role, which holds through the chosen day', async () => {
+    const { sent } = securityPage({ ...ANSWERS, 'post access-reviews': { ...REVIEW, id: 'c2' } });
+    const page = await openInTest(AccessReviewsComponent);
+    await page.press('[data-new]');
+    expect(page.find<HTMLButtonElement>('[data-save]').disabled).toBe(true);
+    await page.type('[data-name]', 'Sales, spring');
+    page.part(RecordPickerComponent, 'xrm-new-review').value.set('r1');
+    await page.type('[data-due]', '2027-03-31', 'change');
+    await page.submit('#new-review');
+    expect(sent).toEqual([['post', 'access-reviews', { name: 'Sales, spring', scope: 'role', due_date: '2027-04-01T00:00:00.000Z', scope_role_id: 'r1', scope_team_id: null, scope_entity: null }]]);
+    expect(page.navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { id: 'c2' } }));
   });
 
-  it('sends the reason with a decision and records the answer', () => {
-    const c = create();
-    c.open(CAMPAIGN);
-    c.setReason('i1', '  left the team ');
-    c.decide(c.items()[0], 'revoke');
-    expect(service['decide']).toHaveBeenCalledWith('c1', 'i1', 'revoke', '  left the team ');
-    expect(c.items()[0].decision).toBe('revoke');
-    expect(c.items()[0].decision_reason).toBe('left the team');
-    expect(c.campaigns()[0].decided_count).toBe(1);
-    // A decided access is not decided again.
-    c.decide(c.items()[0], 'keep');
-    expect(service['decide']).toHaveBeenCalledTimes(1);
-  });
-
-  it('writes evidence as CSV, quoting what needs it', () => {
-    const csv = evidenceCsv(CAMPAIGN, [
-      { ...ITEMS[0], decision: 'keep', decision_reason: 'still on "billing", needed' },
+  it('keeps or takes away what somebody holds, never the reader’s own', async () => {
+    const { sent } = securityPage(ANSWERS);
+    const page = await openInTest(AccessReviewsComponent, { id: 'c1' });
+    expect(page.rows('review-items')).toHaveLength(3);
+    expect(page.rows('review-items')[1]).toContain('accessReviews.own');
+    expect(page.has('[data-keep="i2"]')).toBe(false);
+    expect(page.has('[data-keep="i3"]')).toBe(false);
+    await page.press('[data-keep="i1"]');
+    await page.press('[data-take="i1"]');
+    page.find<HTMLTextAreaElement>('[data-reason]').value = ' Moved on ';
+    await page.submit('#take-away');
+    expect(sent).toEqual([
+      ['post', 'access-reviews/c1/items/i1/decide', { decision: 'keep', reason: null }],
+      ['post', 'access-reviews/c1/items/i1/decide', { decision: 'revoke', reason: 'Moved on' }],
     ]);
-    const [header, row] = csv.trimEnd().split('\r\n');
-    expect(header.startsWith('campaign,campaign_id,scope')).toBe(true);
-    expect(row).toContain('"still on ""billing"", needed"');
-    expect(row.startsWith('Q4 roles,c1,role,')).toBe(true);
+  });
+
+  it('shows only what the reader is to decide when they ask for it', async () => {
+    securityPage(ANSWERS);
+    const page = await openInTest(AccessReviewsComponent, { id: 'c1' });
+    await page.press('[data-mine]');
+    expect(page.rows('review-items')).toHaveLength(1);
+  });
+
+  it('is saved as a file with names beside the ids', async () => {
+    securityPage(ANSWERS);
+    const saved: Blob[] = [];
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (blob: Blob) => { saved.push(blob); return 'blob:x'; }, revokeObjectURL: () => undefined }));
+    const page = await openInTest(AccessReviewsComponent, { id: 'c1' });
+    await page.press('[data-evidence]');
+    expect(saved).toHaveLength(1);
+    const text = evidenceCsv(REVIEW as never, [item('i1', { reviewer_user_id: 'u2', decision: 'revoke', decision_reason: 'left, "for good"' })], id => `name of ${id}`);
+    expect(text.split('\r\n')[1]).toContain('name of s-i1,s-i1,g-i1,name of u2,u2,revoke,"left, ""for good"""');
   });
 });

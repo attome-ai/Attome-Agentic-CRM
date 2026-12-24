@@ -1,172 +1,115 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
-import { ConfirmService } from '@attome/base/dialog';
-import type { Page } from '@attome/base';
-import type { Observable } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
+import { LangService, TranslatePipe } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
+import { type DataColumn, DataTableComponent, OutcomeComponent, PageHeaderComponent, pageWork, RowActionsDirective } from '@attome/base/ui';
+import { SessionWords } from '@attome/xrm/core/access/data';
+import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { EntityNames, PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
 
-import { AdminSessionItem, RoleItem, SecurityAdminService, SessionsEnded } from './security-admin.service';
+import { type AdminSessionItem, SecurityAdminService } from './security-admin.service';
 
-const PAGE_SIZE = 50;
+const SIZE = 50;
 
-/**
- * Q8-T9: live sessions (`admin/security/sessions`) over the Q8-T5 routes:
- * deployment-wide, narrowed to a role's holders or to one person, with
- * ending one session, every session of a person, or every session of a
- * role's holders (a large role is ended by a job).
- */
+/** Who is signed in, and where; `?person=` or `?role=` narrows it, and all of their sessions can then be ended at once. */
 @Component({
   selector: 'xrm-sessions-admin',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MessageComponent, MomentPipe, PageHeaderComponent, TranslatePipe],
+  imports: [DataTableComponent, OutcomeComponent, PageHeaderComponent, RecordPickerComponent, RowActionsDirective, TranslatePipe],
   template: `
-    <base-page-header [heading]="'sessionsAdmin.title' | translate" [lead]="'sessionsAdmin.subtitle' | translate">
-      <button type="button" class="btn" (click)="load()"><i class="las la-sync" aria-hidden="true"></i> {{ 'sessionsAdmin.refresh' | translate }}</button>
-    </base-page-header>
-    @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
-    @if (notice(); as message) { <p class="state-msg" role="status" data-notice>{{ message }}</p> }
-
-    <div class="filter-bar" role="search">
-      <div class="field">
-        <label for="sessions-role">{{ 'sessionsAdmin.role' | translate }}</label>
-        <select id="sessions-role" (change)="onRole($event)" [value]="roleId()" data-testid="sessions-role">
-          <option value="">{{ 'sessionsAdmin.allRoles' | translate }}</option>
-          @for (r of roles(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
-        </select>
-      </div>
-      <div class="field">
-        <label for="sessions-user">{{ 'sessionsAdmin.user' | translate }}</label>
-        <input id="sessions-user" dir="ltr" [value]="userId()" (change)="onUser($event)"
-               [attr.placeholder]="'sessionsAdmin.userPlaceholder' | translate" data-testid="sessions-user">
-      </div>
-      @if (userId()) {
-        <button type="button" class="btn" [disabled]="busy()" (click)="endAllOfUser()" data-testid="end-user">
-          {{ 'sessionsAdmin.endAllOfUser' | translate }}
-        </button>
-      } @else if (roleId()) {
-        <button type="button" class="btn" [disabled]="busy()" (click)="endAllOfRole()" data-testid="end-role">
-          {{ 'sessionsAdmin.endAllOfRole' | translate }}
-        </button>
-      }
-    </div>
-
-    @if (loading()) { <base-message kind="loading" /> }
-    @else if (rows().length === 0) { <base-message kind="empty" [heading]="'sessionsAdmin.empty' | translate" /> }
-    @else {
-      <div class="table-wrap"><table>
-        <thead><tr>
-          <th scope="col">{{ 'sessionsAdmin.colUser' | translate }}</th>
-          <th scope="col">{{ 'sessionsAdmin.colDevice' | translate }}</th>
-          <th scope="col">{{ 'sessionsAdmin.colMethod' | translate }}</th>
-          <th scope="col">{{ 'sessionsAdmin.colStarted' | translate }}</th>
-          <th scope="col">{{ 'sessionsAdmin.colLastActive' | translate }}</th>
-          <th scope="col">{{ 'sessionsAdmin.colActions' | translate }}</th>
-        </tr></thead>
-        <tbody>@for (s of rows(); track s.id) {
-          <tr [attr.data-session]="s.id">
-            <td dir="ltr">{{ s.user_email ?? s.user_id }}</td>
-            <td [attr.title]="s.user_agent">{{ s.device_label ?? ('sessionsAdmin.unknownDevice' | translate) }}</td>
-            <td class="cell-mono">{{ s.sign_in_method ?? '—' }}</td>
-            <td class="cell-muted">{{ s.created_at | moment }}</td>
-            <td class="cell-muted">
-              @if (s.last_activity_at) { {{ s.last_activity_at | moment }} } @else { — }
-            </td>
-            <td><button type="button" class="btn-text" [disabled]="busy()" (click)="end(s)">{{ 'sessionsAdmin.end' | translate }}</button></td>
-          </tr>
-        }</tbody>
-      </table></div>
-      <div class="pager">
-        <button type="button" class="btn-text" [disabled]="page() <= 1 || loading()" (click)="go(page() - 1)">{{ 'sessionsAdmin.prev' | translate }}</button>
-        <button type="button" class="btn-text" [disabled]="page() * pageSize >= total() || loading()" (click)="go(page() + 1)">{{ 'sessionsAdmin.next' | translate }}</button>
-      </div>
-    }
+    <section class="page-stack">
+      <base-page-header [heading]="'sessionsAdmin.title' | translate" [lead]="'sessionsAdmin.lead' | translate">
+        @if (found.value()?.total) {
+          @if (person()) { <button type="button" class="btn btn-danger" data-end-person [disabled]="work.busy()" (click)="endPerson()">{{ 'sessionsAdmin.endPerson' | translate }}</button> }
+          @else if (role()) { <button type="button" class="btn btn-danger" data-end-role [disabled]="work.busy()" (click)="endRole()">{{ 'sessionsAdmin.endRole' | translate }}</button> }
+        }
+      </base-page-header>
+      <base-outcome [work]="work" />
+      <base-data-table testId="sessions" [columns]="columns()" [rows]="found.value()?.items" [total]="found.value()?.total ?? 0" [at]="page()" [pageSize]="size" (turned)="page.set($event)"
+                       [error]="found.error()" (retry)="reload()" [label]="'sessionsAdmin.title' | translate" [emptyHeading]="'sessionsAdmin.none' | translate">
+        <ng-container tableFilter>
+          <xrm-record-picker class="search" testId="sessions-person" [label]="'sessionsAdmin.person' | translate" [placeholder]="'sessionsAdmin.everybody' | translate"
+                             [value]="person() ?? null" (valueChange)="narrow({ person: $event, role: null })" />
+          <select data-role [attr.aria-label]="'sessionsAdmin.role' | translate" (change)="narrow({ role: $any($event.target).value || null, person: null })">
+            <option value="" [selected]="!role()">{{ 'sessionsAdmin.everyRole' | translate }}</option>
+            @for (one of roles.value(); track one.id) { <option [value]="one.id" [selected]="role() === one.id">{{ types.shipped(one.name) }}</option> }
+          </select>
+        </ng-container>
+        <ng-template [baseRowActions]="found.value()?.items" let-row>
+          <button type="button" class="btn-text" [attr.data-end]="row.id" [disabled]="work.busy()" (click)="end(row)">{{ 'sessionsAdmin.end' | translate }}</button>
+        </ng-template>
+      </base-data-table>
+    </section>
   `,
 })
-export class SessionsAdminComponent implements OnInit {
-  private readonly svc = inject(SecurityAdminService);
+export class SessionsAdminComponent {
+  private readonly service = inject(SecurityAdminService);
+  private readonly dialogs = inject(DialogService);
   private readonly lang = inject(LangService);
-  private readonly confirm = inject(ConfirmService);
+  private readonly names = inject(RecordNames);
+  private readonly sessions = inject(SessionWords);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  protected readonly types = inject(EntityNames);
 
-  readonly pageSize = PAGE_SIZE;
-  readonly rows = signal<AdminSessionItem[]>([]);
-  readonly roles = signal<RoleItem[]>([]);
-  readonly roleId = signal('');
-  readonly userId = signal('');
-  readonly page = signal(1);
-  readonly total = signal(0);
-  readonly loading = signal(true);
-  readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
-  readonly notice = signal<string | null>(null);
+  readonly person = input<string>();
+  readonly role = input<string>();
 
-  ngOnInit(): void {
-    this.svc.listRoles().subscribe({ next: r => this.roles.set(r), error: () => this.roles.set([]) });
-    this.load();
+  protected readonly size = SIZE;
+  private readonly turn = signal(0);
+  protected readonly page = linkedSignal({ source: () => `${this.person()}|${this.role()}`, computation: () => 1 });
+  protected readonly found = answerTo(
+    () => ({ person: this.person(), role: this.role(), page: this.page(), turn: this.turn() }),
+    ({ person, role, page }) => (person ? this.service.listUserSessions(person, page, SIZE) : this.service.listSessions(role, page, SIZE)),
+  );
+  protected readonly roles = answerTo(() => 1, () => this.service.listRoles());
+  protected readonly work = pageWork(() => this.reload());
+
+  protected readonly columns = computed<DataColumn<AdminSessionItem>[]>(() => {
+    const say = (key: string) => this.lang.translate(`sessionsAdmin.${key}`);
+    return [
+      { key: 'person', label: say('person'), value: row => this.nameOf(row), link: row => `/xrm/entity/user_account/form?id=${row.user_id}` },
+      { key: 'device', label: say('device'), value: row => this.sessions.device(row.device_label), note: row => (row.client_kind === 'web' ? null : say(`client.${row.client_kind}`)) },
+      { key: 'method', label: say('method'), value: row => this.sessions.method(row.sign_in_method) },
+      { key: 'created_at', label: say('since'), kind: 'moment' },
+      { key: 'last_activity_at', label: say('lastActive'), kind: 'ago' },
+    ];
+  });
+
+  private nameOf(row: AdminSessionItem): string { return this.names.record(PERSON, row.user_id) || row.user_email || this.lang.translate('names.unnamed'); }
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+  protected narrow(queryParams: Record<string, string | null>): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: 'merge' });
   }
 
-  load(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    const user = this.userId().trim();
-    const page$: Observable<Page<AdminSessionItem>> = user
-      ? this.svc.listUserSessions(user, this.page(), PAGE_SIZE)
-      : this.svc.listSessions(this.roleId() || undefined, this.page(), PAGE_SIZE);
-    page$.subscribe({
-      next: p => { this.rows.set(p.items); this.total.set(p.total); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
-    });
+  private asks(title: string, message: string): Promise<boolean> {
+    return this.dialogs.confirm({ title, message, confirmText: this.lang.translate('sessionsAdmin.endNow'), cancelText: this.lang.translate('work.keep'), variant: 'danger' });
   }
 
-  go(page: number): void {
-    this.page.set(page);
-    this.load();
+  protected async end(row: AdminSessionItem): Promise<void> {
+    const what = { name: this.nameOf(row), device: this.sessions.device(row.device_label) };
+    if (await this.asks(this.lang.translate('sessionsAdmin.endTitle'), this.lang.translate('sessionsAdmin.endAsk', what))) {
+      await this.work.run(this.service.endSession(row.id), this.lang.translate('sessionsAdmin.ended', what));
+    }
   }
 
-  onRole(event: Event): void {
-    this.roleId.set((event.target as HTMLSelectElement).value);
-    this.page.set(1);
-    this.load();
+  protected async endPerson(): Promise<void> {
+    const id = this.person();
+    if (!id) return;
+    const name = this.names.record(PERSON, id) || this.lang.translate('names.person');
+    if (await this.asks(this.lang.translate('sessionsAdmin.endPerson'), this.lang.translate('sessionsAdmin.endPersonAsk', { name }))) {
+      await this.work.run(this.service.revokeUserSessions(id), this.lang.translate('sessionsAdmin.endedPerson', { name }));
+    }
   }
 
-  onUser(event: Event): void {
-    this.userId.set((event.target as HTMLInputElement).value.trim());
-    this.page.set(1);
-    this.load();
-  }
-
-  end(session: AdminSessionItem): void {
-    this.run(this.svc.endSession(session.id), () => null);
-  }
-
-  endAllOfUser(): void {
-    this.run(this.svc.revokeUserSessions(this.userId()), r => this.endedText(r));
-  }
-
-  async endAllOfRole(): Promise<void> {
-    const ok = await this.confirm.confirm({
-      title: this.lang.translate('sessionsAdmin.endAllOfRole'),
-      message: this.lang.translate('sessionsAdmin.confirmRole'),
-      confirmText: this.lang.translate('sessionsAdmin.end'),
-      cancelText: this.lang.translate('sessionsAdmin.cancel'),
-      variant: 'warning',
-    });
-    if (!ok) return;
-    this.run(this.svc.revokeRoleSessions(this.roleId()), r => this.endedText(r));
-  }
-
-  private endedText(result: SessionsEnded): string {
-    return result.queued
-      ? this.lang.translate('sessionsAdmin.queued')
-      : this.lang.translate('sessionsAdmin.ended', { count: result.ended_users });
-  }
-
-  private run<T>(call: Observable<T>, notice: (result: T) => string | null): void {
-    this.busy.set(true);
-    this.notice.set(null);
-    call.subscribe({
-      next: result => { this.busy.set(false); this.notice.set(notice(result)); this.load(); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
-    });
+  protected async endRole(): Promise<void> {
+    const id = this.role();
+    if (!id) return;
+    const role = this.roles.value()?.find(one => one.id === id);
+    if (await this.asks(this.lang.translate('sessionsAdmin.endRole'), this.lang.translate('sessionsAdmin.endRoleAsk', { role: role ? this.types.shipped(role.name) : '' }))) {
+      await this.work.run(this.service.revokeRoleSessions(id), ended => this.lang.translate(ended.queued ? 'sessionsAdmin.endingRole' : 'sessionsAdmin.endedRole', { count: ended.ended_users, n: ended.ended_users }));
+    }
   }
 }

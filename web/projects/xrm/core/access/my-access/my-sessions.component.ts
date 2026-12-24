@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { AgoPipe, ApiError, LangService, MomentPipe, SdkService, TranslatePipe } from '@attome/base';
-import { MessageComponent, StatusComponent } from '@attome/base/ui';
-import type { Observable } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { LangService, SdkService, TranslatePipe } from '@attome/base';
+import { CellDirective, type DataColumn, DataTableComponent, OutcomeComponent, RowActionsDirective, StatusComponent, pageWork } from '@attome/base/ui';
+import { SessionWords } from '@attome/xrm/core/access/data';
+import { answerTo } from '@attome/xrm/core/query/data';
 
-/** One of the caller's own sessions (`GET /api/v1/auth/sessions`, Q8-T4). */
+/** One place the person is signed in at. */
 export interface MySession {
   id: string;
   device_label: string | null;
@@ -15,89 +16,61 @@ export interface MySession {
   is_current: boolean;
 }
 
-/** The sign-in methods with a name of their own. */
-const METHODS = new Set(['password', 'passkey', 'google']);
+const SESSIONS = '/api/v1/auth/sessions';
 
-interface SessionPage {
-  items: MySession[];
-  total: number;
-  page: number;
-  page_size: number;
-}
-
-/**
- * Q8-T9 step 1: the person's own sessions, with "this device" marked, and
- * ending one or every other. Ending the current session is not offered here:
- * that is signing out.
- */
+/** Where the person is signed in, and signing out there. Leaving this device itself is the menu's "Sign out". */
 @Component({
   selector: 'xrm-my-sessions',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AgoPipe, MessageComponent, MomentPipe, StatusComponent, TranslatePipe],
-  templateUrl: './my-sessions.component.html',
+  imports: [CellDirective, DataTableComponent, OutcomeComponent, RowActionsDirective, StatusComponent, TranslatePipe],
+  host: { class: 'page-stack' },
+  template: `
+    <div class="section-header">
+      <div><h2>{{ 'mySessions.title' | translate }}</h2><p class="muted">{{ 'mySessions.lead' | translate }}</p></div>
+      @if (elsewhere()) { <button type="button" class="btn" data-everywhere [disabled]="work.busy()" (click)="leaveOthers()">{{ 'mySessions.endOthers' | translate }}</button> }
+    </div>
+    <base-outcome [work]="work" />
+    <base-data-table testId="my-sessions" [columns]="columns()" [rows]="rows()" [error]="found.error()" (retry)="reload()" [label]="'mySessions.title' | translate" [emptyHeading]="'mySessions.none' | translate">
+      <ng-template [baseCell]="rows()" column="device" let-row>
+        {{ words.device(row.device_label) }} @if (row.is_current) { <base-status tone="good" [label]="'mySessions.thisDevice' | translate" /> }
+      </ng-template>
+      <ng-template [baseRowActions]="rows()" let-row>
+        @if (!row.is_current) { <button type="button" class="btn-text" [attr.data-end]="row.id" [disabled]="work.busy()" (click)="leave(row)">{{ 'mySessions.end' | translate }}</button> }
+      </ng-template>
+    </base-data-table>
+  `,
+  styles: `.section-header { margin: 0; }`,
 })
-export class MySessionsComponent implements OnInit {
+export class MySessionsComponent {
   private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
+  protected readonly words = inject(SessionWords);
 
-  readonly sessions = signal<MySession[]>([]);
-  readonly loading = signal(true);
-  readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
+  private readonly turn = signal(1);
+  protected readonly found = answerTo(() => this.turn(), () => this.sdk.getAllPages<MySession>(SESSIONS));
+  /** This device first. */
+  protected readonly rows = computed(() => { const all = this.found.value(); return all && [...all].sort((a, b) => Number(b.is_current) - Number(a.is_current)); });
+  protected readonly elsewhere = computed(() => !!this.rows()?.some(row => !row.is_current));
+  protected readonly work = pageWork(() => this.reload());
 
-  ngOnInit(): void {
-    this.load();
+  protected readonly columns = computed<DataColumn<MySession>[]>(() => {
+    const say = (key: string) => this.lang.translate(`mySessions.${key}`);
+    return [
+      { key: 'device', label: say('device'), value: row => this.words.device(row.device_label) },
+      { key: 'method', label: say('with'), value: row => this.words.method(row.sign_in_method) },
+      { key: 'created_at', label: say('since'), kind: 'moment' },
+      { key: 'last_activity_at', label: say('lastActive'), kind: 'ago' },
+    ];
+  });
+
+  protected reload(): void { this.turn.update(turn => turn + 1); }
+
+  protected async leave(row: MySession): Promise<void> {
+    await this.work.run(this.sdk.delete(`${SESSIONS}/${encodeURIComponent(row.id)}`), this.lang.translate('mySessions.ended', { device: this.words.device(row.device_label) }));
   }
 
-  load(): void {
-    this.loading.set(true);
-    this.sdk.get<SessionPage>('/api/v1/auth/sessions', { query: { page_size: '200' } }).subscribe({
-      next: (page) => {
-        this.sessions.set(page.items);
-        this.error.set(null);
-        this.loading.set(false);
-      },
-      error: (e: ApiError) => {
-        this.error.set(this.lang.errorText(e));
-        this.loading.set(false);
-      },
-    });
-  }
-
-  /** `chrome/windows` as "Chrome, Windows". */
-  deviceName(label: string): string {
-    return label.split('/').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(', ');
-  }
-
-  /** The text of how the person signed in there. */
-  methodKey(method: string | null): string {
-    return `mySessions.method.${METHODS.has(method ?? '') ? method : 'other'}`;
-  }
-
-  hasOthers(): boolean {
-    return this.sessions().some((s) => !s.is_current);
-  }
-
-  end(session: MySession): void {
-    this.run(this.sdk.delete(`/api/v1/auth/sessions/${encodeURIComponent(session.id)}`));
-  }
-
-  endOthers(): void {
-    this.run(this.sdk.post<void>('/api/v1/auth/sessions/end-others', { body: {} }));
-  }
-
-  private run(call: Observable<void>): void {
-    this.busy.set(true);
-    call.subscribe({
-      next: () => {
-        this.busy.set(false);
-        this.load();
-      },
-      error: (e: ApiError) => {
-        this.error.set(this.lang.errorText(e));
-        this.busy.set(false);
-      },
-    });
+  protected async leaveOthers(): Promise<void> {
+    await this.work.run(this.sdk.post(`${SESSIONS}/end-others`, { body: {} }), this.lang.translate('mySessions.endedOthers'));
   }
 }

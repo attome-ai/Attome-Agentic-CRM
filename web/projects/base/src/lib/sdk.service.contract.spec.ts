@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
-import { CHANGESET_HEADER, changesetRefusalCode } from './api.service';
+import { CHANGESET_HEADER, refusalCode } from './api.service';
 import { ChangesetState } from './changeset-state';
 import { SdkService } from './sdk.service';
 import { AuthService } from './auth.service';
@@ -690,10 +690,18 @@ describe('SdkService, as ApiService behaved (Y9-T3)', () => {
     });
 
     it('parses the prefix with or without the conflict: lead', () => {
-      expect(changesetRefusalCode('layer_mismatch: owned by platform')).toBe('layer_mismatch');
-      expect(changesetRefusalCode('conflict: layer_mismatch: owned by platform')).toBe('layer_mismatch');
-      expect(changesetRefusalCode('conflict: something else')).toBeNull();
-      expect(changesetRefusalCode(undefined)).toBeNull();
+      expect(refusalCode('layer_mismatch: owned by platform')).toBe('layer_mismatch');
+      expect(refusalCode('conflict: layer_mismatch: owned by platform')).toBe('layer_mismatch');
+      expect(refusalCode('conflict: something else')).toBeNull();
+      expect(refusalCode(undefined)).toBeNull();
+    });
+
+    // regression: every other reason was read as "someone else changed this first".
+    it('finds any other reason, alone or with words after it', () => {
+      expect(refusalCode('conflict: domain_taken')).toBe('domain_taken');
+      expect(refusalCode('conflict: role_conflict: the grant would give a pair')).toBe('role_conflict');
+      expect(refusalCode("conflict: row_version does not match the decision's current state")).toBeNull();
+      expect(refusalCode('conflict: a provider with this key exists')).toBeNull();
     });
   });
   describe('conditional cache (AA7-T11)', () => {

@@ -1,52 +1,39 @@
-import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
-import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
+import { openInTest } from '../../testing/page';
+import { securityPage } from '../../testing/security';
 import { MfaCoverageComponent } from './mfa-coverage.component';
-import { SecurityAdminService } from './security-admin.service';
 
-const lang = { translate: (k: string) => k, current: signal('ar'), errorText: () => 'error', intlLocale: () => 'ar-SA' };
+const row = (id: string, over: object = {}) => ({ user_id: id, email: `${id}@example.com`, is_admin: false, roles: ['Sales'], factors: [] as string[], admin_missing_phishing_resistant: false, ...over });
+const ANSWERS = {
+  'mfa/coverage': [row('u1', { factors: ['totp', 'recovery'] }), row('u2'), row('u3', { is_admin: true, factors: ['totp'], admin_missing_phishing_resistant: true })],
+  'mfa/coverage/summary': [{ role_id: 'r1', role: 'Sales', users: 3, with_totp: 2, without_mfa: 1 }, { role_id: null, role: null, users: 1, with_totp: 0, without_mfa: 1 }],
+};
 
-describe('MFA coverage (Q5-T10)', () => {
-  function create() {
-    const mfaCoverage = vi.fn(() => of([
-      { user_id: 'u1', email: 'admin@example.com', roles: ['System Administrator'], factors: ['totp'],
-        is_admin: true, admin_missing_phishing_resistant: true },
-      { user_id: 'u2', email: 'agent@example.com', roles: ['Agent'], factors: [],
-        is_admin: false, admin_missing_phishing_resistant: false },
-    ]));
-    const svc = {
-      listRoles: vi.fn(() => of([{ id: 'r1', name: 'Agent' }])),
-      mfaCoverageSummary: vi.fn(() => of([{ role_id: 'r1', role: 'Agent', users: 4, with_totp: 3, without_mfa: 1 }])),
-      mfaCoverage,
-    };
-    TestBed.configureTestingModule({
-      imports: [MfaCoverageComponent],
-      providers: [
-        { provide: SecurityAdminService, useValue: svc },
-        { provide: LangService, useValue: lang },
-      ],
-    });
-    const fixture = TestBed.createComponent(MfaCoverageComponent);
-    fixture.detectChanges();
-    return { fixture, cmp: fixture.componentInstance, el: fixture.nativeElement as HTMLElement, mfaCoverage };
-  }
-
-  it('shows the summary per role and marks accounts without a factor and admins without a passkey', () => {
-    const { el } = create();
-    expect(el.querySelector('[data-summary="r1"]')?.textContent).toContain('4');
-    expect(el.querySelector('[data-user="u2"] [data-none]')).not.toBeNull();
-    expect(el.querySelector('[data-user="u1"] [data-phishing]')).not.toBeNull();
-    expect(el.querySelector('[data-user="u1"] [data-none]')).toBeNull();
+describe('two-step sign-in', () => {
+  it('shows for each role how many are without a second step, with the way to them', async () => {
+    securityPage(ANSWERS);
+    const page = await openInTest(MfaCoverageComponent);
+    expect(page.rows('step-roles')).toHaveLength(2);
+    expect(page.find<HTMLAnchorElement>('[data-testid="step-roles"] tbody a').getAttribute('href')).toBe('/xrm/admin/security/mfa-coverage?role=r1&without=1');
+    expect(page.page.querySelectorAll('[data-testid="step-roles"] tbody a')).toHaveLength(1);
   });
 
-  it('filters by role and to accounts with no second factor', () => {
-    const { cmp, mfaCoverage } = create();
-    cmp.onRole({ target: { value: 'r1' } } as unknown as Event);
-    expect(mfaCoverage).toHaveBeenLastCalledWith({ roleId: 'r1', missingOnly: false });
-    cmp.onMissingOnly({ target: { checked: true } } as unknown as Event);
-    expect(mfaCoverage).toHaveBeenLastCalledWith({ roleId: 'r1', missingOnly: true });
+  it('says for each person what they have, and who should have a passkey', async () => {
+    securityPage(ANSWERS);
+    const page = await openInTest(MfaCoverageComponent);
+    const rows = page.rows('step-people');
+    expect(rows.find(text => text.includes('u1'))).toContain('roleForm.mfa.factor.totp');
+    expect(rows.find(text => text.includes('u2'))).toContain('mfaCoverage.none');
+    expect(rows.find(text => text.includes('u3'))).toContain('mfaCoverage.needsPasskey');
+  });
+
+  it('narrows the people by role and to those without', async () => {
+    const { asked } = securityPage(ANSWERS);
+    const page = await openInTest(MfaCoverageComponent, { role: 'r1', without: '1' });
+    expect(asked.find(([path, query]) => path === 'mfa/coverage' && !!query)?.[1]).toMatchObject({ role_id: 'r1' });
+    page.find<HTMLInputElement>('[data-without]').click();
+    await page.settle();
+    expect(page.navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { without: null } }));
   });
 });

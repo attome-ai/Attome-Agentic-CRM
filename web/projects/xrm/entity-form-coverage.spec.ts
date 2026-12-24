@@ -36,18 +36,18 @@ import { registerSalesEntityForms } from '@attome/xrm/verticals/sales';
 import { registerVendorSupplierEntityForms } from '@attome/xrm/verticals/vendor-supplier';
 
 /**
- * SYSTEM-CHANGES.md Topic 14 ("Forms"): every entity has its own form in code,
- * as three separate files (`.ts`, `.html`, `.css`) on the shared base form
- * (D-773). This spec is that rule's enforcement:
+ * Every record type the platform brings has its own form in code:
  *
  *  1. every entity declared in `changesets/platform/*.json` gets a
- *     `formComponent` (or `loadFormComponent`) from one of the module registration functions below;
+ *     `formComponent` (or `loadFormComponent`) from one of the module registration functions below,
+ *     or has a page of its own;
  *  2. every such entity is named in the host app's loader table
  *     (`web/src/app/attome-metadata-form-loaders.ts`) — `ensureLoaded` only runs
  *     a module's registration for a logicalname listed there, so an entity
  *     missing from it opens in the plain default form instead of its own;
- *  3. every `extends EngineFormBase` component has sibling `.ts`, `.html` and
- *     `.css` files and points `templateUrl`/`styleUrls` at them.
+ *  3. every `extends EngineFormBase` component has its template in a file beside
+ *     it, and no styles of its own: how a form looks is the shared stylesheet's
+ *     matter, so all of them look the same.
  *
  * A new module's registration function must be added to REGISTRATIONS below;
  * until it is, check 1 fails for that module's entities.
@@ -74,6 +74,11 @@ function repoRoot(): string {
   }
   return dir;
 }
+
+/** Record types whose form is a page with an address of its own, ahead of the general one. */
+const OWN_PAGES = new Set(['role']);
+/** Forms with a part no other form has, styled where it stands. */
+const OWN_STYLES = ['ai-agent-policy-form', 'ai-capability-pack-form', 'ai-provider-form'];
 
 interface BundleEntity { bundle: string; logicalname: string }
 
@@ -102,7 +107,7 @@ function componentFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-describe('entity form coverage (SYSTEM-CHANGES.md Topic 14)', () => {
+describe('entity form coverage', () => {
   const root = repoRoot();
   const entities = bundleEntities(root);
 
@@ -128,7 +133,7 @@ describe('entity form coverage (SYSTEM-CHANGES.md Topic 14)', () => {
       for (const register of REGISTRATIONS) register(registry);
     });
 
-    const missing = entities.filter(e => !withForm.has(e.logicalname)).map(e => `${e.logicalname} (${e.bundle})`);
+    const missing = entities.filter(e => !withForm.has(e.logicalname) && !OWN_PAGES.has(e.logicalname)).map(e => `${e.logicalname} (${e.bundle})`);
     expect(missing).toEqual([]);
   });
 
@@ -140,7 +145,7 @@ describe('entity form coverage (SYSTEM-CHANGES.md Topic 14)', () => {
     expect(missing).toEqual([]);
   });
 
-  it('gives every EngineFormBase component its own .ts, .html and .css', () => {
+  it('gives every form its own template and no styles of its own', () => {
     const xrmRoot = join(root, 'web', 'projects', 'xrm');
     const forms = componentFiles(xrmRoot).filter(f => /\bextends EngineFormBase\b/.test(readFileSync(f, 'utf8')));
     expect(forms.length).toBeGreaterThan(100);
@@ -150,11 +155,9 @@ describe('entity form coverage (SYSTEM-CHANGES.md Topic 14)', () => {
       const source = readFileSync(ts, 'utf8');
       const stem = basename(ts, '.ts');
       const rel = ts.slice(xrmRoot.length + 1).split('\\').join('/');
-      for (const ext of ['html', 'css']) {
-        if (!existsSync(join(dirname(ts), `${stem}.${ext}`))) problems.push(`${rel}: no ${stem}.${ext}`);
-      }
+      if (!existsSync(join(dirname(ts), `${stem}.html`))) problems.push(`${rel}: no ${stem}.html`);
       if (!source.includes(`templateUrl: './${stem}.html'`)) problems.push(`${rel}: templateUrl is not './${stem}.html'`);
-      if (!source.includes(`'./${stem}.css'`)) problems.push(`${rel}: styleUrls does not include './${stem}.css'`);
+      if (/\bstyle(s|Urls?):/.test(source) && !OWN_STYLES.some(name => stem.startsWith(name))) problems.push(`${rel}: brings its own styles`);
     }
     expect(problems).toEqual([]);
   });

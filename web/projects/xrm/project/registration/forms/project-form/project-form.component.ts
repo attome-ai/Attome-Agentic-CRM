@@ -31,7 +31,6 @@ const LISTS = [
     RelatedGridComponent, RouterLink, TranslatePipe, XrmBaseFormComponent, XrmTabDirective,
   ],
   templateUrl: './project-form.component.html',
-  styleUrl: './project-form.component.css',
 })
 export class ProjectFormComponent extends EngineFormBase {
   protected readonly about = ['name', 'project_code', 'organization_id', 'program_id', 'owner_id', 'delivery_type', 'status', 'health', 'priority', 'is_confidential'];

@@ -144,7 +144,6 @@ const PAGES: &[(&str, Need<'static>)] = &[
     ("admin/security/access-reviews", Area(Audit)),
     ("admin/security/mfa-coverage", Area(Users)),
     ("admin/security/oidc-providers", Admin),
-    ("admin/security/organizations", Area(Users)),
     ("admin/security/record-shares", Area(Security)),
     ("admin/security/sessions", Area(Users)),
     ("admin/security/users", Area(Users)),

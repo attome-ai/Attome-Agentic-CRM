@@ -136,6 +136,8 @@ export class FieldPickerComponent extends ChoosesValue {
   readonly entity = input.required<string | null | undefined>();
   /** Only fields of these types; all of them when not given. */
   readonly types = input<readonly string[] | null>(null);
+  /** Fields that are not offered. */
+  readonly except = input<readonly string[]>([]);
   readonly required = input(false, { transform: booleanAttribute });
   readonly placeholder = input('');
   readonly label = input('');
@@ -147,9 +149,9 @@ export class FieldPickerComponent extends ChoosesValue {
   private readonly fields = signal<readonly FieldSchema[]>([]);
   private request: Subscription | null = null;
   readonly options = computed<ComboOption[]>(() => {
-    const types = this.types();
+    const [types, except] = [this.types(), this.except()];
     return this.fields()
-      .filter(field => !types || types.includes(field.field_type))
+      .filter(field => (!types || types.includes(field.field_type)) && !except.includes(field.name))
       .map(field => ({ value: field.name, label: field.display_name || field.name, note: this.lang.translate(`fieldTypes.${field.field_type}`) }));
   });
 
@@ -192,7 +194,7 @@ export class FieldPickerComponent extends ChoosesValue {
         }
       </ul>
     }
-    <xrm-field-picker required [entity]="entity()" [types]="types()" [label]="label()" [inputId]="inputId()" [testId]="testId()" (chosen)="add($event)" />
+    <xrm-field-picker required [entity]="entity()" [types]="types()" [except]="except()" [label]="label()" [inputId]="inputId()" [testId]="testId()" (chosen)="add($event)" />
   `,
   styles: ':host { display: grid; gap: .5rem; min-inline-size: 0; }',
 })
@@ -204,6 +206,8 @@ export class FieldsPickerComponent {
   readonly names = model<readonly string[]>([]);
   /** Only fields of these types; all of them when not given. */
   readonly types = input<readonly string[] | null>(null);
+  /** Fields that are not offered. */
+  readonly except = input<readonly string[]>([]);
   readonly label = input('');
   readonly inputId = input('');
   readonly testId = input('');

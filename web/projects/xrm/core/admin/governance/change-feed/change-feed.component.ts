@@ -56,7 +56,7 @@ export class ChangeFeedComponent {
   private readonly wanted = computed(() => ({
     kind: this.kind() || undefined,
     from: this.format.fromInput(`${this.from()}T00:00`) ?? undefined,
-    to: this.format.fromInput(`${addDays(this.to() || this.format.today(), 1)}T00:00`) ?? undefined,
+    to: this.format.endOf(this.to() || this.format.today()) ?? undefined,
     turn: this.again(),
   }));
   /** Where each page seen so far starts; other wishes start over. */

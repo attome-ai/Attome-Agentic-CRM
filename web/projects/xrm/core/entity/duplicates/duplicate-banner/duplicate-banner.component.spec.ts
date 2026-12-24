@@ -41,11 +41,9 @@ describe('DuplicateBannerComponent (A15-T4/T10)', () => {
 
   it('names the record it looks like, never by its id', async () => {
     const { fixture, el } = setUp({ refused: true, action: 'block', matches: [match], hidden: 0 });
-    const link = await vi.waitFor(() => {
+    await vi.waitFor(() => {
       fixture.detectChanges();
-      const found = el.querySelector('[data-duplicate-notice] li a');
-      expect(found?.textContent?.trim()).toBe('Mona');
-      return found;
+      expect(el.querySelector('[data-duplicate-notice] li a')?.textContent?.trim()).toBe('Mona');
     });
     expect(el.textContent).not.toContain(MATCH);
   });

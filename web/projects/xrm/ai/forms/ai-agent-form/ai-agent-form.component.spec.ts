@@ -93,7 +93,7 @@ describe('AiAgentFormComponent — knowledge retrieval mode', () => {
   it('offers the retrieval mode and says an edit reaches new sessions only', () => {
     const html = render(true);
     expect(html.textContent).toContain('aiAgentForm.knowledgeSection');
-    const note = html.querySelector('.ai-agent-form__snapshot');
+    const note = html.querySelector('p.notice');
     expect(note?.getAttribute('role')).toBe('note');
     expect(note?.textContent).toContain('aiAgentForm.retrievalModeSnapshot');
     expect(html.querySelectorAll('attome-field-input').length).toBe(2);
@@ -102,6 +102,6 @@ describe('AiAgentFormComponent — knowledge retrieval mode', () => {
   it('shows no knowledge section when the entity has no retrieval_mode attribute', () => {
     const html = render(false);
     expect(html.textContent).not.toContain('aiAgentForm.knowledgeSection');
-    expect(html.querySelector('.ai-agent-form__snapshot')).toBeNull();
+    expect(html.querySelector('p.notice')).toBeNull();
   });
 });

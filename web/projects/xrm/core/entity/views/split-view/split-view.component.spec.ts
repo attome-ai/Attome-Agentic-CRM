@@ -27,7 +27,7 @@ describe('split view (A13-T3)', () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     const press = (key: string) => {
-      el.querySelector('[data-testid="split-list"]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      el.querySelector('[data-testid="split-list"] button[tabindex="0"]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
       fixture.detectChanges();
       fixture.detectChanges();
     };

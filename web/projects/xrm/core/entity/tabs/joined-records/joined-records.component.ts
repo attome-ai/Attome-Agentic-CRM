@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { ApiError, LangService } from '@attome/base';
 import { actionAllowed } from '@attome/xrm/core/entity/kit';
 import { EntityService } from '@attome/xrm/core/entity/data';
@@ -36,6 +36,8 @@ export class JoinedRecordsComponent {
   readonly entity = input.required<string>();
   readonly addLabel = input.required<string>();
   readonly emptyText = input.required<string>();
+  /** After some were added or taken out. */
+  readonly changed = output();
 
   readonly links = signal<LinkedRecord[] | null>(null);
   readonly busy = signal(false);
@@ -76,7 +78,7 @@ export class JoinedRecordsComponent {
     this.busy.set(true);
     this.problem.set('');
     forkJoin(requests).pipe(finalize(() => { this.busy.set(false); this.load(); })).subscribe({
-      next: () => done?.(),
+      next: () => { done?.(); this.changed.emit(); },
       error: (e: ApiError) => this.problem.set(this.lang.errorText(e)),
     });
   }

@@ -59,6 +59,15 @@ that makes it; the release gate's contract step refuses a release that breaks th
   had an effect, are gone. The reasons in `last_error`, a run's `error` and a page's `fault` are codes; a site's
   `row_version` counts only changes of its settings; and with crawling switched off, adding or reading a site
   answers `503 feature_unavailable` instead of 403.
+- Webhooks: an empty list in `filter_entity_logicalnames`, `filter_operations` or `filter_event_names` of an
+  event subscription (`/api/v1/admin/events/subscriptions`) now takes that filter away; it used to match nothing.
+- `/xrm/admin/security` and `/xrm/admin/security/organizations` are gone: the menu lists every page, and
+  organizations have an ordinary list. A web portal, a webhook, a permission set, a field profile and an access
+  review each open at `?id=` of their list's address.
+- `@attome/base` exports `refusalCode` instead of `CHANGESET_REFUSAL_CODES`, `changesetRefusalCode` and
+  `ChangesetRefusalCode`: any refusal that starts with a code carries it in `ApiError.code`. The parts and services
+  of the old security, integration client, webhook, WhatsApp, web portal and audit search pages are no longer
+  exported from `@attome/xrm`.
 - Configuration has one way in, the changeset engine; the bundle apply path is gone. Removed: `POST /api/v1/admin/metadata/import`, `/api/v1/admin/metadata/bundles*` (ledger, rollback) and the Bundles screen, `attome config diff|rollback`, and `attome promote`'s two-step bundle and draft import. Use `POST /api/v1/admin/metadata/changesets/from-configuration`, `/changesets/apply` and `/changesets/undo`, or `attome promote`, `attome promote undo` and `attome config push`. Packages install through `POST /api/v1/admin/packages/install`; `packages/{id}/uninstall` takes a `backup_ref`. `ChangeKind` `bundle` is now `changeset`.
 - On the production profile a changeset apply names a backup the server knows (`POST /api/v1/admin/metadata/backups`): `backup_ref` is its id, and it is checked, not only present. Blocking customer tests always run there, and a plan is refused once the configuration changed after it.
 - `platform-bundles/` is gone: `changesets/platform/*.json` is the one place the platform's own metadata is written.
@@ -90,6 +99,19 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- Access levels, roles, permission sets, role conflicts, role templates, field profiles, sign-in providers,
+  sessions, two-step sign-in, access reviews and record shares have new pages: what a role may do stands in one
+  table in words ("sees every record, changes their own"), an access review can be started, and a feature that is
+  off says what it is good for and offers to switch it on. "User access" lists what one person may do and where
+  it comes from; people see their own under "My access".
+- Webhooks can be narrowed to record types and kinds of change, get a new signing secret and be deleted, and show
+  every call with the answer. The page of a WhatsApp number shows the address and the word Meta asks for. The
+  page of an integration client names what still keeps it from working, and where the other system has to go.
+- Web portals: what a role may see is set up in one panel that starts with "the records of the person who is
+  signed in" and says what everybody could see before it is saved. `GET /api/v1/admin/webportals/{id}/users`
+  names each person's role (`role_id`).
+- Audit search takes a person and a record by name, keeps its filters in the address, and explains what is in an
+  evidence pack before it is made.
 - Import in three steps, with the earlier imports below: the server names a file's columns with a few values and
   proposes the field for each, also for Excel files and Arabic headings (`stage_only`,
   `GET /api/v1/{entity}/imports/{id}/columns`); the encoding of a CSV file and the sheet of an Excel file can be
@@ -1107,6 +1129,12 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- Giving and taking away a role, "view as" and "act as", and resetting somebody's two-step sign-in ask for a fresh
+  sign-in check where the server wants one; before, they only failed.
+- A refusal that names its reason (a role conflict, an address that is taken, somebody already viewed as) says
+  so; every one of them used to read "Someone else changed this first".
+- An end date holds through the chosen day, for roles, permission sets, integration clients and access reviews.
+- A data domain could not be deleted.
 - Names instead of ids, code names and technical messages on every page that was rewritten: people, records,
   record types, fields, choices, states and what the server answers.
 - Dashboards: a hidden page was shown to everybody; most page settings had no effect; a dashboard changed

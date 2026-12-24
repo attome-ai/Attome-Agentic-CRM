@@ -25,41 +25,10 @@
     </section>
   </ng-template>
 
-  <!-- What the account may do: roles, sign-in, teams and privileges of its own. -->
   <ng-template xrmTab="access">
-    @if (id(); as uid) {
-      <xrm-user-security-panel part="access" [userId]="uid" [lastLogin]="lastLogin()" (activeChange)="accountActive.set($event)" />
-      <section class="xf-section" aria-labelledby="xf-teams-title">
-        <div class="xf-section-header">
-          <div class="xf-section-meta">
-            <h2 class="xf-section-title" id="xf-teams-title">{{ 'userForm.teams' | translate }}</h2>
-            <p class="xf-section-desc">{{ 'userForm.teamsHelp' | translate }}</p>
-          </div>
-        </div>
-        <div class="xf-section-body">
-          <xrm-joined-records through="user_account_mm_team" own="user_ref" [recordId]="uid" other="team_ref" entity="team"
-                              [addLabel]="'userForm.addTeams' | translate" [emptyText]="'userForm.noTeams' | translate" />
-        </div>
-      </section>
-      <section class="xf-section" aria-labelledby="xf-privileges-title">
-        <div class="xf-section-header">
-          <div class="xf-section-meta">
-            <h2 class="xf-section-title" id="xf-privileges-title">{{ 'userForm.directPrivileges' | translate }}</h2>
-            <p class="xf-section-desc">{{ 'userForm.directPrivilegesHelp' | translate }}</p>
-          </div>
-        </div>
-        <div class="xf-section-body">
-          <xrm-joined-records through="user_account_mm_privilege" own="user_ref" [recordId]="uid" other="privilege_ref" entity="privilege"
-                              [addLabel]="'userForm.grantPrivilege' | translate" [emptyText]="'userForm.noPrivileges' | translate" />
-        </div>
-      </section>
-    }
+    @if (id(); as account) { <xrm-account-access [userId]="account" [lastLogin]="lastLogin()" /> }
   </ng-template>
-
-  <!-- Activate or deactivate the account. -->
   <ng-template xrmTab="settings">
-    @if (id(); as uid) {
-      <xrm-user-security-panel part="status" [userId]="uid" [lastLogin]="lastLogin()" (activeChange)="accountActive.set($event)" />
-    }
+    @if (id(); as account) { <xrm-account-status [userId]="account" [(active)]="accountActive" /> }
   </ng-template>
 </xrm-base-form>

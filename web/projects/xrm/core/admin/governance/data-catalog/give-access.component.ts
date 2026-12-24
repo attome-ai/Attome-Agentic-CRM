@@ -70,7 +70,7 @@ export class GiveAccessComponent {
     this.failed.set(null);
     try {
       // It holds through the day that was chosen.
-      const valid_until = until ? this.format.fromInput(`${addDays(until, 1)}T00:00`) : null;
+      const valid_until = this.format.endOf(until);
       this.given.emit(await firstValueFrom(this.stepUp.run('role_change', () => this.service.decide(this.request().id, { grant: true, role_id, valid_until }))));
     } catch (error) {
       this.failed.set(this.words.fault(error, 'answeredAlready'));

@@ -48,7 +48,7 @@ export class LineageChangesComponent {
     return { from: from > to ? to : from, to };
   });
   protected readonly found = answerTo(() => ({ ...this.days(), turn: this.turn(), locale: this.lang.intlLocale() }), ({ from, to }) =>
-    this.service.compare(this.format.fromInput(`${from}T00:00`)!, this.format.fromInput(`${addDays(to, 1)}T00:00`)!));
+    this.service.compare(this.format.fromInput(`${from}T00:00`)!, this.format.endOf(to)!));
   protected readonly rows = computed(() => { const found = this.found.value(); return found && changeRows(found, this.words.name); });
 
   protected readonly columns = computed<DataColumn<ChangeRow>[]>(() => {

@@ -1,248 +1,181 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { LangService, MomentPipe, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
-import type { ApiError } from '@attome/base';
-import {
-  AuditExportFormat,
-  AuditSearchFilters,
-  AuditSearchRow,
-  AuditSearchService,
-} from '../data/audit-search.service';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
+import { LangService, LocalFormat, TranslatePipe, compareText } from '@attome/base';
+import { type DataColumn, DataTableComponent, MenuComponent, ModalComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
+import { OPERATIONS, auditAction } from '@attome/xrm/audit/words';
+import { FieldPickerComponent, RecordPickerComponent, TypePickerComponent } from '@attome/xrm/core/entity/pickers';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { EntityNames, PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
 
-const PAGE_SIZE = 50;
-/** Q17-T1: where this browser keeps the person's saved searches. */
-export const SAVED_SEARCHES_KEY = 'attome.auditSearch.saved';
-/** The most saved searches kept. */
-const MAX_SAVED = 20;
+import { type AuditSearchFilters, type AuditSearchRow, AuditSearchService } from '../data/audit-search.service';
+import { EvidencePackComponent } from './evidence-pack.component';
+import { SavedSearches } from './saved-searches';
 
-/** A named set of filters. */
-export interface SavedAuditSearch {
-  name: string;
-  filters: AuditSearchFilters;
-}
+const PAGE = 50;
+/** Who acted when it was nobody: installing, scheduled work. */
+const NOBODY = '00000000-0000-0000-0000-000000000000';
 
-/** `attome_audit::model::AuditOperation` discriminants and their label keys. */
-export const OPERATIONS: readonly { value: number; key: string }[] = [
-  { value: 0, key: 'create' },
-  { value: 1, key: 'update' },
-  { value: 2, key: 'softDelete' },
-  { value: 3, key: 'hardDelete' },
-  { value: 4, key: 'restore' },
-  { value: 9, key: 'login' },
-  { value: 10, key: 'logout' },
-  { value: 11, key: 'failedLogin' },
-  { value: 12, key: 'permissionChange' },
-  { value: 13, key: 'roleChange' },
-  { value: 14, key: 'ownerChange' },
-  { value: 23, key: 'accountDisabled' },
-  { value: 24, key: 'accountEnabled' },
-];
-
-/**
- * M19 / Q17-T1 — the audit search surface over `GET /api/v1/admin/audit/search`.
- * Filters: entity, record, user, operation, field and date range. Results page
- * the way the route does (one-based pages of the shared list envelope). A
- * search can be saved under a name in this browser and applied again. Exports
- * are the streamed CSV/JSONL/CEF download (`GET /api/v1/admin/audit/export`)
- * and the Q16 evidence pack (`POST /api/v1/admin/audit/evidence-packs`): the
- * filtered range's sealed events with their inclusion proofs and the public
- * keys to verify them offline, downloaded as one JSON file.
- */
+/** Everything that was done here, by whom and when. What is looked for stands in the address, so a search can be passed on or kept under a name. */
 @Component({
   selector: 'attome-audit-search',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, MessageComponent, MomentPipe, PageHeaderComponent, TranslatePipe],
-  templateUrl: './audit-search.component.html',
-  styleUrl: './audit-search.component.css',
+  imports: [DataTableComponent, EvidencePackComponent, FieldPickerComponent, MenuComponent, ModalComponent, PageHeaderComponent, RecordPickerComponent, RowActionsDirective, TranslatePipe, TypePickerComponent],
+  template: `
+    <section class="page-stack">
+      <base-page-header [heading]="'auditSearch.title' | translate" [lead]="'auditSearch.lead' | translate">
+        <base-menu icon="las la-download" [label]="'auditSearch.download' | translate" testId="audit-download">
+          @for (one of formats; track one) { <a role="menuitem" [attr.data-format]="one" [href]="service.exportUrl(wanted(), one)" download>{{ 'auditSearch.format.' + one | translate }}</a> }
+          <hr role="separator" />
+          <button type="button" role="menuitem" data-evidence (click)="proving.set(true)">{{ 'auditSearch.evidence.menu' | translate }}</button>
+        </base-menu>
+      </base-page-header>
+
+      <base-data-table testId="audit-events" [columns]="columns()" [rows]="found.value()?.items" [error]="found.error()" (retry)="turn.set(turn() + 1)"
+                       [total]="found.value()?.total ?? 0" [at]="page()" [pageSize]="size" (turned)="page.set($event)" [label]="'auditSearch.title' | translate"
+                       [emptyHeading]="'auditSearch.none' | translate" [emptyText]="narrowed() ? ('auditSearch.noneText' | translate) : ''">
+        <ng-container tableFilter>
+          <xrm-record-picker class="search" testId="audit-person" [placeholder]="'auditSearch.everyone' | translate" [label]="'auditSearch.who' | translate" [value]="person() ?? null" (valueChange)="narrow({ person: $event })" />
+          <select [attr.aria-label]="'auditSearch.what' | translate" data-action (change)="narrow({ action: $any($event.target).value })">
+            <option value="" [selected]="!action()">{{ 'auditSearch.anything' | translate }}</option>
+            @for (one of actions(); track one.code) { <option [value]="one.code" [selected]="action() === one.code">{{ one.name }}</option> }
+          </select>
+          <xrm-type-picker class="search" testId="audit-type" [placeholder]="'auditSearch.everyType' | translate" [label]="'auditSearch.type' | translate" [value]="type() ?? null" (valueChange)="narrow({ type: $event, record: null, field: null })" />
+          @if (type(); as one) {
+            <xrm-record-picker class="search" testId="audit-record" [entity]="one" [placeholder]="'auditSearch.everyRecord' | translate" [label]="'auditSearch.record' | translate" [value]="record() ?? null" (valueChange)="narrow({ record: $event })" />
+            <xrm-field-picker class="search" testId="audit-field" [entity]="one" [placeholder]="'auditSearch.everyField' | translate" [label]="'auditSearch.field' | translate" [value]="field() ?? null" (valueChange)="narrow({ field: $event })" />
+          }
+          <label class="inline-field"><span>{{ 'auditSearch.from' | translate }}</span><input type="date" data-from [value]="from() ?? ''" [max]="to() ?? ''" (change)="narrow({ from: $any($event.target).value })" /></label>
+          <label class="inline-field"><span>{{ 'auditSearch.to' | translate }}</span><input type="date" data-to [value]="to() ?? ''" [min]="from() ?? ''" (change)="narrow({ to: $any($event.target).value })" /></label>
+          @if (narrowed()) { <button type="button" class="btn-text" data-clear (click)="open({})">{{ 'auditSearch.clear' | translate }}</button> }
+        </ng-container>
+        <ng-template [baseRowActions]="found.value()?.items" let-row>
+          <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn icon-btn-small" [label]="'ui.moreActions' | translate">
+            @if (row.user_id !== nobody) { <button type="button" role="menuitem" [attr.data-by]="row.user_id" (click)="open({ person: row.user_id })">{{ 'auditSearch.allBy' | translate }}</button> }
+            @if (row.entity_name && row.record_id) { <button type="button" role="menuitem" [attr.data-about]="row.record_id" (click)="open({ type: row.entity_name, record: row.record_id })">{{ 'auditSearch.allAbout' | translate }}</button> }
+            @if (row.entity_name) { <button type="button" role="menuitem" (click)="open({ type: row.entity_name })">{{ 'auditSearch.allOfType' | translate }}</button> }
+          </base-menu>
+        </ng-template>
+      </base-data-table>
+
+      @if (saved.all().length || narrowed()) {
+        <section class="saved" [attr.aria-label]="'auditSearch.saved.title' | translate">
+          <h2 class="hint">{{ 'auditSearch.saved.title' | translate }}</h2>
+          <ul class="chip-list">
+            @for (one of saved.all(); track one.name) {
+              <li class="chip"><button type="button" class="btn-link" [attr.data-saved]="one.name" (click)="open(one.wanted)">{{ one.name }}</button>
+                <button type="button" class="chip-remove" [attr.data-forget]="one.name" [attr.aria-label]="'auditSearch.saved.remove' | translate: { name: one.name }" (click)="saved.remove(one.name)"><i class="las la-times" aria-hidden="true"></i></button></li>
+            }
+          </ul>
+          @if (narrowed()) { <button type="button" class="btn-text" data-keep (click)="keeping.set(true)">{{ 'auditSearch.saved.keep' | translate }}</button> }
+        </section>
+      }
+    </section>
+
+    @if (keeping()) {
+      <base-modal testId="keep-search" [open]="true" [heading]="'auditSearch.saved.keep' | translate" [lead]="'auditSearch.saved.lead' | translate" (closed)="keeping.set(false)">
+        <form id="keep-search" class="field-stack" (submit)="$event.preventDefault(); keep(name.value)">
+          <label class="field"><span>{{ 'auditSearch.saved.name' | translate }}</span><input #name required maxlength="80" dir="auto" autocomplete="off" data-name /></label>
+        </form>
+        <ng-container modalActions>
+          <button type="button" class="btn" (click)="keeping.set(false)">{{ 'work.keep' | translate }}</button>
+          <button type="submit" form="keep-search" class="btn btn-primary">{{ 'auditSearch.saved.save' | translate }}</button>
+        </ng-container>
+      </base-modal>
+    }
+    @if (proving()) { <xrm-evidence-pack [filters]="wanted()" [covers]="covers()" (closed)="proving.set(false)" /> }
+  `,
+  styles: `
+    .saved { align-items: center; display: flex; flex-wrap: wrap; gap: .5rem; }
+    .saved h2 { margin: 0; }
+  `,
 })
 export class AuditSearchComponent {
+  protected readonly service = inject(AuditSearchService);
+  protected readonly saved = inject(SavedSearches);
   private readonly lang = inject(LangService);
-  private readonly auditSearch = inject(AuditSearchService);
+  private readonly format = inject(LocalFormat);
+  private readonly types = inject(EntityNames);
+  private readonly names = inject(RecordNames);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
-  protected readonly operations = OPERATIONS;
+  /** The person's account. */
+  readonly person = input<string>();
+  /** A record type or one of the platform's own tables, by its API name. */
+  readonly type = input<string>();
+  readonly record = input<string>();
+  readonly field = input<string>();
+  /** The name of an operation, as in `create`. */
+  readonly action = input<string>();
+  /** Whole days on the reader's own clock. */
+  readonly from = input<string>();
+  readonly to = input<string>();
 
-  readonly entityName = signal('');
-  readonly recordId = signal('');
-  readonly userId = signal('');
-  readonly userEmail = signal('');
-  readonly operation = signal('');
-  readonly fieldName = signal('');
-  readonly dateFrom = signal('');
-  readonly dateTo = signal('');
+  protected readonly nobody = NOBODY;
+  protected readonly formats = ['csv', 'jsonl', 'cef'] as const;
+  protected readonly size = PAGE;
+  protected readonly turn = signal(0);
+  protected readonly keeping = signal(false);
+  protected readonly proving = signal(false);
 
-  readonly rows = signal<AuditSearchRow[]>([]);
-  readonly total = signal(0);
-  readonly page = signal(1);
-  readonly loading = signal(false);
-  readonly error = signal<string | null>(null);
+  protected readonly wanted = computed<AuditSearchFilters>(() => {
+    const [action, from, to] = [OPERATIONS.findIndex(one => one === this.action()), this.from(), this.to()];
+    return {
+      user_id: this.person() || undefined, entity_name: this.type() || undefined, record_id: this.record() || undefined, field_name: this.field() || undefined,
+      operation: action < 0 ? undefined : action,
+      date_from: (from && this.format.fromInput(`${from}T00:00`)) || undefined,
+      date_to: this.format.endOf(to) ?? undefined,
+    };
+  });
+  protected readonly narrowed = computed(() => Object.values(this.wanted()).some(value => value !== undefined));
+  protected readonly page = linkedSignal({ source: this.wanted, computation: () => 1 });
+  protected readonly found = answerTo(() => ({ wanted: this.wanted(), page: this.page(), turn: this.turn() }), ({ wanted, page }) => this.service.search(wanted, page, PAGE));
 
-  readonly saved = signal<SavedAuditSearch[]>(readSaved());
-  readonly saveName = signal('');
-  readonly packBusy = signal(false);
-  readonly packError = signal<string | null>(null);
+  protected readonly actions = computed(() => OPERATIONS
+    .map((code, at) => ({ code, name: auditAction(null, at, this.lang) }))
+    .sort((a, b) => compareText(a.name, b.name)));
 
-  readonly totalPages = computed(() => Math.max(1, Math.ceil(this.total() / PAGE_SIZE)));
+  /** What an evidence pack of this search would hold, in words; nothing when it would hold everything there is. */
+  protected readonly covers = computed(() => {
+    const [type, record, from, to] = [this.type(), this.record(), this.from(), this.to()];
+    if (type && record) return this.lang.translate('auditSearch.evidence.record', { type: this.types.label(type), record: this.names.record(type, record) || this.lang.translate('names.record') });
+    return from && to ? this.lang.translate('auditSearch.evidence.days', { from: this.format.day(from), to: this.format.day(to) }) : null;
+  });
 
-  /** An evidence pack needs a date range or one record. */
-  readonly canBuildPack = computed(
-    () =>
-      (this.dateFrom() !== '' && this.dateTo() !== '') ||
-      (this.entityName().trim() !== '' && this.recordId().trim() !== ''),
-  );
+  protected readonly columns = computed<DataColumn<AuditSearchRow>[]>(() => {
+    const say = (key: string) => this.lang.translate(`auditSearch.${key}`);
+    return [
+      { key: 'created_at', label: say('when'), kind: 'moment' },
+      { key: 'who', label: say('who'), value: row => this.who(row), note: row => (row.user_email === this.who(row) ? null : row.user_email), link: row => (this.known(row) ? `/xrm/entity/user_account/form?id=${row.user_id}` : null) },
+      { key: 'what', label: say('what'), value: row => auditAction(row.event_name, row.operation, this.lang), note: row => row.event_name },
+      { key: 'about', label: say('about'), value: row => this.about(row) || this.typeOf(row), note: row => (this.about(row) ? this.typeOf(row) : null), link: row => (this.about(row) ? `/xrm/entity/${row.entity_name}/form?id=${row.record_id}` : null) },
+    ];
+  });
 
-  constructor() {
-    this.runSearch();
+  protected narrow(part: Record<string, string | null>): void { this.go(part, 'merge'); }
+  /** Another search in place of this one. */
+  protected open(wanted: Record<string, string | null>): void { this.go(wanted, 'replace'); }
+
+  protected keep(name: string): void {
+    if (!name.trim()) return;
+    const { person, type, record, field, action, from, to } = this;
+    this.saved.add(name.trim(), Object.fromEntries(Object.entries({ person, type, record, field, action, from, to }).flatMap(([key, value]) => { const now = value(); return now ? [[key, now]] : []; })));
+    this.keeping.set(false);
   }
 
-  currentFilters(): AuditSearchFilters {
-    const filters: AuditSearchFilters = {};
-    if (this.entityName().trim()) filters.entity_name = this.entityName().trim();
-    if (this.recordId().trim()) filters.record_id = this.recordId().trim();
-    if (this.userId().trim()) filters.user_id = this.userId().trim();
-    if (this.userEmail().trim()) filters.user_email = this.userEmail().trim();
-    if (this.operation() !== '') filters.operation = Number(this.operation());
-    if (this.fieldName().trim()) filters.field_name = this.fieldName().trim();
-    if (this.dateFrom()) filters.date_from = new Date(this.dateFrom()).toISOString();
-    if (this.dateTo()) filters.date_to = new Date(this.dateTo()).toISOString();
-    return filters;
+  private go(part: Record<string, string | null>, how: 'merge' | 'replace'): void {
+    const queryParams = Object.fromEntries(Object.entries(part).map(([key, value]) => [key, value || null]));
+    void this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: how });
   }
 
-  search(): void {
-    this.page.set(1);
-    this.runSearch();
+  /** The account is still there, and the reader may see it. */
+  private known({ user_id }: AuditSearchRow): string | null | undefined { return user_id === NOBODY ? null : this.names.record(PERSON, user_id); }
+  /** What the event itself says stands before what the account is called today. */
+  private who(row: AuditSearchRow): string {
+    if (row.user_id === NOBODY) return row.user_name || this.lang.translate('auditSearch.system');
+    return row.user_name || this.known(row) || row.user_email || this.lang.translate('names.person');
   }
-
-  goToPage(page: number): void {
-    if (page < 1 || page > this.totalPages()) return;
-    this.page.set(page);
-    this.runSearch();
-  }
-
-  /** The label key of an operation discriminant. */
-  operationKey(value: number): string {
-    const op = OPERATIONS.find(o => o.value === value);
-    return op ? `auditSearch.op.${op.key}` : 'auditSearch.op.other';
-  }
-
-  // ── Saved searches ─────────────────────────────────────────────────────
-
-  saveSearch(): void {
-    const name = this.saveName().trim();
-    if (!name) return;
-    const next = [
-      { name, filters: this.currentFilters() },
-      ...this.saved().filter(s => s.name !== name),
-    ].slice(0, MAX_SAVED);
-    this.saved.set(next);
-    writeSaved(next);
-    this.saveName.set('');
-  }
-
-  applySaved(search: SavedAuditSearch): void {
-    const f = search.filters;
-    this.entityName.set(f.entity_name ?? '');
-    this.recordId.set(f.record_id ?? '');
-    this.userId.set(f.user_id ?? '');
-    this.userEmail.set(f.user_email ?? '');
-    this.operation.set(f.operation === undefined ? '' : String(f.operation));
-    this.fieldName.set(f.field_name ?? '');
-    this.dateFrom.set(f.date_from ? toLocalInput(f.date_from) : '');
-    this.dateTo.set(f.date_to ? toLocalInput(f.date_to) : '');
-    this.search();
-  }
-
-  removeSaved(name: string): void {
-    const next = this.saved().filter(s => s.name !== name);
-    this.saved.set(next);
-    writeSaved(next);
-  }
-
-  // ── Exports ────────────────────────────────────────────────────────────
-
-  exportHref(format: AuditExportFormat): string {
-    return this.auditSearch.exportUrl(this.currentFilters(), format);
-  }
-
-  /** Downloads the evidence pack of the filtered range or record. */
-  downloadEvidencePack(): void {
-    if (!this.canBuildPack() || this.packBusy()) return;
-    const f = this.currentFilters();
-    this.packBusy.set(true);
-    this.packError.set(null);
-    this.auditSearch
-      .evidencePack({
-        from: f.date_from ?? null,
-        to: f.date_to ?? null,
-        entity_name: f.entity_name ?? null,
-        record_id: f.record_id ?? null,
-      })
-      .subscribe({
-        next: pack => {
-          this.packBusy.set(false);
-          saveJson(pack, 'audit-evidence-pack.json');
-        },
-        error: (err: ApiError) => {
-          this.packBusy.set(false);
-          this.packError.set(this.lang.errorText(err));
-        },
-      });
-  }
-
-  private runSearch(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    this.auditSearch.search(this.currentFilters(), this.page(), PAGE_SIZE).subscribe({
-      next: res => {
-        this.rows.set(res.items);
-        this.total.set(res.total);
-        this.loading.set(false);
-      },
-      error: () => {
-        this.error.set('auditSearch.loadFailed');
-        this.loading.set(false);
-      },
-    });
-  }
-}
-
-function readSaved(): SavedAuditSearch[] {
-  try {
-    const raw = localStorage.getItem(SAVED_SEARCHES_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed)
-      ? parsed.filter(
-          (s): s is SavedAuditSearch =>
-            typeof s === 'object' && s !== null && typeof (s as SavedAuditSearch).name === 'string',
-        )
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeSaved(saved: SavedAuditSearch[]): void {
-  try {
-    localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(saved));
-  } catch {
-    // Storage blocked or full: the searches stay for this page only.
-  }
-}
-
-/** An ISO timestamp as a `datetime-local` input value, in local time. */
-function toLocalInput(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function saveJson(value: unknown, filename: string): void {
-  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  private about(row: AuditSearchRow): string | null { return (row.entity_name && row.record_id && this.types.of(row.entity_name) && this.names.record(row.entity_name, row.record_id)) || null; }
+  private typeOf(row: AuditSearchRow): string { return row.entity_name ? this.types.label(row.entity_name) : ''; }
 }

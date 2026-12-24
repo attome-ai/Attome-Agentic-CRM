@@ -1,127 +1,89 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { type DataColumn, DataTableComponent, ModalComponent, OutcomeComponent, PageHeaderComponent, pageWork, RowActionsDirective } from '@attome/base/ui';
+import { appName } from '@attome/xrm/core/admin/data';
+import { type InstalledRole, type RoleTemplateItem, SecurityAdminService, TemplateRightsComponent } from '@attome/xrm/core/security';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { EntityNames, PrivilegeNames } from '@attome/xrm/core/shipped-names';
 
-import {
-  ACCESS_LEVELS,
-  InstalledRole,
-  RoleTemplateItem,
-  SecurityAdminService,
-} from '@attome/xrm/core/security';
-import { ShippedNamePipe } from '@attome/xrm/core/shipped-names';
-
-/**
- * Q10-T12 — the roles the licensed modules suggest (Q10-T7). Installing one
- * creates an ordinary role with the template's privileges and levels, which
- * administrators then own; a privilege or entity this deployment does not
- * have is skipped and named.
- */
+/** The roles the installed apps suggest; installing one makes an ordinary role of it. */
 @Component({
   selector: 'xrm-role-templates',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, MessageComponent, PageHeaderComponent, RouterLink, ShippedNamePipe, TranslatePipe],
+  imports: [DataTableComponent, ModalComponent, OutcomeComponent, PageHeaderComponent, RouterLink, RowActionsDirective, TemplateRightsComponent, TranslatePipe],
   template: `
-    <base-page-header [heading]="'roleTemplates.title' | translate" [lead]="'roleTemplates.subtitle' | translate" />
-
-    @if (error()) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ error() }}</p> }
-    @if (installed(); as r) {
-      <p class="state-msg" role="status">
-        {{ 'roleTemplates.installed' | translate: { name: r.name } }}
-        <a class="cell-link" [routerLink]="['/xrm/entity/role/form']" [queryParams]="{ id: r.role_id }">{{ 'roleTemplates.open' | translate }}</a>
-      </p>
-      @if (r.skipped.length > 0) {
-        <p class="warn-msg">{{ 'roleTemplates.skipped' | translate: { items: r.skipped.join(', ') } }}</p>
+    <section class="page-stack">
+      <base-page-header [heading]="'roleTemplates.title' | translate" [lead]="'roleTemplates.lead' | translate" />
+      @if (made(); as role) {
+        <p class="notice" data-tone="good" role="status" data-made><i class="las la-check-circle" aria-hidden="true"></i><span>{{ 'roleTemplates.installed' | translate: { name: role.name } }}
+          @if (role.skipped.length) { {{ 'roleTemplates.skipped' | translate: { items: missing(role) } }} }</span>
+          <a routerLink="/xrm/entity/role/form" [queryParams]="{ id: role.role_id }">{{ 'roleTemplates.open' | translate }}</a></p>
       }
-    }
-
-    @if (loading()) {
-      <base-message kind="loading" />
-    } @else if (templates().length === 0) {
-      <base-message kind="empty" [heading]="'roleTemplates.empty' | translate" />
-    } @else {
-      @for (t of templates(); track t.key) {
-        <div class="card">
-          <h2>{{ templateName(t) }} <span class="badge">{{ t.module | shippedName }}</span></h2>
-          <p class="cell-muted">{{ t.description | shippedName }}</p>
-          <p class="hint">{{ 'roleTemplates.privileges' | translate: { count: t.privileges.length } }}</p>
-          @if (t.entity_access.length > 0) {
-            <table class="nested-table">
-              <thead>
-                <tr>
-                  <th>{{ 'permissionSets.entity' | translate }}</th>
-                  <th>{{ 'roleEntityAccess.read' | translate }}</th>
-                  <th>{{ 'roleEntityAccess.write' | translate }}</th>
-                  <th>{{ 'roleEntityAccess.delete' | translate }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (a of t.entity_access; track a[0]) {
-                  <tr>
-                    <td class="cell-mono">{{ a[0] }}</td>
-                    @for (level of a[1]; track $index) { <td>{{ levelLabel(level) }}</td> }
-                  </tr>
-                }
-              </tbody>
-            </table>
-          }
-          <div class="form-row-2 inline-form-panel">
-            <div class="field">
-              <label [for]="'rt-name-' + t.key">{{ 'roleTemplates.roleName' | translate }}</label>
-              <input [id]="'rt-name-' + t.key" [placeholder]="t.name" [ngModel]="names()[t.key] ?? ''"
-                     (ngModelChange)="setName(t.key, $event)">
-            </div>
-            <div class="btn-row">
-              <button class="btn-sm btn-primary" (click)="install(t)" [disabled]="busy() === t.key">
-                {{ 'roleTemplates.install' | translate }}
-              </button>
-            </div>
-          </div>
-        </div>
-      }
+      <base-data-table testId="role-templates" rowKey="key" [columns]="columns()" [rows]="found.value()" [error]="found.error()" (retry)="turn.set(turn() + 1)" [label]="'roleTemplates.title' | translate"
+                       [emptyHeading]="'roleTemplates.none' | translate" [emptyText]="'roleTemplates.noneText' | translate">
+        <ng-template [baseRowActions]="found.value()" let-row>
+          <button type="button" class="btn btn-sm" [attr.data-install]="row.key" (click)="open(row)">{{ 'roleTemplates.install' | translate }}</button>
+        </ng-template>
+      </base-data-table>
+    </section>
+    @if (chosen(); as template) {
+      <base-modal side testId="install-template" [open]="true" [heading]="'roleTemplates.installTitle' | translate: { name: nameOf(template) }" [lead]="names.shipped(template.description)" (closed)="chosen.set(null)">
+        <form id="install-template" class="field-stack" (submit)="$event.preventDefault(); install(template, name.value)">
+          <label class="field"><span>{{ 'roleTemplates.name' | translate }}</span><input #name required maxlength="200" dir="auto" autocomplete="off" data-name [value]="nameOf(template)" /><span class="hint">{{ 'roleTemplates.nameHint' | translate }}</span></label>
+          <h3>{{ 'roleTemplates.gets' | translate }}</h3>
+          <xrm-template-rights [privileges]="template.privileges" [levels]="template.entity_access" />
+          <base-outcome [work]="work" />
+        </form>
+        <ng-container modalActions>
+          <button type="button" class="btn" (click)="chosen.set(null)">{{ 'work.keep' | translate }}</button>
+          <button type="submit" form="install-template" class="btn btn-primary" data-install-now [disabled]="work.busy()">{{ 'roleTemplates.install' | translate }}</button>
+        </ng-container>
+      </base-modal>
     }
   `,
 })
-export class RoleTemplatesComponent implements OnInit {
-  private readonly svc  = inject(SecurityAdminService);
+export class RoleTemplatesComponent {
+  private readonly service = inject(SecurityAdminService);
   private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly privileges = inject(PrivilegeNames);
+  protected readonly names = inject(EntityNames);
 
-  readonly templates = signal<RoleTemplateItem[]>([]);
-  readonly names     = signal<Record<string, string>>({});
-  readonly installed = signal<InstalledRole | null>(null);
-  readonly loading   = signal(true);
-  readonly busy      = signal<string | null>(null);
-  readonly error     = signal<string | null>(null);
+  protected readonly turn = signal(0);
+  protected readonly found = answerTo(() => this.turn() + 1, () => this.service.listRoleTemplates());
+  protected readonly chosen = signal<RoleTemplateItem | null>(null);
+  protected readonly made = signal<InstalledRole | null>(null);
+  protected readonly work = pageWork();
 
-  ngOnInit(): void {
-    this.svc.listRoleTemplates().subscribe({
-      next:  ts => { this.templates.set(ts); this.loading.set(false); },
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
-    });
+  protected readonly columns = computed<DataColumn<RoleTemplateItem>[]>(() => {
+    const say = (key: string) => this.lang.translate(`roleTemplates.${key}`);
+    return [
+      { key: 'name', label: say('role'), value: template => this.nameOf(template), note: template => this.names.shipped(template.description) },
+      { key: 'module', label: say('app'), value: template => appName(template.module, this.lang), choose: say('everyApp') },
+      { key: 'privileges', label: say('rights'), kind: 'number', value: template => template.privileges.length },
+    ];
+  });
+
+  protected nameOf(template: RoleTemplateItem): string { return this.lang.current() === 'ar' ? template.name_ar || template.name : template.name; }
+  /** What was left out: record types and permissions this deployment does not have. */
+  protected missing(role: InstalledRole): string {
+    // `privilege invoice.issue`, `entity invoice`
+    return this.format.list(role.skipped.map(one => (one.startsWith('privilege ') ? this.privileges.of(one.slice(10)) : this.names.label(one.replace(/^entity /, '')))));
   }
 
-  templateName(t: RoleTemplateItem): string {
-    return this.lang.current() === 'ar' && t.name_ar ? t.name_ar : t.name;
+  protected open(template: RoleTemplateItem): void {
+    this.made.set(null);
+    this.work.clear();
+    this.chosen.set(template);
   }
 
-  levelLabel(value: number): string {
-    const key = ACCESS_LEVELS.find(l => l.value === value)?.label;
-    return key ? this.lang.translate(key) : String(value);
-  }
-
-  setName(key: string, name: string): void {
-    this.names.update(n => ({ ...n, [key]: name }));
-  }
-
-  install(t: RoleTemplateItem): void {
-    this.busy.set(t.key);
-    this.error.set(null);
-    this.installed.set(null);
-    this.svc.installRoleTemplate(t.key, this.names()[t.key]?.trim() || null).subscribe({
-      next:  r => { this.busy.set(null); this.installed.set(r); },
-      error: (e: ApiError) => { this.busy.set(null); this.error.set(this.lang.errorText(e)); },
-    });
+  protected async install(template: RoleTemplateItem, name: string): Promise<void> {
+    if (!name.trim()) return;
+    const done = await this.work.run(this.service.installRoleTemplate(template.key, name.trim()));
+    if (!done) return;
+    this.chosen.set(null);
+    this.made.set(done.answer);
   }
 }

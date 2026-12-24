@@ -6,8 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ATTOME_CONFIG } from '@attome/base';
 import type { EntitySchema } from '@attome/xrm';
 import { EntityService, FileUploadService, ImageUploadComponent, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
-import { JoinedRecordsComponent } from '@attome/xrm/core/entity/tabs';
-import { UserSecurityPanelComponent } from '../user-security-panel/user-security-panel.component';
+import { AccountAccessComponent } from './account-access.component';
+import { AccountStatusComponent } from './account-status.component';
 import { UserFormComponent } from './user-form.component';
 import { pageProviders } from '../../../../../../testing/page-providers';
 
@@ -82,7 +82,7 @@ function stubRecordTabs(): void {
 }
 
 function blankSidePanels(): void {
-  for (const cmp of [ImageUploadComponent, JoinedRecordsComponent, UserSecurityPanelComponent]) {
+  for (const cmp of [ImageUploadComponent, AccountAccessComponent, AccountStatusComponent]) {
     TestBed.overrideComponent(cmp, { set: { template: '' } });
   }
   stubRecordTabs();
@@ -306,12 +306,12 @@ describe('UserFormComponent — content', () => {
     expect(el(f, '[data-testid="create-signin-note"]')!.textContent).toContain('userForm.createSignInNote');
     // The rest is about an account that exists.
     expect(f.componentInstance.tabs().map(t => t.id)).toEqual(['details']);
-    expect(el(f, 'xrm-user-security-panel')).toBeNull();
+    expect(el(f, 'xrm-account-access')).toBeNull();
   });
 
-  it('mounts the security panel for an existing user, with last sign-in', () => {
+  it('shows what an existing account may do, and when its person signed in last', () => {
     const f = render('rec-1');
-    expect(el(f, 'xrm-user-security-panel')).not.toBeNull();
+    expect(el(f, 'xrm-account-access')).not.toBeNull();
     expect(f.componentInstance.lastLogin()).toBe('2026-09-01T08:00:00Z');
   });
 

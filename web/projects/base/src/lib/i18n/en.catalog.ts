@@ -29,7 +29,7 @@ export const en = {
   not_found:                    'That item no longer exists.',
   unauthorized:                 'Your session has expired. Please sign in again.',
   forbidden:                    'You do not have permission to do that.',
-  conflict:                     'Someone else changed this first. Reload and try again.',
+  conflict:                     'That cannot be done as things are now. Reload the page and look again.',
   version_conflict:             'Someone else changed this record. Reload and try again.',
   internal:                     'Something went wrong on the server. Please try again.',
   reauth_required:              'Please confirm your identity to continue.',
@@ -48,13 +48,18 @@ export const en = {
   unknown:                      'An unexpected error occurred.',
   // NGB-3.3 — the client-synthesised `getAllPages` ceiling error.
   too_many_pages:               'This list is too large to load in full. Narrow the search or use a filtered view.',
-  // Solution 7 (D-785) — changeset refusals, lifted out of a 409 conflict's message.
+  // The reasons a change is refused for (409), by the code the server puts in front of its message.
   changeset_required:           'This change must be recorded in an open changeset. Open or pick a changeset, then try again.',
   changeset_ambiguous:          'You have more than one open changeset. Pick the one to record this change into, then try again.',
   changeset_not_open:           'The picked changeset is closed or no longer exists. Pick an open changeset, then try again.',
   layer_mismatch:               'This item is owned by another layer and cannot be changed here. Change it in a changeset of the layer that owns it.',
   hard_delete_not_recordable:   'A permanent delete cannot be recorded in a changeset. Retire the item instead.',
-},
+    role_conflict: 'This would give one person two things that a rule keeps apart. See “Role conflicts”.',
+    role_conflict_needs_approval: 'A rule asks for a second administrator here. Give the role to the person directly, so that it can be approved.',
+    impersonation_already_active: 'You are already working as somebody else. End that first.',
+    domain_taken: 'This domain already belongs to another sign-in provider.',
+    provider_is_config_managed: 'This sign-in provider is set up in the configuration of the server and cannot be changed here.',
+  },
   auth: {
     back:       'Back',
     signingIn:  'Signing in…',
@@ -187,6 +192,8 @@ export const en = {
     copy: 'Copy',
     copied: 'Copied',
     product: 'Attome',
+    secretLead: 'Keep it in a safe place: it is shown only this once.',
+    secretStored: 'I have saved it',
   },
   // A state's own word (`<base-status [state]>`); one that is not here shows as it is written.
   states: {

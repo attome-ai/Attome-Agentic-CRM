@@ -1,95 +1,32 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ATTOME_CONFIG, SdkService } from '@attome/base';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { pageProviders } from '../../../testing/page-providers';
-import { MySessionsComponent, type MySession } from './my-sessions.component';
+import { describe, expect, it } from 'vitest';
 
-/** The SDK sends after a promise turn (Y9-T3). */
-const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
+import { adminPage } from '../../../testing/admin';
+import { openInTest } from '../../../testing/page';
+import { type MySession, MySessionsComponent } from './my-sessions.component';
 
-describe('MySessionsComponent', () => {
-  const API = 'http://localhost:7865';
-  let fixture: ComponentFixture<MySessionsComponent>;
-  let http: HttpTestingController;
+const session = (id: string, over: Partial<MySession> = {}): MySession => ({
+  id, device_label: 'chrome/windows', user_agent: 'Mozilla/5.0', sign_in_method: 'password+totp', client_kind: 'web', created_at: '2026-10-29T08:00:00Z', last_activity_at: null, is_current: false, ...over,
+});
 
-  const session = (id: string, current: boolean): MySession => ({
-    id,
-    device_label: 'chrome/windows',
-    user_agent: 'Mozilla/5.0',
-    sign_in_method: 'password',
-    client_kind: 'web',
-    created_at: '2026-10-29T08:00:00Z',
-    last_activity_at: null,
-    is_current: current,
+describe('where I am signed in', () => {
+  it('starts with this device, which cannot be signed out here', async () => {
+    adminPage('/api/v1/auth/sessions', { '': [session('b'), session('a', { is_current: true })] });
+    const page = await openInTest(MySessionsComponent);
+    const [here, there] = page.rows('my-sessions');
+    expect(here).toContain('Chrome, Windows');
+    expect(here).toContain('mySessions.thisDevice');
+    expect(there).toContain('mySessions.both');
+    expect(page.has('[data-end="a"]')).toBe(false);
   });
 
-  const page = (items: MySession[]) => ({ items, total: items.length, page: 1, page_size: 200 });
-  const el = () => fixture.nativeElement as HTMLElement;
-  const list = () => http.expectOne((r) => r.url === `${API}/api/v1/auth/sessions`);
-
-  beforeEach(async () => {
-    TestBed.resetTestingModule();
-    await TestBed.configureTestingModule({
-      imports: [MySessionsComponent],
-      providers: [
-        ...pageProviders({}),
-        SdkService,
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        { provide: ATTOME_CONFIG, useValue: { apiUrl: API } },
-      ],
-    }).compileComponents();
-    http = TestBed.inject(HttpTestingController);
-    fixture = TestBed.createComponent(MySessionsComponent);
-    fixture.detectChanges();
-    await tick();
-  });
-
-  afterEach(() => http.verify());
-
-  it('lists the sessions and marks this device without an end button', async () => {
-    list().flush(page([session('a', true), session('b', false)]));
-    await tick();
-    fixture.detectChanges();
-    const rows = el().querySelectorAll('tbody tr');
-    expect(rows.length).toBe(2);
-    expect(rows[0].textContent).toContain('mySessions.thisDevice');
-    expect(rows[0].querySelector('button')).toBeNull();
-    expect(rows[1].querySelector('button')?.textContent).toContain('mySessions.end');
-  });
-
-  it('ends one session, then reloads the list', async () => {
-    list().flush(page([session('a', true), session('b', false)]));
-    await tick();
-    fixture.detectChanges();
-    (el().querySelectorAll('tbody tr')[1].querySelector('button') as HTMLButtonElement).click();
-    await tick();
-    const req = http.expectOne(`${API}/api/v1/auth/sessions/b`);
-    expect(req.request.method).toBe('DELETE');
-    req.flush(null, { status: 204, statusText: 'No Content' });
-    await tick();
-    list().flush(page([session('a', true)]));
-    await tick();
-    fixture.detectChanges();
-    expect(el().querySelectorAll('tbody tr').length).toBe(1);
-    expect(el().textContent).not.toContain('mySessions.endOthers');
-  });
-
-  it('ends every other session', async () => {
-    list().flush(page([session('a', true), session('b', false), session('c', false)]));
-    await tick();
-    fixture.detectChanges();
-    const buttons = Array.from(el().querySelectorAll('button'));
-    const endOthers = buttons.find((b) => b.textContent?.includes('mySessions.endOthers'));
-    endOthers?.click();
-    await tick();
-    const req = http.expectOne(`${API}/api/v1/auth/sessions/end-others`);
-    expect(req.request.method).toBe('POST');
-    req.flush(null, { status: 204, statusText: 'No Content' });
-    await tick();
-    list().flush(page([session('a', true)]));
-    await tick();
+  it('signs out in one place, or everywhere else', async () => {
+    const { all, sent } = adminPage('/api/v1/auth/sessions', { '': [session('a', { is_current: true }), session('b'), session('c')] });
+    const page = await openInTest(MySessionsComponent);
+    await page.press('[data-end="b"]');
+    expect(page.text('[data-done]')).toContain('mySessions.ended Chrome, Windows');
+    all[''] = [session('a', { is_current: true })];
+    await page.press('[data-everywhere]');
+    expect(sent).toEqual([['delete', '/b'], ['post', '/end-others', {}]]);
+    expect(page.has('[data-everywhere]')).toBe(false);
   });
 });

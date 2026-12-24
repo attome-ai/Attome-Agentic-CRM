@@ -54,7 +54,7 @@ describe('a record\'s tabs', () => {
 
   it('moves with the arrow keys, Home and End', () => {
     const { el, chosen } = draw();
-    const press = (key: string) => el.querySelector('[role=tablist]')!.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    const press = (key: string) => el.querySelector('[role=tab][tabindex="0"]')!.dispatchEvent(new KeyboardEvent('keydown', { key }));
     press('ArrowRight');
     press('ArrowLeft');
     press('End');

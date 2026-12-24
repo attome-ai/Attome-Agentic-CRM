@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LangService, LocalFormat, TranslatePipe, addDays } from '@attome/base';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
 import { ComboComponent, type ComboOption, type DataColumn, DataTableComponent, MessageComponent, RowActionsDirective } from '@attome/base/ui';
 import { answerTo } from '@attome/xrm/core/query/data';
 import { EntityNames } from '@attome/xrm/core/shipped-names';
@@ -100,7 +100,7 @@ export class LineageUsesComponent {
       const { node, direction, steps, on } = this.wanted();
       return node ? { node, direction, steps, on, turn: this.turn(), locale: this.lang.intlLocale() } : null;
     },
-    asked => this.service.walk(asked.node, asked.direction, asked.steps, asked.on && this.format.fromInput(`${addDays(asked.on, 1)}T00:00`)).pipe(map(graph => ({ asked, graph }))));
+    asked => this.service.walk(asked.node, asked.direction, asked.steps, asked.on && this.format.endOf(asked.on)).pipe(map(graph => ({ asked, graph }))));
   /** Of what the address names; an earlier answer goes away while this one is on its way. */
   protected readonly graph = computed(() => {
     const [found, { node, direction }] = [this.found.value(), this.wanted()];

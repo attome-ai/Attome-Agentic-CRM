@@ -18,7 +18,6 @@ import { AiAgentPermissionsComponent } from '../../autonomy/agent-permissions.co
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent, TranslatePipe, AiAgentAutonomyComponent, AiAgentTrialComponent, AiAgentPermissionsComponent, AiAgentCustomerAccessComponent],
-  styleUrl: './ai-agent-form.component.css',
   templateUrl: './ai-agent-form.component.html',
 })
 export class AiAgentFormComponent extends EngineFormBase {

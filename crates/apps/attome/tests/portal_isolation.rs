@@ -2244,6 +2244,14 @@ async fn t29_admin_reads_and_role_lifecycle() {
     );
     let users = admin(&w.fx, "GET", &format!("{base}/users"), None).await;
     assert_eq!(users["total"], 4, "a1..a4: {users}");
+    // The list says which role each of them holds: two hold "mine".
+    let holders = users["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|u| u["role_id"] == json!(w.role_mine_a))
+        .count();
+    assert_eq!(holders, 2, "{users}");
     let roles = admin(&w.fx, "GET", &format!("{base}/roles"), None).await;
     let mine = roles["items"]
         .as_array()

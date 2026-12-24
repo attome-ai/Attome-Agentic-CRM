@@ -305,7 +305,7 @@ only, the second-factor mode (a role that grants administration requires a facto
 it either way), the allowed factors (codes sent by email or message are never used,
 nor offered, for a role that grants administration), grace days (0 to 90), remember-browser days
 (0 to 365), phishing-resistant only and passkey sign-in. Each field of the `PUT` is optional; the ones given change.
-Security > MFA Coverage lists who has which factor, by role. While a person's grace period runs, the
+The page "Two-step sign-in" of the Administration area lists who has which factor, by role. While a person's grace period runs, the
 sign-in page offers "Set up now" or "Later (N days left)"; a code may be typed in Arabic-Indic
 digits.
 
@@ -321,17 +321,18 @@ digits.
 
 ## Screens
 
-Security administration has a page for each part: role access levels (every operation's level),
-permission sets, conflict rules, role templates, and user access (a direct role grant's end date and
-reason). A new deployment shows only roles: these feature switches, all off by default, reveal the rest
-(`/api/v1/admin/features`):
+The Administration area has a page for each part. "Access levels" shows what one role may do with
+every record type; "Permission sets", "Role conflicts" and "Role templates" are what they say; "Users"
+leads to "User access", which lists what one person may do and where each role comes from. What needs a
+feature switch (`/api/v1/admin/features`, all off by default) says so on its page and offers to switch it
+on to whoever may:
 
-| Switch | Shows |
+| Switch | Turns on |
 | --- | --- |
-| `security.permission_sets` | The permission sets page |
-| `security.role_conflicts` | The conflict rules page |
-| `security.grant_end_dates` | End dates and reasons on role and set assignments |
-| `security.child_units` | The include-child-units choice beside each business-unit level |
+| `security.permission_sets` | Permission sets |
+| `security.role_conflicts` | Role conflicts |
+| `security.grant_end_dates` | End dates and reasons when a role or a permission set is given |
+| `security.child_units` | The choice whether the organizations below count, beside each level |
 
 The switches hide screens only. The routes stay open to administrators whatever the switches say, and a
 hidden child-unit choice is saved as included.

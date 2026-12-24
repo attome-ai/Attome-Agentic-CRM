@@ -257,9 +257,21 @@ fn publish_blocked_when_blocking_test_fails() {
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
-        // No draft under this id: past the guard, the publish answers 404.
-        // Its reference graph names `entity`, so the guard runs the test.
+        // A draft whose reference graph names `entity`, so the guard runs the
+        // test. Saving wrote the draft's own references; this one comes after.
         let object = Uuid::now_v7();
+        let (status, draft) = app
+            .request(
+                Method::POST,
+                &format!("/api/v1/admin/model/environment_variable/{object}/commands"),
+                Some(json!({
+                    "base_hash": "",
+                    "name": format!("guard_{}", &object.simple().to_string()[..16]),
+                    "commands": [{ "op": "set", "path": "/type", "value": "url" }]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{draft}");
         sqlx::query(
             "INSERT INTO metadata_reference (from_kind, from_ref, from_label, to_entity) \
              VALUES ('environment_variable', $1, 'guard probe', $2)",
@@ -271,12 +283,10 @@ fn publish_blocked_when_blocking_test_fails() {
         .unwrap();
         let publish = format!("/api/v1/admin/model/environment_variable/{object}/publish");
 
-        let (status, _) = app.request(Method::POST, &publish, None).await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "guard off: nothing changes");
-
         set_guard(&app, true).await;
         let (status, body) = app.request(Method::POST, &publish, None).await;
         set_guard(&app, false).await;
+        let (status_open, published) = app.request(Method::POST, &publish, None).await;
         // Retire the failing test before asserting, so a failure here leaves
         // no blocking test behind for other tests.
         let path = format!("{BASE}/{}", created["id"].as_str().unwrap());
@@ -289,6 +299,7 @@ fn publish_blocked_when_blocking_test_fails() {
             )
             .await;
         assert_eq!(status_off, StatusCode::OK);
+        assert_eq!(status_open, StatusCode::OK, "guard off: {published}");
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(body["error"], "customer_tests_failed", "{body}");
         assert!(

@@ -19,10 +19,10 @@ const SHOWN_ON_PHONE = 3;
   imports: [MenuComponent, TranslatePipe],
   host: { '[hidden]': 'tabs().length < 2' },
   template: `
-    <div role="tablist" [attr.aria-label]="label()" (keydown)="move($event)">
+    <div role="tablist" [attr.aria-label]="label()">
       @for (tab of shown(); track tab.id) {
         <button type="button" role="tab" [id]="idPrefix() + '-tab-' + tab.id" [attr.aria-controls]="idPrefix() + '-panel-' + tab.id"
-                [attr.aria-selected]="tab.id === active()" [tabIndex]="tab.id === active() ? 0 : -1" (click)="chosen.emit(tab.id)">
+                [attr.aria-selected]="tab.id === active()" [tabIndex]="tab.id === active() ? 0 : -1" (click)="chosen.emit(tab.id)" (keydown)="move($event)">
           {{ tab.label }}
           @if (unsaved() && tab.id === tabs()[0].id) {
             <span class="dot" aria-hidden="true" data-testid="unsaved-dot"></span>
@@ -72,7 +72,7 @@ export class TabStripComponent {
   });
 
   protected move(event: KeyboardEvent): void {
-    const strip = event.currentTarget as HTMLElement;
+    const strip = (event.currentTarget as HTMLElement).parentElement!;
     const tabs = this.shown();
     const onward = getComputedStyle(strip).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
     const back = onward === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';

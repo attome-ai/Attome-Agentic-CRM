@@ -101,6 +101,12 @@ fn checked_target_auth(
     Ok(Some((name.to_owned(), value.to_owned())))
 }
 
+/// The names a subscription is narrowed to; an empty list narrows nothing, as
+/// one that matches no event at all is better switched off.
+fn narrowed(names: Vec<String>) -> Option<Vec<String>> {
+    (!names.is_empty()).then_some(names)
+}
+
 /// L1-T7: a subscriber's system name, trimmed: up to 100 characters.
 fn checked_external_system(s: Option<&str>) -> Result<Option<String>, AppError> {
     match s.map(str::trim).filter(|s| !s.is_empty()) {
@@ -169,21 +175,13 @@ struct CreateSubscriptionBody {
 struct UpdateSubscriptionBody {
     name: Option<String>,
     is_active: Option<bool>,
-    /// Omitting the field keeps the current filter; providing one (`[]` for
-    /// "match nothing" or a non-empty list) replaces it wholesale. Phase 1
-    /// has no way to PATCH a filter back to NULL ("match everything") short
-    /// of deleting and recreating the subscription — a narrower surface than
-    /// double-`Option` JSON semantics would give, deliberately: serde's
-    /// default `Option<Option<T>>` handling cannot distinguish an absent key
-    /// from an explicit `null` without a custom deserializer this crate
-    /// doesn't carry, and a silently-wrong distinction here is worse than a
-    /// missing feature.
+    /// The record types it is narrowed to: omitting the field keeps them, a
+    /// list replaces them, an empty one takes the narrowing away.
     #[serde(default)]
     filter_entity_logicalnames: Option<Vec<String>>,
     #[serde(default)]
     filter_operations: Option<Vec<String>>,
-    /// Same replace-wholesale-or-omit convention as the two filters above —
-    /// see this struct's doc comment. Migration `0441`.
+    /// As the two above. Migration `0441`.
     #[serde(default)]
     filter_event_names: Option<Vec<String>>,
     target_url: Option<String>,
@@ -433,10 +431,18 @@ async fn create_subscription(
         ));
     }
     if !state.base.config.events.webhooks_enabled {
-        return Err(AppError::Validation(
-            "webhook subscriptions are disabled on this deployment (events.webhooks_enabled = false)"
+        return Err(AppError::Translated {
+            message: "Webhooks are switched off on this server. Set events.webhooks_enabled to \
+                      true in its configuration first."
                 .into(),
-        ));
+            translations: [(
+                "ar".to_owned(),
+                "إشعارات الويب متوقفة على هذا الخادم. اضبط events.webhooks_enabled على true في \
+                 إعداداته أولًا."
+                    .to_owned(),
+            )]
+            .into(),
+        });
     }
     let retry_class = body.retry_class.unwrap_or_else(|| "standard".to_string());
     if !valid_retry_class(&retry_class) {
@@ -514,9 +520,9 @@ async fn create_subscription(
     .bind(new_id)
     .bind(body.name.trim())
     .bind(&body.kind)
-    .bind(body.filter_entity_logicalnames.as_deref())
-    .bind(body.filter_operations.as_deref())
-    .bind(body.filter_event_names.as_deref())
+    .bind(body.filter_entity_logicalnames.and_then(narrowed))
+    .bind(body.filter_operations.and_then(narrowed))
+    .bind(body.filter_event_names.and_then(narrowed))
     .bind(&body.filter_expression)
     .bind(url.as_str())
     .bind(&secret_encrypted)
@@ -633,9 +639,9 @@ async fn update_subscription(
         .map(str::to_owned)
         .unwrap_or(cur.0);
     let new_active = body.is_active.unwrap_or(cur.1);
-    let new_entities = body.filter_entity_logicalnames.or(cur.2);
-    let new_ops = body.filter_operations.or(cur.3);
-    let new_event_names = body.filter_event_names.or(cur.4);
+    let new_entities = body.filter_entity_logicalnames.map_or(cur.2, narrowed);
+    let new_ops = body.filter_operations.map_or(cur.3, narrowed);
+    let new_event_names = body.filter_event_names.map_or(cur.4, narrowed);
     // filter_expression is not part of the update body (see that field's
     // doc comment on UpdateSubscriptionBody) — always carried forward as-is.
     let new_expr = cur.5;
@@ -1218,4 +1224,19 @@ struct ApiDocFragment;
 
 pub fn openapi_fragment() -> utoipa::openapi::OpenApi {
     <ApiDocFragment as utoipa::OpenApi>::openapi()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::narrowed;
+
+    // regression: once narrowed, a subscription could never take every change again.
+    #[test]
+    fn an_empty_list_narrows_nothing() {
+        assert_eq!(narrowed(Vec::new()), None);
+        assert_eq!(
+            narrowed(vec!["account".to_owned()]),
+            Some(vec!["account".to_owned()])
+        );
+    }
 }

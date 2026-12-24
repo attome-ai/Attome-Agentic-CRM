@@ -32,8 +32,7 @@ export {
 export type { ChosenWorkspace } from './lib/workspace-state';
 export type { ConditionalEntry } from './lib/conditional-cache';
 // Solution 7 (D-785) — the changeset header and the 409 refusal codes.
-export { CHANGESET_HEADER, CHANGESET_REFUSAL_CODES, changesetRefusalCode } from './lib/api.service';
-export type { ChangesetRefusalCode } from './lib/api.service';
+export { CHANGESET_HEADER, refusalCode } from './lib/api.service';
 export { AuthService }                     from './lib/auth.service';
 // Q8-T9: the idle sign-out and its warning.
 export { IdleSessionService, IDLE_WARNING_SECS, ACTIVITY_THROTTLE_MS } from './lib/idle-session.service';

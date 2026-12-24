@@ -4,8 +4,8 @@ import { humanise } from '@attome/xrm/core/admin/data';
 
 import { EntityNames } from './shipped-names';
 
-/** What can be allowed on every record type. */
-const USUAL = ['read', 'create', 'update', 'delete', 'hard_delete', 'bulk', 'share'] as const;
+/** What can be allowed on every record type, in the order it is said. */
+export const USUAL = ['read', 'create', 'update', 'delete', 'hard_delete', 'bulk', 'share'] as const;
 
 /** The other permissions of the product, by their code. */
 export const OWN_PRIVILEGES: readonly string[] = [
@@ -24,6 +24,13 @@ export const OWN_PRIVILEGES: readonly string[] = [
 ];
 const OWN = new Set(OWN_PRIVILEGES);
 
+/** A permission on the records of one type (`account.read`), taken apart; nothing for any other (`metadata.read`, `invoice.issue`). */
+export function recordRight(code: string): { type: string; verb: string } | null {
+  const at = code.lastIndexOf('.');
+  const [type, verb] = [code.slice(0, at), code.slice(at + 1)];
+  return at > 0 && (USUAL as readonly string[]).includes(verb) && !OWN.has(code) ? { type, verb } : null;
+}
+
 /** The text key of such a permission: `ops.drill.run` is `ops_drill_run`. */
 export function privilegeKey(code: string): string { return code.replace(/\W+/g, '_'); }
 
@@ -40,9 +47,7 @@ export class PrivilegeNames {
   of(code: string, given?: string | null): string {
     if (OWN.has(code)) return this.lang.translate(`privileges.own.${privilegeKey(code)}`);
     if (given && given !== code) return given;
-    const at = code.lastIndexOf('.');
-    const [type, verb] = [code.slice(0, at), code.slice(at + 1)];
-    if (at > 0 && (USUAL as readonly string[]).includes(verb)) return this.lang.translate(`privileges.on.${verb}`, { type: this.types.label(type) });
-    return humanise(code);
+    const right = recordRight(code);
+    return right ? this.lang.translate(`privileges.on.${right.verb}`, { type: this.types.label(right.type) }) : humanise(code);
   }
 }
