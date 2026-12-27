@@ -70559,8 +70559,9 @@ export interface components {
              */
             source_kind?: string | null;
             /**
-             * @description On one line, with `…` where something was left out. The passage of a
-             *     note or an email begins with its title.
+             * @description On one line, with `…` where something was left out. A table has a line
+             *     for each row, its first row before the others. The passage of a note or
+             *     an email begins with its title.
              */
             text: string;
             /**

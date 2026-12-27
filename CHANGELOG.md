@@ -57,6 +57,9 @@ that makes it; the release gate's contract step refuses a release that breaks th
   results page have it under the title.
 - The assistant is given that text with its results, and with them the published knowledge articles that
   speak of the question, from one search.
+- A scanned page and a photo of a paper are found by what is written on them, in Arabic and English, once
+  a model that reads images runs inside the deployment (`inference.ocr`; `docs/model-servers.md`,
+  "Reading text from images"). Files stored before are read too (migration 0424).
 - Arabic for what the product ships with: lists, queries, rules, state models, limits, menu entries and about 600 choice values (`GET /api/v1/schema/{entity}?locale=ar-SA` now returns `options.option_labels` for them). A name or label someone wrote always wins.
 - An applied changeset can be undone: `attome promote undo`, `POST /api/v1/admin/metadata/changesets/undo` and `GET .../changesets/undo/{changeset_id}`. Every apply keeps what it replaced (migration 0420); the undo is a changeset of its own that returns each object member by member, puts back record values that data steps, type changes and field deletes replaced where nobody edited them since, and names what was changed again, what holds data and what stays. Plans show `undo_leaves` for the operations that cannot be taken back whole.
 - A promotion carries forms, pages, flows, workflows, case definitions, data domains, permission sets and role bulk fields, backs up a production target first, and checks the target after the apply (ready, nothing left to change, changed entities readable, customer tests). `docs/promotion.md`.
@@ -1056,6 +1059,17 @@ that makes it; the release gate's contract step refuses a release that breaks th
   until the record's text changed, and search checks access by the organization.
 - Uploads work when files are kept on local disk (`storage.backend` `local`, what `attome init` sets up).
   Every one failed at its last step, after the virus scan.
+- A PDF is found by its text whatever made it, in Arabic too: a browser, an office program, LaTeX. Many
+  were found by their name only, others by a part of their words. Columns are read one after the other,
+  and stored files are read again in the background after the upgrade.
+- A row of a table in a PDF, a Word file, a spreadsheet or an article stays whole in search, and a result
+  shows it under the first row of its table. `text` of a passage has a line for each such row.
+- A long file is found by every word in it, and by quoted words and part numbers on any page. Of a
+  contract or a price list, quotes and numbers were found on the first pages only. A very long file or a
+  damaged one no longer holds up the search index or the reading of the others.
+- A Word or Excel file made by another program than Microsoft's can be uploaded, and so can a CSV file
+  that the browser calls an Excel file. They were refused as `not an allowed file type`.
+- Deleting a document for good deletes the text that was read in its file as well.
 - `attome init --pack` also installs the packs that pack needs, in the right order, and names them;
   before, the first start stopped at the first missing one. The sales and field-service packs install
   again, and a command that stops on an internal error prints the reason.

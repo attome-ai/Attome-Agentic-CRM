@@ -11,7 +11,7 @@
 //! Rows go back through the writers the change feed uses, so a refreshed row
 //! is the row its next change would have written: the record is read again,
 //! and access, soft deletion and field security are applied as they stand now.
-//! Vectors are kept, because the text they were made from did not change.
+//! A passage keeps its vector unless it was cut differently.
 //!
 //! A row that cannot be read again is logged, marked as done and left as it
 //! is. One bad record must not hold up the rest, and its next change writes it

@@ -3,7 +3,7 @@
 #![allow(clippy::expect_used, reason = "test code")]
 
 use attome_config::{InferenceEndpoint, InferenceSection};
-use attome_inference::testing::{FakeModelServer, json};
+use attome_inference::testing::{FakeModelServer, http, json};
 use attome_inference::{InferenceError, OcrClient};
 
 fn section(server: &FakeModelServer) -> InferenceSection {
@@ -50,6 +50,37 @@ async fn wrong_images_are_refused_before_any_request() {
         );
     }
     assert_eq!(server.request_count(), 0);
+}
+
+#[tokio::test]
+async fn an_image_without_text_reads_as_nothing() {
+    let none = r#"{"choices":[{"message":{"content":"NONE.\n"}}]}"#;
+    let words = r#"{"choices":[{"message":{"content":"NONE of the above"}}]}"#;
+    let server = FakeModelServer::start(vec![json(none), json(words)]).await;
+    let client = OcrClient::new(&section(&server)).expect("a loopback OCR client");
+    for expected in ["", "NONE of the above"] {
+        let read = client.read_text(b"x", "image/png", None).await;
+        assert_eq!(read.expect("text").text, expected);
+    }
+}
+
+#[tokio::test]
+async fn a_server_is_up_when_it_answers() {
+    for (status, up) in [(200, true), (404, true), (401, false), (503, false)] {
+        let server = FakeModelServer::start(vec![http(status, "Any", &[], "{}")]).await;
+        let client = OcrClient::new(&section(&server)).expect("a loopback OCR client");
+        assert_eq!(client.is_up().await, up, "{status}");
+        assert!(server.last_request().contains("GET /v1/models"));
+    }
+    let gone = InferenceSection {
+        ocr: InferenceEndpoint {
+            base_url: "http://127.0.0.1:9/v1".into(),
+            model: "vl".into(),
+            ..InferenceEndpoint::default()
+        },
+        ..InferenceSection::default()
+    };
+    assert!(!OcrClient::new(&gone).expect("a client").is_up().await);
 }
 
 #[tokio::test]

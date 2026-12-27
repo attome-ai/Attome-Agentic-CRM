@@ -15,6 +15,7 @@
 use sqlx::{Postgres, QueryBuilder};
 
 use super::{LegPhase, SqlLeg};
+use crate::corpus::timeline::NOT_OF_TIMELINE;
 
 /// Per-leg candidate ceiling.
 ///
@@ -198,6 +199,13 @@ pub fn push_lexical_tsquery(qb: &mut QueryBuilder<'_, Postgres>, stemmed_query: 
     qb.push(") AS q(query)");
 }
 
+/// [`push_lexical_tsquery`] for words that must stand together, in this order.
+pub(crate) fn push_in_order_tsquery(qb: &mut QueryBuilder<'_, Postgres>, stemmed_query: &str) {
+    qb.push("phraseto_tsquery('attome_search', ");
+    qb.push_bind(stemmed_query.to_owned());
+    qb.push(") AS q(query)");
+}
+
 /// R3 — lexical full-text over the `simple`-configuration tsvector: every word
 /// of the query, in the title or the text.
 ///
@@ -213,7 +221,8 @@ pub struct LexicalLeg {
     /// module doc for why that is the failure this design exists to avoid.
     pub stemmed_query: String,
     /// The words must also stand together, in this order: a quoted query, or
-    /// the parts of one identifier (`CR-90017-3`).
+    /// the parts of one identifier (`CR-90017-3`). Looked for in the passages
+    /// of long texts too ([`InPassages`]).
     pub in_order: bool,
 }
 
@@ -251,6 +260,15 @@ impl SqlLeg for LexicalLeg {
     fn candidate_cap(&self) -> Option<i64> {
         Some(LEXICAL_CANDIDATE_CAP)
     }
+    fn lists_items(&self) -> bool {
+        self.also().is_some()
+    }
+    fn also(&self) -> Option<Box<dyn SqlLeg + '_>> {
+        if !self.in_order || !self.stemmed_query.contains(' ') {
+            return None;
+        }
+        Some(Box::new(InPassages(&self.stemmed_query)))
+    }
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         qb.push(
             "SELECT t.record_id, t.entity_logicalname, \
@@ -258,13 +276,40 @@ impl SqlLeg for LexicalLeg {
              FROM search_index t, ",
         );
         if self.in_order {
-            qb.push("phraseto_tsquery('attome_search', ");
-            qb.push_bind(self.stemmed_query.clone());
-            qb.push(") AS q(query)");
+            push_in_order_tsquery(qb, &self.stemmed_query);
         } else {
             push_lexical_tsquery(qb, &self.stemmed_query);
         }
         qb.push(" WHERE t.corpus = 'record' AND t.tsv @@ q.query");
+    }
+}
+
+/// Words that stand together in a passage of a record's own long text or of
+/// its file. Of a text PostgreSQL keeps 256 places of one word, and none after
+/// the 16,383rd of all: in a contract its row stops seeing which words stand
+/// together after some ten pages, in a price list after 256 codes that begin
+/// alike. A passage is short enough to see it.
+///
+/// Its words carry no weight, so a record whose row says it ranks above.
+struct InPassages<'a>(&'a str);
+
+impl SqlLeg for InPassages<'_> {
+    fn id(&self) -> &'static str {
+        "R3.lexical"
+    }
+    fn phase(&self) -> LegPhase {
+        LegPhase::Immediate
+    }
+    fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
+        qb.push(
+            "SELECT t.record_id, t.entity_logicalname, \
+             ts_rank_cd(c.tsv, q.query, 32)::real AS score \
+             FROM record_chunk c JOIN search_index t ON t.corpus = 'record' \
+              AND t.entity_logicalname = c.source_entity AND t.record_id = c.source_id, ",
+        );
+        push_in_order_tsquery(qb, self.0);
+        qb.push(" WHERE c.tsv @@ q.query AND ")
+            .push(NOT_OF_TIMELINE);
     }
 }
 
@@ -759,7 +804,9 @@ mod tests {
         let vis = PolymorphicVisibility::new(&c, &map, &HashSet::new(), None);
 
         let legs = all_legs();
-        let refs: Vec<&dyn SqlLeg> = legs.iter().map(|l| l.as_ref()).collect();
+        let quoted = LexicalLeg::in_order("acme invoic");
+        let mut refs: Vec<&dyn SqlLeg> = legs.iter().map(|l| l.as_ref()).collect();
+        refs.push(&quoted);
         census(&refs, &vis, "t.entity_logicalname", "t.record_id")
             .expect("every Stage 1 leg must carry visibility");
     }
@@ -803,12 +850,17 @@ mod tests {
     /// words of an ordinary query may stand anywhere.
     #[test]
     fn a_quoted_query_keeps_its_order() {
-        let quoted = sql_of(&LexicalLeg::in_order("compressor trip"));
-        assert!(
-            quoted.contains("phraseto_tsquery('attome_search'"),
-            "{quoted}"
-        );
-        let plain = sql_of(&LexicalLeg::all_words("compressor trip"));
+        let quoted = LexicalLeg::in_order("compressor trip");
+        let in_passages = quoted.also().expect("passages are looked in too");
+        assert!(quoted.lists_items(), "one record can be found in both");
+        for sql in [sql_of(&quoted), sql_of(in_passages.as_ref())] {
+            assert!(sql.contains("phraseto_tsquery('attome_search'"), "{sql}");
+        }
+        let plain = LexicalLeg::all_words("compressor trip");
+        for leg in [&plain, &LexicalLeg::in_order("90017")] {
+            assert!(leg.also().is_none() && !leg.lists_items());
+        }
+        let plain = sql_of(&plain);
         assert!(plain.contains("plainto_tsquery('attome_search'"), "{plain}");
     }
 
@@ -1054,6 +1106,9 @@ mod tests {
         ] {
             let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
             leg.push_candidates(&mut qb);
+            if let Some(also) = leg.also() {
+                also.push_candidates(&mut qb);
+            }
             let sql = qb.into_sql();
             assert!(
                 !sql.contains("DROP TABLE"),

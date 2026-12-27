@@ -869,6 +869,18 @@ impl Transport {
         })
     }
 
+    /// Whether the server answers: asked for its models, which every
+    /// OpenAI-compatible server lists, it gives any answer but a failure or a
+    /// refused key. The endpoint's breaker neither stops this nor counts it.
+    pub(crate) async fn is_up(&self) -> bool {
+        let request = self.authorize(self.http.get(self.url(models::MODELS_PATH)));
+        let answer = tokio::time::timeout(MAX_CONNECT_TIMEOUT, self.send(request)).await;
+        let Ok(Ok(response)) = answer else {
+            return false;
+        };
+        !matches!(response.status().as_u16(), 401 | 403 | 500..)
+    }
+
     /// POSTs `body` and returns the response for the caller to read
     /// incrementally — the streaming half of [`Transport::post`], with the same
     /// authentication, the same status handling and the same rule that a

@@ -131,6 +131,16 @@ pub fn is_allowed_content_type(content_type: &str) -> bool {
     ALLOWED_CONTENT_TYPES.contains(&content_type_essence(content_type).as_str())
 }
 
+/// The type an upload is taken as. Where Excel is installed, Windows calls a
+/// CSV file an Excel file, and its bytes then never match.
+fn declared_type(content_type: &str, filename: &str) -> String {
+    let is_csv = filename.to_ascii_lowercase().ends_with(".csv");
+    if is_csv && content_type_essence(content_type) == "application/vnd.ms-excel" {
+        return "text/csv".to_owned();
+    }
+    content_type.to_owned()
+}
+
 /// Whether `content_type` (parameters and case ignored) is one of
 /// [`IMAGE_CONTENT_TYPES`].
 pub fn is_allowed_image_type(content_type: &str) -> bool {
@@ -751,22 +761,23 @@ pub async fn start_upload(
     if body.filename.trim().is_empty() {
         return Err(AppError::Validation("filename must not be empty".into()));
     }
+    let content_type = declared_type(&body.content_type, &body.filename);
     // U9/D-617: an `image` field accepts only image content types; every other
     // file-backed field accepts only the platform allowlist. Refused here,
     // before a session row or a presigned URL exists, with the allowed list in
     // the message — the client learns what to send, and no bytes move
     // (BST-13). Finalize and the scan job re-check the bytes themselves.
     if is_image_field(state, entity_name, field_name) {
-        if !is_allowed_image_type(&body.content_type) {
+        if !is_allowed_image_type(&content_type) {
             return Err(AppError::Validation(format!(
                 "{field_name} is an image field; content_type must be one of: {}",
                 IMAGE_CONTENT_TYPES.join(", ")
             )));
         }
-    } else if !is_allowed_content_type(&body.content_type) {
+    } else if !is_allowed_content_type(&content_type) {
         return Err(AppError::Validation(format!(
             "content_type {} is not an allowed upload type; allowed: {}",
-            content_type_essence(&body.content_type),
+            content_type_essence(&content_type),
             ALLOWED_CONTENT_TYPES.join(", ")
         )));
     }
@@ -843,7 +854,7 @@ pub async fn start_upload(
     .bind(owner_portal_user_ref)
     .bind(&key)
     .bind(&body.filename)
-    .bind(&body.content_type)
+    .bind(&content_type)
     .bind(body.declared_size_bytes)
     .bind(&body.checksum_sha256)
     .execute(&mut *tx)
@@ -917,6 +928,7 @@ pub async fn record_generated_clean_file(
         )));
     }
     let (owner_user_ref, owner_portal_user_ref) = file.owner.columns();
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
     sqlx::query(
         "INSERT INTO upload_session \
             (id, entity_logicalname, record_id, field_logicalname, owner_user_ref, \
@@ -936,9 +948,17 @@ pub async fn record_generated_clean_file(
     .bind(file.content_type)
     .bind(file.size_bytes)
     .bind(file.checksum_sha256)
-    .execute(&state.base.db)
+    .execute(&mut *tx)
     .await
     .map_err(AppError::internal)?;
+    // Its text, for search, as the scan does for an uploaded file.
+    attome_jobs::enqueue_in_tx(
+        &mut tx,
+        attome_core::jobs::EngineJob::DocumentTextExtract { session_id },
+    )
+    .await
+    .map_err(AppError::internal)?;
+    attome_db::tx::commit(tx).await?;
     Ok(session_id)
 }
 
@@ -1958,6 +1978,7 @@ pub(crate) async fn purge_file_version(
         return Err(AppError::Conflict("record is under an active legal hold"));
     }
 
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let purged = sqlx::query(
         "UPDATE file_version SET is_deleted = true
           WHERE entity = $1 AND record_id = $2 AND field = $3 AND version_no = $4
@@ -1967,7 +1988,7 @@ pub(crate) async fn purge_file_version(
     .bind(record_id)
     .bind(field_name)
     .bind(version_no)
-    .execute(&state.base.db)
+    .execute(&mut *tx)
     .await
     .map_err(AppError::internal)?;
     if purged.rows_affected() != 1 {
@@ -1978,13 +1999,19 @@ pub(crate) async fn purge_file_version(
             "file version changed concurrently, retry",
         ));
     }
+    attome_records::entity_crud::forget_file_text(
+        state,
+        &mut tx,
+        std::slice::from_ref(&object_key),
+    )
+    .await?;
+    attome_db::tx::commit(tx).await?;
 
     // Audit-coverage slice (Phase 3.7): this route previously wrote no
     // event at all despite permanently destroying a file version past its
     // legal-hold/retention checks. Not in the same transaction as the
-    // UPDATE above (this function has never held one — see the storage
-    // cleanup's own "best-effort" comment below), so it is best-effort like
-    // everything else here rather than a D-062 atomic write.
+    // UPDATE above, so it is best-effort like the storage cleanup below
+    // rather than a D-062 atomic write.
     let (user_ctx, org_ref) =
         attome_records::entity_crud::fetch_audit_ctx(state, actor_user_id).await;
     let event = AuditEvent {
@@ -2142,6 +2169,23 @@ mod quota_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows tells a browser that a CSV file is an Excel file.
+    #[test]
+    fn a_csv_file_is_one_whatever_the_browser_calls_it() {
+        for (declared, name, kept) in [
+            ("application/vnd.ms-excel", "Prices.CSV", "text/csv"),
+            ("text/csv", "prices.csv", "text/csv"),
+            (
+                "application/vnd.ms-excel",
+                "prices.xls",
+                "application/vnd.ms-excel",
+            ),
+            ("image/png", "prices.csv", "image/png"),
+        ] {
+            assert_eq!(declared_type(declared, name), kept, "{declared} {name}");
+        }
+    }
 
     /// U9: the image allow-list — case/parameters ignored, SVG never.
     #[test]

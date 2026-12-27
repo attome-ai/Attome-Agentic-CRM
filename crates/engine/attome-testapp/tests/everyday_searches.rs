@@ -17,14 +17,7 @@
     reason = "test helpers: a failed setup step should panic with its message"
 )]
 
-use std::sync::Arc;
-
-use attome_ai::context::ActionContext;
-use attome_ai::descriptor::RiskTier;
-use attome_ai::execute::{ActionOutcome, Executors, dispatch};
-use attome_ai::gate::GateInputs;
-use attome_ai::registry::ActionRegistry;
-use attome_config::{AiEnablement, AiSurface};
+use attome_testapp::search::{BOTH, Who, indexed, search, titles};
 use attome_testapp::{TestApp, seed_user};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -43,6 +36,7 @@ const BAKERY: &str = "Delmon Bakery";
 const PERSON: &str = "Mohammed Hamza";
 const TAX_FORM: &str = "Attachment 7";
 const SECURITY_GUIDE: &str = "Attachment 8";
+const LEASE: &str = "Attachment 9";
 const TICKET: &str = "Cold room alarm";
 const DEPOT: &str = "Depot BH-204 Hidd";
 
@@ -229,6 +223,24 @@ async fn attached(app: &TestApp, account: &str, name: &str, text: &str) {
         .expect("the document's file");
 }
 
+/// A contract of 60 pages and about 21,000 words, with a list of parts that
+/// goes on from page to page.
+fn lease() -> String {
+    let page = |number: usize| {
+        let parts: Vec<String> = (0..10)
+            .map(|part| format!("Part PL-{}", 1000 + number * 10 + part))
+            .collect();
+        let more = match number {
+            30 => "A crane that leaves the harbour is no longer a crane of the harbour.",
+            58 => "The harbour crane is repaired by the landlord in spring.",
+            _ => "",
+        };
+        let rent = "The tenant pays the rent on the first day and the landlord sends a receipt.";
+        format!("{}\n\n{more}\n\n{}", [rent; 22].join(" "), parts.join("\n"))
+    };
+    (1..=60).map(page).collect::<Vec<_>>().join("\u{c}")
+}
+
 /// An entity whose records the platform numbers, with one record: its title
 /// and the number it was given.
 async fn numbered_visit(app: &TestApp) -> (String, String) {
@@ -272,20 +284,6 @@ async fn numbered_visit(app: &TestApp) -> (String, String) {
     .expect("the number the record was given");
     assert!(number.starts_with("VS-"), "{number}");
     (title, number)
-}
-
-/// Every change made so far is in the index.
-async fn indexed(app: &TestApp) {
-    attome_testapp::feed_settled(app).await;
-    for _ in 0..500 {
-        match attome_search::drain_tick(&app.state).await.expect("index") {
-            Some(pass) if pass.read == 0 => return,
-            Some(_) => {}
-            // Something else is indexing.
-            None => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
-        }
-    }
-    panic!("the index never caught up");
 }
 
 async fn build() -> Option<Office> {
@@ -367,6 +365,7 @@ async fn build() -> Option<Office> {
          to backup withholding unless the exempt payee box is ticked.",
     )
     .await;
+    attached(&app, &id_of(&falcon), LEASE, &lease()).await;
     let (visit, visit_number) = numbered_visit(&app).await;
     indexed(&app).await;
     Some(Office {
@@ -382,74 +381,13 @@ async fn office() -> Option<&'static Office> {
     OFFICE.get_or_init(build).await.as_ref()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Who {
-    /// Somebody at the search box.
-    Person,
-    /// The assistant, working for the same user.
-    Assistant,
-}
-
-const BOTH: [Who; 2] = [Who::Person, Who::Assistant];
-
-/// `path` with `query` as its `q`, every byte of it escaped.
-fn search_path(query: &str) -> String {
-    let escaped: String = query.bytes().map(|b| format!("%{b:02X}")).collect();
-    format!("/api/v1/search?q={escaped}")
-}
-
-/// What `who` is told when they look for `query`.
-async fn search(app: &TestApp, who: Who, query: &str) -> Value {
-    if who == Who::Person {
-        let (status, answer) = app.request(Method::GET, &search_path(query), None).await;
-        assert_eq!(status, StatusCode::OK, "{query}: {answer}");
-        return answer;
-    }
-    let user = attome_security::resolve_uncached(app.db(), app.admin.id)
-        .await
-        .unwrap();
-    let outcome = dispatch(
-        &app.state,
-        &ActionRegistry::new(),
-        &Executors::new(),
-        "search.records",
-        &ActionContext::agent(Arc::new(user), RiskTier::Read),
-        &GateInputs {
-            licensed: true,
-            ai: &AiEnablement {
-                enabled: true,
-                chat: true,
-                ..AiEnablement::default()
-            },
-            surface: Some(AiSurface::Chat),
-            external_effects_enabled: false,
-        },
-        &json!({ "query": query }),
-    )
-    .await;
-    match outcome {
-        Ok(ActionOutcome::Completed { result, .. }) => result,
-        other => panic!("{query}: {other:?}"),
-    }
-}
-
-/// The titles in `answer`, best first.
-fn titles(answer: &Value) -> Vec<&str> {
-    answer["items"]
-        .as_array()
-        .expect("items")
-        .iter()
-        .map(|hit| hit["title"].as_str().unwrap_or("(no title)"))
-        .collect()
-}
-
 /// Makes every search as both, and fails with a line for each that does not go
 /// as expected: found among the first few, or, when it is in [`NOT_YET`], not.
 async fn check(app: &TestApp, searches: &[(&str, &str, &str)]) {
     let mut wrong = Vec::new();
     for who in BOTH {
         for (kind, query, title) in searches {
-            let answer = search(app, who, query).await;
+            let answer = search(app, who, &app.admin, query).await;
             let shown = titles(&answer);
             let found = shown.iter().take(FIRST_FEW).any(|t| t == title);
             let not_yet = NOT_YET.iter().find(|(q, _)| q == query);
@@ -550,7 +488,7 @@ fn a_number_finds_the_record_it_belongs_to() {
                 (spaced.as_str(), office.visit.as_str()),
                 ("BH-204", DEPOT),
             ] {
-                let answer = search(&office.app, who, query).await;
+                let answer = search(&office.app, who, &office.app.admin, query).await;
                 assert_eq!(titles(&answer).first(), Some(&title), "{who:?}: {query}");
                 assert!(
                     answer.get("relaxed").is_none(),
@@ -559,7 +497,7 @@ fn a_number_finds_the_record_it_belongs_to() {
             }
             // One that is nowhere is not a typo for another.
             for query in ["CS-2026-00002", "BH-205"] {
-                let answer = search(&office.app, who, query).await;
+                let answer = search(&office.app, who, &office.app.admin, query).await;
                 assert_eq!(titles(&answer), Vec::<&str>::new(), "{who:?}: {query}");
             }
         }
@@ -586,13 +524,57 @@ fn quotes_and_exclusions_read_the_whole_record() {
                 // By word: these letters are inside `compressor`.
                 ("compressor -press", true),
             ] {
-                let answer = search(&office.app, who, query).await;
+                let answer = search(&office.app, who, &office.app.admin, query).await;
                 let shown = titles(&answer);
                 assert_eq!(
                     shown.contains(&TICKET),
                     found,
                     "{who:?}: {query}: {shown:?}"
                 );
+            }
+        }
+    });
+}
+
+/// Words that stand together are found on every page of a long file, and so is
+/// a part number, though PostgreSQL keeps only the first places of a word. The
+/// page shown is the one that has them together, not one that has them more
+/// often.
+// feature: A25
+#[test]
+fn quotes_and_numbers_are_found_on_the_last_pages_of_a_long_file() {
+    attome_testkit::run_shared(async {
+        let Some(office) = office().await else {
+            return;
+        };
+        for who in BOTH {
+            for (query, found) in [
+                (
+                    "\"harbour crane\"",
+                    Some((58, "The harbour crane is repaired")),
+                ),
+                (
+                    "landlord \"harbour crane\"",
+                    Some((58, "The harbour crane is repaired")),
+                ),
+                ("PL-1403", Some((40, "Part PL-1403"))),
+                ("\"crane harbour\"", None),
+                ("PL-1403-1404", None),
+                ("landlord -\"harbour crane\"", None),
+            ] {
+                let answer = search(&office.app, who, &office.app.admin, query).await;
+                let Some((page, text)) = found else {
+                    assert!(
+                        !titles(&answer).contains(&LEASE),
+                        "{who:?}: {query}: {answer}"
+                    );
+                    continue;
+                };
+                assert_eq!(titles(&answer), [LEASE], "{who:?}: {query}");
+                let passage = &answer["items"][0]["passages"][0];
+                assert_eq!(passage["page"], page, "{who:?}: {query}: {passage}");
+                let shown = passage["text"].as_str().unwrap_or_default();
+                assert!(shown.contains(text), "{who:?}: {query}: {shown}");
             }
         }
     });
@@ -639,7 +621,7 @@ fn a_result_shows_what_it_was_found_by() {
                     "exempt",
                 ),
             ] {
-                let answer = search(app, who, query).await;
+                let answer = search(app, who, &app.admin, query).await;
                 let hit = answer["items"]
                     .as_array()
                     .expect("items")
@@ -663,7 +645,7 @@ fn a_result_shows_what_it_was_found_by() {
                 }
             }
             for query in ["Gulf Falcon Logistics", "Gulf Fal", "falcon"] {
-                let answer = search(app, who, query).await;
+                let answer = search(app, who, &app.admin, query).await;
                 assert_eq!(titles(&answer).first(), Some(&FALCON), "{who:?}: {query}");
                 assert_eq!(
                     answer["items"][0]["passages"].is_array(),
@@ -692,7 +674,7 @@ fn an_answer_that_is_not_quite_one_says_so() {
                 ("which customer uses Zebra scanners", FALCON, true, false),
                 ("how many customers run Oracle NetSuite", SADAF, true, true),
             ] {
-                let answer = search(&office.app, who, query).await;
+                let answer = search(&office.app, who, &office.app.admin, query).await;
                 let shown = titles(&answer);
                 assert!(
                     shown.iter().take(FIRST_FEW).any(|t| *t == title),
@@ -741,11 +723,7 @@ fn someone_without_access_finds_nothing() {
                 office.visit_number.as_str(),
             ]);
         for query in queries {
-            let path = format!("{}&facets=true", search_path(query));
-            let (status, answer) = app
-                .request_as(&outsider.cookie, Method::GET, &path, None)
-                .await;
-            assert_eq!(status, StatusCode::OK, "{query}: {answer}");
+            let answer = search(app, Who::Person, &outsider, query).await;
             assert_eq!(titles(&answer), Vec::<&str>::new(), "{query}: {answer}");
             assert_eq!(
                 answer["total"],

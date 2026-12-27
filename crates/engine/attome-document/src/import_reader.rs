@@ -282,6 +282,8 @@ pub fn parse_date(s: &str, hint: CalendarHint) -> Option<NaiveDate> {
 }
 
 // ── XLSX ────────────────────────────────────────────────────────────────────
+//
+// Elements are known by their local names: some programs write `<x:row>`.
 
 /// One sheet's cells, row by row, every row as wide as the widest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -309,13 +311,13 @@ fn member(bytes: &[u8], name: &str) -> Option<Vec<u8>> {
 
 /// Every element start (or empty element) of `xml` named `tag`, with the
 /// attributes asked for.
-fn elements(xml: &[u8], tag: &[u8], keys: &[&[u8]]) -> Vec<Vec<Option<String>>> {
+pub(crate) fn elements(xml: &[u8], tag: &[u8], keys: &[&[u8]]) -> Vec<Vec<Option<String>>> {
     let mut reader = quick_xml::Reader::from_reader(xml);
     let mut buf = Vec::new();
     let mut out = Vec::new();
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e) | Event::Empty(e)) if e.name().as_ref() == tag => {
+            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == tag => {
                 out.push(keys.iter().map(|k| attr(&e, k)).collect());
             }
             Ok(Event::Eof) | Err(_) => break,
@@ -337,18 +339,18 @@ fn shared_strings(xml: &[u8]) -> Vec<String> {
     let mut in_phonetic = false;
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => match e.name().as_ref() {
+            Ok(Event::Start(e)) => match e.local_name().as_ref() {
                 b"t" => in_text = !in_phonetic,
                 b"rPh" => in_phonetic = true,
                 _ => {}
             },
-            Ok(Event::End(e)) => match e.name().as_ref() {
+            Ok(Event::End(e)) => match e.local_name().as_ref() {
                 b"t" => in_text = false,
                 b"rPh" => in_phonetic = false,
                 b"si" => out.push(std::mem::take(&mut current)),
                 _ => {}
             },
-            Ok(Event::Empty(e)) if e.name().as_ref() == b"si" => out.push(String::new()),
+            Ok(Event::Empty(e)) if e.local_name().as_ref() == b"si" => out.push(String::new()),
             Ok(Event::Text(t)) if in_text => {
                 if let Ok(text) = t.decode() {
                     current.push_str(&text);
@@ -411,9 +413,11 @@ fn date_styles(styles: &[u8]) -> Vec<bool> {
     let mut out = Vec::new();
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) if e.name().as_ref() == b"cellXfs" => in_cell_xfs = true,
-            Ok(Event::End(e)) if e.name().as_ref() == b"cellXfs" => in_cell_xfs = false,
-            Ok(Event::Start(e) | Event::Empty(e)) if in_cell_xfs && e.name().as_ref() == b"xf" => {
+            Ok(Event::Start(e)) if e.local_name().as_ref() == b"cellXfs" => in_cell_xfs = true,
+            Ok(Event::End(e)) if e.local_name().as_ref() == b"cellXfs" => in_cell_xfs = false,
+            Ok(Event::Start(e) | Event::Empty(e))
+                if in_cell_xfs && e.local_name().as_ref() == b"xf" =>
+            {
                 let id = attr(&e, b"numFmtId")
                     .and_then(|v| v.parse::<u32>().ok())
                     .unwrap_or(0);
@@ -487,7 +491,7 @@ fn cell_position(reference: &str) -> Option<(usize, usize)> {
 }
 
 /// The sheet paths of a workbook in tab order, by name.
-fn sheet_paths(bytes: &[u8]) -> Result<Vec<(String, String)>, ImportError> {
+pub(crate) fn sheet_paths(bytes: &[u8]) -> Result<Vec<(String, String)>, ImportError> {
     let workbook = member(bytes, "xl/workbook.xml")
         .ok_or(ImportError::NotAWorkbook("xl/workbook.xml is missing"))?;
     let rels = member(bytes, "xl/_rels/workbook.xml.rels").ok_or(ImportError::NotAWorkbook(
@@ -519,38 +523,71 @@ fn sheet_paths(bytes: &[u8]) -> Result<Vec<(String, String)>, ImportError> {
         .collect()
 }
 
-/// One sheet of an XLSX workbook (`sheet`, or the first) as rows of text.
-pub fn read_xlsx(bytes: &[u8], sheet: Option<&str>) -> Result<SheetRows, ImportError> {
-    let sheets = sheet_paths(bytes)?;
-    let sheet_names: Vec<String> = sheets.iter().map(|(name, _)| name.clone()).collect();
-    let (name, path) = match sheet {
-        Some(wanted) => sheets
-            .iter()
-            .find(|(name, _)| name == wanted)
-            .ok_or_else(|| ImportError::NoSuchSheet(wanted.to_owned()))?,
-        None => &sheets[0],
-    };
-    let xml = member(bytes, path).ok_or(ImportError::NotAWorkbook("a sheet part is missing"))?;
-    let strings = member(bytes, "xl/sharedStrings.xml")
-        .map(|x| shared_strings(&x))
-        .unwrap_or_default();
-    let dates = member(bytes, "xl/styles.xml")
-        .map(|x| date_styles(&x))
-        .unwrap_or_default();
+/// What the cells of a workbook refer to: its shared strings, and which of its
+/// styles show a number as a date.
+#[derive(Debug, Default)]
+pub(crate) struct CellMeaning {
+    strings: Vec<String>,
+    dates: Vec<bool>,
+}
 
-    let mut cells: HashMap<(usize, usize), String> = HashMap::new();
-    let mut merges: Vec<((usize, usize), (usize, usize))> = Vec::new();
-    let mut reader = quick_xml::Reader::from_reader(xml.as_slice());
+impl CellMeaning {
+    pub(crate) fn of(workbook: &[u8]) -> Self {
+        Self {
+            strings: member(workbook, "xl/sharedStrings.xml")
+                .map(|x| shared_strings(&x))
+                .unwrap_or_default(),
+            dates: member(workbook, "xl/styles.xml")
+                .map(|x| date_styles(&x))
+                .unwrap_or_default(),
+        }
+    }
+
+    /// The text of a cell of type `kind` that holds `value`.
+    fn text(&self, kind: &str, style: usize, value: &str) -> String {
+        match kind {
+            "s" => value
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| self.strings.get(i).cloned())
+                .unwrap_or_default(),
+            "b" => (if value.trim() == "1" { "true" } else { "false" }).to_owned(),
+            "str" | "inlineStr" | "e" => value.to_owned(),
+            _ if self.dates.get(style).copied().unwrap_or(false) => value
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .and_then(excel_serial_to_iso)
+                .unwrap_or_else(|| value.to_owned()),
+            _ => number_text(value.trim()),
+        }
+    }
+}
+
+/// Where a cell is, zero-based: (column, row).
+type Position = (usize, usize);
+
+/// Reads the cells of a sheet in the order they are written. `take` gets each
+/// one, and ends the reading by returning false. Gives the merged ranges read
+/// by then: the first and the last cell of each.
+pub(crate) fn read_cells(
+    xml: &[u8],
+    meaning: &CellMeaning,
+    mut take: impl FnMut(Position, String) -> bool,
+) -> Result<Vec<(Position, Position)>, ImportError> {
+    let mut merges = Vec::new();
+    let mut reader = quick_xml::Reader::from_reader(xml);
     let mut buf = Vec::new();
     // The cell being read: position, type, style, and its value text.
-    let mut cell: Option<((usize, usize), String, usize)> = None;
+    let mut cell: Option<(Position, String, usize)> = None;
     let mut value = String::new();
     let mut in_value = false;
     let mut next_column = 0usize;
     let mut row_index = 0usize;
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) | Ok(Event::Empty(e)) if e.name().as_ref() == b"row" => {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) if e.local_name().as_ref() == b"row" => {
                 row_index = attr(&e, b"r")
                     .and_then(|r| r.parse::<usize>().ok())
                     .and_then(|r| r.checked_sub(1))
@@ -560,8 +597,8 @@ pub fn read_xlsx(bytes: &[u8], sheet: Option<&str>) -> Result<SheetRows, ImportE
                     return Err(ImportError::TooLarge);
                 }
             }
-            Ok(Event::End(e)) if e.name().as_ref() == b"row" => row_index += 1,
-            Ok(Event::Start(e)) if e.name().as_ref() == b"c" => {
+            Ok(Event::End(e)) if e.local_name().as_ref() == b"row" => row_index += 1,
+            Ok(Event::Start(e)) if e.local_name().as_ref() == b"c" => {
                 let position = attr(&e, b"r")
                     .and_then(|r| cell_position(&r))
                     .unwrap_or((next_column, row_index));
@@ -574,44 +611,29 @@ pub fn read_xlsx(bytes: &[u8], sheet: Option<&str>) -> Result<SheetRows, ImportE
                 cell = Some((position, kind, style));
                 value.clear();
             }
-            Ok(Event::Empty(e)) if e.name().as_ref() == b"c" => {
+            Ok(Event::Empty(e)) if e.local_name().as_ref() == b"c" => {
                 next_column = attr(&e, b"r")
                     .and_then(|r| cell_position(&r))
                     .map_or(next_column + 1, |(c, _)| c + 1);
             }
-            Ok(Event::Start(e)) if matches!(e.name().as_ref(), b"v" | b"t") => {
+            Ok(Event::Start(e)) if matches!(e.local_name().as_ref(), b"v" | b"t") => {
                 in_value = cell.is_some();
             }
-            Ok(Event::End(e)) if matches!(e.name().as_ref(), b"v" | b"t") => in_value = false,
+            Ok(Event::End(e)) if matches!(e.local_name().as_ref(), b"v" | b"t") => in_value = false,
             Ok(Event::Text(t)) if in_value => {
                 if let Ok(text) = t.decode() {
                     value.push_str(&text);
                 }
             }
             Ok(Event::GeneralRef(r)) if in_value => push_ref(&r, &mut value),
-            Ok(Event::End(e)) if e.name().as_ref() == b"c" => {
-                if let Some((position, kind, style)) = cell.take() {
-                    let text = match kind.as_str() {
-                        "s" => value
-                            .trim()
-                            .parse::<usize>()
-                            .ok()
-                            .and_then(|i| strings.get(i).cloned())
-                            .unwrap_or_default(),
-                        "b" => (if value.trim() == "1" { "true" } else { "false" }).to_owned(),
-                        "str" | "inlineStr" | "e" => value.clone(),
-                        _ if dates.get(style).copied().unwrap_or(false) => value
-                            .trim()
-                            .parse::<f64>()
-                            .ok()
-                            .and_then(excel_serial_to_iso)
-                            .unwrap_or_else(|| value.clone()),
-                        _ => number_text(value.trim()),
-                    };
-                    cells.insert(position, text);
+            Ok(Event::End(e)) if e.local_name().as_ref() == b"c" => {
+                if let Some((position, kind, style)) = cell.take()
+                    && !take(position, meaning.text(&kind, style, &value))
+                {
+                    return Ok(merges);
                 }
             }
-            Ok(Event::Start(e) | Event::Empty(e)) if e.name().as_ref() == b"mergeCell" => {
+            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == b"mergeCell" => {
                 if let Some(range) = attr(&e, b"ref")
                     && let Some((from, to)) = range.split_once(':')
                     && let (Some(a), Some(b)) = (cell_position(from), cell_position(to))
@@ -619,12 +641,31 @@ pub fn read_xlsx(bytes: &[u8], sheet: Option<&str>) -> Result<SheetRows, ImportE
                     merges.push((a, b));
                 }
             }
-            Ok(Event::Eof) => break,
+            Ok(Event::Eof) => return Ok(merges),
             Err(_) => return Err(ImportError::NotAWorkbook("a sheet part is not valid XML")),
             _ => {}
         }
         buf.clear();
     }
+}
+
+/// One sheet of an XLSX workbook (`sheet`, or the first) as rows of text.
+pub fn read_xlsx(bytes: &[u8], sheet: Option<&str>) -> Result<SheetRows, ImportError> {
+    let sheets = sheet_paths(bytes)?;
+    let sheet_names: Vec<String> = sheets.iter().map(|(name, _)| name.clone()).collect();
+    let (name, path) = match sheet {
+        Some(wanted) => sheets
+            .iter()
+            .find(|(name, _)| name == wanted)
+            .ok_or_else(|| ImportError::NoSuchSheet(wanted.to_owned()))?,
+        None => &sheets[0],
+    };
+    let xml = member(bytes, path).ok_or(ImportError::NotAWorkbook("a sheet part is missing"))?;
+    let mut cells: HashMap<Position, String> = HashMap::new();
+    let merges = read_cells(&xml, &CellMeaning::of(bytes), |position, text| {
+        cells.insert(position, text);
+        true
+    })?;
 
     for ((c0, r0), (c1, r1)) in merges {
         let Some(top_left) = cells.get(&(c0, r0)).cloned() else {

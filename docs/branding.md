@@ -89,8 +89,8 @@ Upload the brand guidelines PDF as the draft's `guidelines_pdf` asset, then run 
 characters) and saves the colours, fonts, corner radius and density the guidelines settle as a new
 draft of the same scope. A token the guidelines do not settle stays unset. It never publishes:
 review the draft, check its contrast and publish it yourself. Only an administrator may run it, and
-it writes the same `Configuration` audit event as a save. A PDF whose text is stored as glyph ids
-(many Arabic PDFs) gives no readable text, and nothing is saved.
+it writes the same `Configuration` audit event as a save. A PDF that is only pictures gives no
+text, and nothing is saved.
 
 ## Logo, favicon and fonts
 

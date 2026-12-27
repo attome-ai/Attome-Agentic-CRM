@@ -176,6 +176,31 @@ pub struct DrainStats {
     pub skipped_unknown_op: u64,
 }
 
+/// Begins a transaction that writes to the index. The words of a book, or the
+/// upkeep of an index that a small write sets off, can need more than the half
+/// second the server gives a statement. Stopped there, the change would be
+/// tried again at every tick and hold up all that come after it.
+pub(crate) async fn begin_write(db: &PgPool) -> Result<attome_db::Tx<'_>, AppError> {
+    let mut tx = attome_db::tx::begin(db).await?;
+    sqlx::query("SET LOCAL statement_timeout = '30s'")
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+    Ok(tx)
+}
+
+/// Names a change that could not be indexed, and why. The next tick starts with
+/// it again.
+pub(crate) fn log_failure(event: &ChangeEvent, error: &AppError) {
+    tracing::error!(
+        entity = event.entity_logicalname,
+        record_id = %event.record_id,
+        operation = event.operation,
+        ?error,
+        "a change could not be indexed; the ones after it wait"
+    );
+}
+
 /// Upserts one projected row, **skipping the write entirely when nothing
 /// changed**.
 ///
@@ -203,6 +228,7 @@ pub async fn upsert_row(
     const SAME_TEXT: &str = "\
         (search_index.title, search_index.subtitle, search_index.body_display) \
         IS NOT DISTINCT FROM (EXCLUDED.title, EXCLUDED.subtitle, EXCLUDED.body_display)";
+    let mut tx = begin_write(db).await?;
     let affected = sqlx::query(&format!(
         "INSERT INTO search_index \
             (corpus, entity_logicalname, record_id, title, title_norm, subtitle, \
@@ -248,10 +274,11 @@ pub async fn upsert_row(
     .bind(&row.content_hash)
     .bind(&row.title_indexed)
     .bind(TEXT_VERSION)
-    .execute(db)
+    .execute(&mut *tx)
     .await
     .map_err(AppError::internal)?
     .rows_affected();
+    attome_db::tx::commit(tx).await?;
 
     Ok(affected > 0)
 }
@@ -332,82 +359,45 @@ pub async fn drain_once_batch(
     };
 
     for event in &batch {
-        // ── The knowledge arm (D-489) ───────────────────────────────────────
-        //
-        // A `knowledge_data_item` write is a knowledge-chunk change, not a
-        // generic record-index change. Both projections are driven by the same
-        // event feed, which is what lets the admin API and `attome-webcrawl`'s
-        // import produce retrievable articles without either crate depending on
-        // `attome-search`'s index — the zero-edge shape M11 §5 and D-452 chose.
-        if event.entity_logicalname == crate::knowledge_index::ITEM_ENTITY {
-            match event.operation() {
-                Some(
-                    ChangeOperation::Create | ChangeOperation::Update | ChangeOperation::Restore,
-                ) => {
-                    let projected =
-                        crate::knowledge_index::reindex_item(db, event.record_id).await?;
-                    stats.knowledge_written += projected.written;
-                    stats.knowledge_removed += projected.removed;
-                }
-                // A soft delete arrives as an `Update` (the row still exists
-                // with `is_active = false`), so `reindex_item`'s liveness check
-                // already removes its chunks. A hard `Delete`/`Purge` removes
-                // them outright.
-                Some(ChangeOperation::Delete | ChangeOperation::Purge) => {
-                    stats.knowledge_removed +=
-                        crate::knowledge_index::remove_item_chunks(db, event.record_id).await?;
-                }
-                None => {
-                    tracing::warn!(
-                        operation = %event.operation,
-                        "search drain skipped an unrecognised change operation"
-                    );
-                    stats.skipped_unknown_op += 1;
-                }
-            }
-            advance(&mut conn, event).await?;
-            continue;
+        if let Err(error) = apply(db, project_record, event, &mut stats).await {
+            log_failure(event, &error);
+            return Err(error);
         }
+        advance(&mut conn, event).await?;
+    }
 
+    Ok(stats)
+}
+
+/// Brings the index up to date with one change.
+async fn apply(
+    db: &PgPool,
+    project_record: ProjectFn<'_>,
+    event: &ChangeEvent,
+    stats: &mut DrainStats,
+) -> Result<(), AppError> {
+    // ── The knowledge arm (D-489) ───────────────────────────────────────
+    //
+    // A `knowledge_data_item` write is a knowledge-chunk change, not a
+    // generic record-index change. Both projections are driven by the same
+    // event feed, which is what lets the admin API and `attome-webcrawl`'s
+    // import produce retrievable articles without either crate depending on
+    // `attome-search`'s index — the zero-edge shape M11 §5 and D-452 chose.
+    if event.entity_logicalname == crate::knowledge_index::ITEM_ENTITY {
         match event.operation() {
             Some(ChangeOperation::Create | ChangeOperation::Update | ChangeOperation::Restore) => {
-                match project_record(&event.entity_logicalname, event.record_id).await? {
-                    Some((row, org, owner)) => {
-                        if upsert_row(
-                            db,
-                            &event.entity_logicalname,
-                            event.record_id,
-                            &row,
-                            org,
-                            owner,
-                            Some(event.created_at),
-                        )
-                        .await?
-                        {
-                            stats.written += 1;
-                        } else {
-                            stats.skipped_unchanged += 1;
-                        }
-                    }
-                    // Gone between the event and the drain. Treated as a
-                    // delete rather than ignored: leaving the old row would
-                    // keep a deleted record findable, which is the disclosure
-                    // D-358 exists to close.
-                    None => {
-                        if delete_row(db, &event.entity_logicalname, event.record_id).await? {
-                            stats.deleted += 1;
-                        }
-                    }
-                }
+                let projected = crate::knowledge_index::reindex_item(db, event.record_id).await?;
+                stats.knowledge_written += projected.written;
+                stats.knowledge_removed += projected.removed;
             }
+            // A soft delete arrives as an `Update` (the row still exists
+            // with `is_active = false`), so `reindex_item`'s liveness check
+            // already removes its chunks. A hard `Delete`/`Purge` removes
+            // them outright.
             Some(ChangeOperation::Delete | ChangeOperation::Purge) => {
-                if delete_row(db, &event.entity_logicalname, event.record_id).await? {
-                    stats.deleted += 1;
-                }
+                stats.knowledge_removed +=
+                    crate::knowledge_index::remove_item_chunks(db, event.record_id).await?;
             }
-            // An operation this build does not know. Skipped, and the cursor
-            // still advances — the reconciliation scan (D-358) is what
-            // eventually repairs anything a skip left behind.
             None => {
                 tracing::warn!(
                     operation = %event.operation,
@@ -416,11 +406,57 @@ pub async fn drain_once_batch(
                 stats.skipped_unknown_op += 1;
             }
         }
-
-        advance(&mut conn, event).await?;
+        return Ok(());
     }
 
-    Ok(stats)
+    match event.operation() {
+        Some(ChangeOperation::Create | ChangeOperation::Update | ChangeOperation::Restore) => {
+            match project_record(&event.entity_logicalname, event.record_id).await? {
+                Some((row, org, owner)) => {
+                    if upsert_row(
+                        db,
+                        &event.entity_logicalname,
+                        event.record_id,
+                        &row,
+                        org,
+                        owner,
+                        Some(event.created_at),
+                    )
+                    .await?
+                    {
+                        stats.written += 1;
+                    } else {
+                        stats.skipped_unchanged += 1;
+                    }
+                }
+                // Gone between the event and the drain. Treated as a
+                // delete rather than ignored: leaving the old row would
+                // keep a deleted record findable, which is the disclosure
+                // D-358 exists to close.
+                None => {
+                    if delete_row(db, &event.entity_logicalname, event.record_id).await? {
+                        stats.deleted += 1;
+                    }
+                }
+            }
+        }
+        Some(ChangeOperation::Delete | ChangeOperation::Purge) => {
+            if delete_row(db, &event.entity_logicalname, event.record_id).await? {
+                stats.deleted += 1;
+            }
+        }
+        // An operation this build does not know. Skipped, and the cursor
+        // still advances — the reconciliation scan (D-358) is what
+        // eventually repairs anything a skip left behind.
+        None => {
+            tracing::warn!(
+                operation = %event.operation,
+                "search drain skipped an unrecognised change operation"
+            );
+            stats.skipped_unknown_op += 1;
+        }
+    }
+    Ok(())
 }
 
 async fn advance(conn: &mut sqlx::PgConnection, event: &ChangeEvent) -> Result<(), AppError> {

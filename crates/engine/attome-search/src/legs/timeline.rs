@@ -20,7 +20,8 @@ use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;
 
 use super::stage1::{
-    LEXICAL_CANDIDATE_CAP, MAX_WORD_LEGS, push_lexical_tsquery, word_candidate_cap, words_apart,
+    LEXICAL_CANDIDATE_CAP, MAX_WORD_LEGS, push_in_order_tsquery, push_lexical_tsquery,
+    word_candidate_cap, words_apart,
 };
 use super::{Among, LegPhase, SqlLeg};
 use crate::corpus::timeline::TIMELINE_KINDS;
@@ -270,11 +271,7 @@ impl SqlLeg for TimelineLeg<'_> {
             LookFor::AllWords(words) | LookFor::Word { word: words, .. } => {
                 push_lexical_tsquery(qb, words);
             }
-            LookFor::InOrder(words) => {
-                qb.push("phraseto_tsquery('attome_search', ");
-                qb.push_bind(words.clone());
-                qb.push(") AS q(query)");
-            }
+            LookFor::InOrder(words) => push_in_order_tsquery(qb, words),
             LookFor::OtherNames(names) => super::stage1::push_any_of_tsquery(qb, names),
         }
         qb.push(" WHERE c.tsv @@ q.query");

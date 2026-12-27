@@ -67,7 +67,22 @@ language and timed segments.
 The `ocr` profile serves a vision-language model (Qwen2.5-VL by default) on `127.0.0.1:8091`. Set
 `inference.ocr.base_url` to `http://127.0.0.1:8091/v1` and `inference.ocr.model` to the model id.
 PNG, JPEG and WebP images up to 10 MiB are read; the model is told to transcribe the text exactly,
-Arabic as Arabic. Like speech, it must be inside the deployment.
+Arabic as Arabic, with each row of a table on a line of its own. Like speech, it must be inside the
+deployment.
+
+With it, stored files are found by what only a picture in them says: a scanned page, a PDF page
+whose text cannot be made out, a photo of a receipt (`docs/search-builder.md`, "Attached files").
+
+- A background job looks for such pages every minute and reads them one after the other, the newest
+  upload first. A page is sent as a grey PNG of up to 2.4 million pixels.
+- Without a model the pages wait, and so they do while its server does not answer. They are read once
+  one is there, files stored long before included.
+- A page the model fails to read is tried eight times, later and later, over about a day. Another
+  `inference.ocr.model` starts again with the pages the last one could not read.
+- The files of an image field (a contact's photo) are not sent, nor those of a field that is labelled
+  sensitive or encrypted, whose text search never shows.
+- On a processor a page can take minutes. Raise `inference.ocr.request_timeout_secs` there, to 300 for
+  example: the default is 60 seconds, and a page that takes longer counts as failed.
 
 ## Model packs
 

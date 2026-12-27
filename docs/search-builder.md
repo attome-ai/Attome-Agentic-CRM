@@ -94,7 +94,8 @@ this way.
 An upgrade can change the rules that prepare text for search. The search indexer then prepares every
 indexed record, passage and article again in the background, a little at a time, and nothing has to be
 started for it. Until its turn comes, a record may not be found by a word the new rules prepare
-differently, nor by an old note or email that was not searched before.
+differently, nor by an old note or email that was not searched before. When files are read
+differently, the stored ones are read again in the same way, the newest first.
 
 ## Synonyms, stop words and pins
 
@@ -119,11 +120,20 @@ embedded within two seconds, search works as before.
 
 A file attached to a record (an `attome_document`: uploaded to the Documents library or to a file
 field) is found by its text once its upload scan clears it: PDF, Word (`.docx`), Excel (`.xlsx`),
-email (`.eml`) and plain text. A PDF that stores its text as glyph ids (many Arabic PDFs) yields
-none and is found by its name only. A search result for a file names, in `page`, the PDF page the
-query matches best, so the file can open there. A file shows only to someone who can read the
-record it is attached to. A file uploaded to a field labelled sensitive (a confirmed Personal,
-Financial, Health or Secret label) or encrypted is never indexed, split into passages or embedded.
+CSV, email (`.eml`) and plain text. What only a picture says, a scanned page or a photo of a receipt,
+is read by the deployment's own model when there is one (`docs/model-servers.md`, "Reading text from
+images"); until then the file is found by its name and by its other pages. A search result for a file
+names, in `page`, the PDF page the query matches best, so the file can open there. A file shows only
+to someone who can read the record it is attached to. A file uploaded to a field labelled sensitive
+(a confirmed Personal, Financial, Health or Secret label) or encrypted is never indexed, split into
+passages, embedded or given to a model to read.
+
+Up to a million characters of a file are read, some 400 pages. It is found by every word in them, up
+to some 50,000 different ones, and by quoted words and by numbers on whichever page they are.
+
+The rows of a table stay whole. A result found by one of them shows it on a line of its own, under
+the first row of its table, so that a price stands under the word `Price`, also when the table goes
+on over the page.
 
 `POST /api/v1/search/similar` takes one of `record` (`{entity, id}`; for a file, `attome_document`
 and its id), `text` (up to 4,000 characters) or `image`, and returns the nearest passages the person

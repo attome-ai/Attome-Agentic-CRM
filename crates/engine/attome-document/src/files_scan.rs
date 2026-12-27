@@ -22,6 +22,7 @@ use tokio::net::TcpStream;
 use uuid::Uuid;
 
 use crate::files::FileOwner;
+use crate::text_extract::{u16_at, u32_at};
 
 /// Same reclaim window as `automation_bulk_operation_item.claimed_at`
 /// (`bulk.rs::STALE_CLAIM_AFTER_SECS`) — a crashed worker's claim is
@@ -59,6 +60,10 @@ const OBJECT_STREAM_TIMEOUT: Duration = Duration::from_secs(30);
 /// ClamAV even started. Now only this bounded prefix plus per-chunk
 /// transient buffers are ever resident.
 const SNIFF_BUFFER_LEN: usize = 64 * 1024;
+
+/// How much of a file's end is kept as well: the table of contents of a ZIP
+/// file with some thousand parts.
+const TAIL_LEN: usize = 256 * 1024;
 
 /// Sub-chunk size written to clamd's INSTREAM socket — independent of
 /// whatever chunk sizes the underlying S3 stream happens to hand back.
@@ -219,12 +224,13 @@ async fn run_scan(
     let max_bytes = storage_cfg.max_upload_size_bytes;
 
     let hashed = hash_and_sniff(max_bytes, first_stream).await?;
-    let (computed_checksum, sniff_prefix) = match hashed {
+    let (computed_checksum, sniffed) = match hashed {
         HashedPrefix::TooLarge => return Ok(too_large_outcome(max_bytes)),
         HashedPrefix::Done {
             computed_checksum,
             sniff_prefix,
-        } => (computed_checksum, sniff_prefix),
+            tail,
+        } => (computed_checksum, type_of(&sniff_prefix, &tail)),
     };
 
     if let Some(declared) = &claimed.declared_checksum_sha256
@@ -237,9 +243,6 @@ async fn run_scan(
         });
     }
 
-    // Sniff actual magic bytes from the buffered leading prefix when available.
-    let sniffed = infer::get(&sniff_prefix).map(|t| t.mime_type().to_string());
-
     let is_image = crate::files::is_image_field(
         state,
         &claimed.entity_logicalname,
@@ -249,16 +252,12 @@ async fn run_scan(
     // U9: an `image` field promotes only real images. Finalize sniffed the
     // bytes too, but the presigned PUT stays valid for the session TTL, so
     // these — the bytes about to be promoted — are the ones that count.
-    if is_image
-        && !sniffed
-            .as_deref()
-            .is_some_and(crate::files::is_allowed_image_type)
-    {
+    if is_image && !sniffed.is_some_and(crate::files::is_allowed_image_type) {
         return Ok(ScanOutcome::Rejected {
             client_reason: "uploaded object is not an allowed image type",
             audit_detail: format!(
                 "image field received a non-image upload (sniffed: {})",
-                sniffed.as_deref().unwrap_or("unknown")
+                sniffed.unwrap_or("unknown")
             ),
             keep_quarantine_object: false,
         });
@@ -283,7 +282,7 @@ async fn run_scan(
             });
         }
         let sniff_free = crate::files::SNIFF_FREE_CONTENT_TYPES.contains(&declared.as_str());
-        match sniffed.as_deref() {
+        match sniffed {
             Some(sniffed_type) if !crate::files::is_allowed_content_type(sniffed_type) => {
                 return Ok(ScanOutcome::Rejected {
                     client_reason: "uploaded object is not an allowed file type",
@@ -360,7 +359,7 @@ async fn run_scan(
     match clamav_instream_scan(clamd_address, max_bytes, second_stream).await? {
         ClamOutcome::TooLarge => Ok(too_large_outcome(max_bytes)),
         ClamOutcome::Result(ClamResult::Clean) => Ok(ScanOutcome::Clean {
-            actual_content_type: sniffed.unwrap_or_else(|| claimed.declared_content_type.clone()),
+            actual_content_type: sniffed.unwrap_or(&claimed.declared_content_type).to_owned(),
             actual_checksum_sha256: computed_checksum,
         }),
         ClamOutcome::Result(ClamResult::Positive(signature)) => {
@@ -485,11 +484,47 @@ enum HashedPrefix {
     Done {
         computed_checksum: String,
         sniff_prefix: Vec<u8>,
+        /// At least the last [`TAIL_LEN`] bytes, or all there are.
+        tail: Vec<u8>,
     },
 }
 
-/// First pass over the object: a running SHA-256 hash plus a bounded
-/// leading-bytes buffer for content-type sniffing, enforcing the hard byte
+/// What a file is by its own bytes, from its beginning and its end.
+///
+/// A Word or Excel file is a ZIP file, and `infer` knows it only when its first
+/// parts stand in the order Office writes them. Other programs write them in
+/// another order, so a ZIP file it does not know is judged by the table of
+/// contents at its end.
+fn type_of(start: &[u8], end: &[u8]) -> Option<&'static str> {
+    match infer::get(start).map(|t| t.mime_type()) {
+        Some("application/zip") => office_type(end).or(Some("application/zip")),
+        known => known,
+    }
+}
+
+/// The type of an Office file, if the parts of this ZIP file make one.
+fn office_type(end: &[u8]) -> Option<&'static str> {
+    let at = end.windows(4).rposition(|w| w == b"PK\x05\x06")?;
+    let contents = at.checked_sub(u32_at(end, at + 12)?)?;
+    let mut rest = end.get(contents..at)?;
+    let (mut is_office, mut found) = (false, None);
+    while rest.starts_with(b"PK\x01\x02") {
+        let name_len = u16_at(rest, 28)?;
+        let name = rest.get(46..46 + name_len)?;
+        if name == b"[Content_Types].xml" {
+            is_office = true;
+        } else if name.starts_with(b"word/") {
+            found = Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        } else if name.starts_with(b"xl/") {
+            found = Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        }
+        rest = rest.get(46 + name_len + u16_at(rest, 30)? + u16_at(rest, 32)?..)?;
+    }
+    found.filter(|_| is_office)
+}
+
+/// First pass over the object: a running SHA-256 hash plus bounded buffers of
+/// its first and last bytes for content-type sniffing, enforcing the hard byte
 /// ceiling as it goes — never clamd, never the whole object in memory (the
 /// reported defect: `GetResult::bytes()` held the entire upload just to
 /// hash+sniff it; at concurrency 3 x a 25 MB upload that was ~75 MB baseline
@@ -501,6 +536,7 @@ async fn hash_and_sniff(
     tokio::time::timeout(OBJECT_STREAM_TIMEOUT, async {
         let mut hasher = Sha256::new();
         let mut sniff_prefix: Vec<u8> = Vec::with_capacity(SNIFF_BUFFER_LEN);
+        let mut tail: Vec<u8> = Vec::new();
         let mut total: u64 = 0;
 
         while let Some(chunk) = object_stream.try_next().await.map_err(AppError::internal)? {
@@ -513,11 +549,16 @@ async fn hash_and_sniff(
                 let take = (SNIFF_BUFFER_LEN - sniff_prefix.len()).min(chunk.len());
                 sniff_prefix.extend_from_slice(&chunk[..take]);
             }
+            tail.extend_from_slice(&chunk);
+            if tail.len() > 2 * TAIL_LEN {
+                tail.drain(..tail.len() - TAIL_LEN);
+            }
         }
 
         Ok(HashedPrefix::Done {
             computed_checksum: hex::encode(hasher.finalize()),
             sniff_prefix,
+            tail,
         })
     })
     .await
@@ -1175,6 +1216,12 @@ pub async fn rescan_recent(state: &EngineState) -> Result<RescanStats, AppError>
                 .execute(&mut *tx)
                 .await
                 .map_err(AppError::internal)?;
+                attome_records::entity_crud::forget_file_text(
+                    state,
+                    &mut tx,
+                    std::slice::from_ref(&final_key),
+                )
+                .await?;
                 write_scan_audit_event(
                     state,
                     &mut tx,
@@ -1202,6 +1249,74 @@ pub async fn rescan_recent(state: &EngineState) -> Result<RescanStats, AppError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_office_file_is_known_by_its_parts_in_any_order() {
+        use crate::text_extract::tests::zip;
+        let word = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        let excel = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        let file = |names: &[&str]| {
+            let parts: Vec<(&str, &[u8])> = names.iter().map(|n| (*n, &b"<x/>"[..])).collect();
+            zip(&parts, true)
+        };
+        let types = "[Content_Types].xml";
+        let files: [(&[&str], &str); 6] = [
+            // As Word writes it, and as python-docx, Google Docs and others do.
+            (
+                &[types, "_rels/.rels", "word/document.xml", "word/styles.xml"],
+                word,
+            ),
+            (
+                &[
+                    types,
+                    "_rels/.rels",
+                    "docProps/core.xml",
+                    "docProps/app.xml",
+                    "word/document.xml",
+                ],
+                word,
+            ),
+            (
+                &[
+                    "word/numbering.xml",
+                    "word/document.xml",
+                    "_rels/.rels",
+                    types,
+                ],
+                word,
+            ),
+            (
+                &[
+                    "docProps/app.xml",
+                    "docProps/core.xml",
+                    "_rels/.rels",
+                    "xl/workbook.xml",
+                    types,
+                ],
+                excel,
+            ),
+            (&["notes.txt", "word/document.xml"], "application/zip"),
+            (&[types, "notes.txt"], "application/zip"),
+        ];
+        for (names, expected) in files {
+            let bytes = file(names);
+            assert_eq!(type_of(&bytes, &bytes), Some(expected), "{names:?}");
+        }
+        // Only the end is at hand, the table of contents still in it or not.
+        let bytes = file(&[
+            "_rels/.rels",
+            types,
+            "docProps/app.xml",
+            "word/document.xml",
+        ]);
+        assert_eq!(type_of(&bytes, &bytes[bytes.len() - 300..]), Some(word));
+        assert_eq!(
+            type_of(&bytes, &bytes[bytes.len() - 100..]),
+            Some("application/zip")
+        );
+        assert_eq!(type_of(b"Item,Price\n", b"Item,Price\n"), None);
+        assert_eq!(type_of(b"%PDF-1.7\n", b"%%EOF"), Some("application/pdf"));
+    }
 
     #[test]
     fn scan_hold_rescan_quarantines_under_the_prefix() {

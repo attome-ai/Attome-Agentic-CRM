@@ -24,6 +24,13 @@
 //! records; what a model is given is a bulk surface (D-589), where a role may
 //! be shown less ([`Reading::shows`]).
 //!
+//! ## Out of a table
+//!
+//! A row of a table is shown whole and under the first row, which names the
+//! columns: a number alone says nothing, to a person or to a model. The words
+//! of that first row count for every row, so that `pen price` finds the row of
+//! the pen in a list of prices.
+//!
 //! Nothing here can fail a search. What cannot be read is logged, and the
 //! result is shown without it.
 
@@ -45,6 +52,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::corpus::record_chunks::MIN_FIELD_CHARS;
+use crate::corpus::tables::{Table, tables};
 use crate::corpus::timeline::{Prose, TIMELINE_KINDS, readable, repeats};
 use crate::corpus::{self, DOCUMENT_ENTITY, PAGE_BREAK};
 use crate::legs::Among;
@@ -78,8 +86,9 @@ pub struct PassageMark {
 /// record says.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
 pub struct SearchPassage {
-    /// On one line, with `…` where something was left out. The passage of a
-    /// note or an email begins with its title.
+    /// On one line, with `…` where something was left out. A table has a line
+    /// for each row, its first row before the others. The passage of a note or
+    /// an email begins with its title.
     pub text: String,
     /// The words of the query in `text`, for `human` only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -116,6 +125,9 @@ pub(crate) struct Wanted {
     words: Vec<String>,
     /// How many of `words` are the query's own.
     typed: usize,
+    /// What stands together in the best passage, in index form: each quoted
+    /// phrase, or the query as it was typed.
+    together: Vec<String>,
     keys: Vec<String>,
     country: String,
 }
@@ -150,9 +162,18 @@ impl Wanted {
         Self {
             words,
             typed,
+            together: vec![query.stemmed.to_owned()],
             keys,
             country: country.to_owned(),
         }
+    }
+
+    /// `phrases` are those the query has in quotes, in index form.
+    pub fn quoted(mut self, phrases: &[String]) -> Self {
+        if !phrases.is_empty() {
+            self.together = phrases.to_vec();
+        }
+        self
     }
 
     /// Which of the wanted words `word` is, a word of a text as it is written.
@@ -330,7 +351,8 @@ pub async fn about(
 
 /// The part of a long text that says most about `question`: at most about
 /// `room` characters, as they are written, with `…` where something was left
-/// out. Borrowed when all of it fits. Pure.
+/// out. Rows of a table come after its first row. Borrowed when all of it fits.
+/// Pure.
 pub fn best_part<'a>(text: &'a str, question: &str, room: usize) -> Cow<'a, str> {
     if text.chars().count() <= room {
         return Cow::Borrowed(text);
@@ -345,20 +367,18 @@ pub fn best_part<'a>(text: &'a str, question: &str, room: usize) -> Cow<'a, str>
         },
         "",
     );
-    let words = closest_together(&found_words(text, &wanted), room).unwrap_or(0..0);
-    let part = widen(text, words, room);
-    let left_out = |rest: &str| {
-        if rest.trim().is_empty() {
-            ""
-        } else {
-            "\u{2026}"
-        }
-    };
+    let found = found_words(text, &wanted);
+    let text = Text::new(text);
+    let words = text.closest_together(&found, &found, room).unwrap_or(0..0);
+    let window = text.window(words, room);
+    let names = window.names.clone().map(|names| &text.text[names]);
     Cow::Owned(format!(
-        "{}{}{}",
-        left_out(&text[..part.start]),
-        &text[part.clone()],
-        left_out(&text[part.end..]),
+        "{}{}{}{}{}",
+        names.unwrap_or_default(),
+        if names.is_some() { "\n" } else { "" },
+        text.left_out_before(&window),
+        &text.text[window.at.clone()],
+        text.left_out_after(&window),
     ))
 }
 
@@ -528,6 +548,18 @@ impl Reading<'_> {
         fields
     }
 
+    /// Pushes how much the passage `c` says about the query `q`: by the words
+    /// it has, and most of all when they stand in it as they were typed.
+    fn push_rank(&self, qb: &mut QueryBuilder<'_, Postgres>) {
+        qb.push("(ts_rank(c.tsv, q.query)");
+        for phrase in &self.listing.wanted.together {
+            qb.push(" + CASE WHEN c.tsv @@ phraseto_tsquery('attome_search', ");
+            qb.push_bind(phrase.clone());
+            qb.push(") THEN 1 ELSE 0 END");
+        }
+        qb.push(")::real");
+    }
+
     /// Which items of the timelines to show of the results that were found by
     /// one: of each result those with the most of the words, and of ones alike
     /// the newer.
@@ -548,9 +580,10 @@ impl Reading<'_> {
         qb.push_bind(ids);
         qb.push(
             "::uuid[]) WITH ORDINALITY AS o(entity, id, nth) CROSS JOIN LATERAL ( \
-               SELECT c.source_entity, c.source_id, max(ts_rank(c.tsv, q.query)) AS rank \
-                 FROM record_chunk c, ",
+               SELECT c.source_entity, c.source_id, max(",
         );
+        self.push_rank(&mut qb);
+        qb.push(") AS rank FROM record_chunk c, ");
         push_any_of_tsquery(&mut qb, &self.listing.wanted.words);
         qb.push(
             " WHERE c.entity_logicalname = o.entity AND c.record_id = o.id \
@@ -691,9 +724,11 @@ impl Reading<'_> {
         );
         push_any_of_tsquery(&mut qb, &self.listing.wanted.words);
         qb.push(
-            ", LATERAL ( ( SELECT c.page, c.text_display AS text, c.tsv @@ q.query AS matched, \
-                                  ts_rank(c.tsv, q.query) AS rank, c.ordinal \
-                             FROM record_chunk c \
+            ", LATERAL ( ( SELECT c.page, c.text_display AS text, c.tsv @@ q.query AS matched, ",
+        );
+        self.push_rank(&mut qb);
+        qb.push(
+            " AS rank, c.ordinal FROM record_chunk c \
                             WHERE c.source_id = d.id AND c.source_entity = ",
         );
         qb.push_bind(DOCUMENT_ENTITY);
@@ -818,6 +853,12 @@ struct FoundWord {
     number: usize,
 }
 
+impl FoundWord {
+    fn is_in(&self, part: &Range<usize>) -> bool {
+        part.start <= self.at.start && self.at.end <= part.end
+    }
+}
+
 /// The wanted words of a text, in order.
 fn found_words(text: &str, wanted: &Wanted) -> Vec<FoundWord> {
     let (mut byte, mut char) = (0, 0);
@@ -874,7 +915,10 @@ fn choose(
         return sources
             .iter()
             .max_by_key(|source| source.text.len())
-            .map(|source| render(source, widen(&source.text, 0..0, room), &[], &[]))
+            .map(|source| {
+                let text = Text::new(&source.text);
+                render(source, &text, &text.window(0..0, room), &[], &[])
+            })
             .filter(|passage| !passage.text.is_empty())
             .into_iter()
             .collect();
@@ -890,16 +934,20 @@ fn cuts_of(
     most: usize,
     room: usize,
 ) -> Vec<Cut> {
-    let whole = 0..source.text.len();
+    let text = Text::new(&source.text);
     if source.is_key {
-        let start = whole.end - source.text.trim_start().len();
+        let start = source.text.len() - source.text.trim_start().len();
         let all = FoundWord {
             at: start..source.text.trim_end().len(),
             chars: 0..0,
             number: 0,
         };
+        let whole = Window {
+            names: None,
+            at: 0..source.text.len(),
+        };
         return vec![Cut {
-            passage: render(source, whole, &[all], &[]),
+            passage: render(source, &text, &whole, &[all], &[]),
             is_key: true,
             words: wanted.typed,
             new_words: wanted.typed,
@@ -908,24 +956,28 @@ fn cuts_of(
     let in_heading = found_words(&source.heading, wanted);
     let heading_chars = source.heading.chars().count().min(MAX_HEADING_CHARS);
     let room = room.saturating_sub(heading_chars).max(room / 2);
-    let mut left = found_words(&source.text, wanted);
+    let found = found_words(&source.text, wanted);
+    let mut left = found.clone();
     let mut cuts = Vec::new();
     while cuts.len() < most {
-        let window = match closest_together(&left, room) {
-            Some(words) => widen(&source.text, words, room),
+        let window = match text.closest_together(&left, &found, room) {
+            Some(words) => text.window(words, room),
             // Its heading has some, and the text goes with it.
-            None if cuts.is_empty() && !in_heading.is_empty() => widen(&source.text, 0..0, room),
+            None if cuts.is_empty() && !in_heading.is_empty() => text.window(0..0, room),
             None => break,
         };
-        let (inside, outside): (Vec<FoundWord>, Vec<FoundWord>) = left
-            .into_iter()
-            .partition(|word| window.start <= word.at.start && word.at.end <= window.end);
-        left = outside;
+        let (shown, not_shown): (Vec<FoundWord>, Vec<FoundWord>) =
+            left.into_iter().partition(|word| word.is_in(&window.at));
+        left = not_shown;
+        let names = window.names.clone().unwrap_or_default();
+        let mut inside: Vec<FoundWord> = found.clone();
+        inside.retain(|word| word.is_in(&names));
+        inside.extend(shown);
         let mut numbers: Vec<usize> = inside.iter().chain(&in_heading).map(|w| w.number).collect();
         numbers.sort_unstable();
         numbers.dedup();
         cuts.push(Cut {
-            passage: render(source, window, &inside, &in_heading),
+            passage: render(source, &text, &window, &inside, &in_heading),
             is_key: false,
             words: numbers.len(),
             new_words: numbers.iter().filter(|n| !in_title.contains(n)).count(),
@@ -934,33 +986,141 @@ fn cuts_of(
     cuts
 }
 
-/// The stretch of a text, in bytes, of at most `room` characters that has the
-/// most different ones of the `found` words, and of those the shortest: a
-/// phrase stands closer together than its words do by chance.
-fn closest_together(found: &[FoundWord], room: usize) -> Option<Range<usize>> {
-    let mut best: Option<(Reverse<usize>, usize, Range<usize>)> = None;
-    for (first, start) in found.iter().enumerate() {
-        let mut seen: Vec<usize> = Vec::new();
-        let mut end = start;
-        for word in &found[first..] {
-            if word.chars.end - start.chars.start > room {
-                break;
-            }
-            if !seen.contains(&word.number) {
-                seen.push(word.number);
-                end = word;
-            }
-        }
-        let length = end.chars.end - start.chars.start;
-        if !seen.is_empty()
-            && best.as_ref().is_none_or(|(most, shortest, _)| {
-                (Reverse(seen.len()), length) < (*most, *shortest)
-            })
-        {
-            best = Some((Reverse(seen.len()), length, start.at.start..end.at.end));
+/// The part of a text that is shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Window {
+    /// The first row of the table whose rows `at` begins with, put before them.
+    names: Option<Range<usize>>,
+    at: Range<usize>,
+}
+
+/// A text that parts are cut from, and the tables in it.
+struct Text<'a> {
+    text: &'a str,
+    tables: Vec<Table>,
+}
+
+impl<'a> Text<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            tables: tables(text),
         }
     }
-    best.map(|(.., at)| at)
+
+    /// The table that has the place `at` in it, or at its end.
+    fn table_at(&self, at: usize) -> Option<&Table> {
+        let nth = self.tables.partition_point(|table| table.end() < at);
+        self.tables.get(nth).filter(|table| table.start() <= at)
+    }
+
+    /// The first row of the table that `at` is in another row of, and its
+    /// length. One that takes more than half of the room is left out.
+    fn names_above(&self, at: usize, room: usize) -> Option<(Range<usize>, usize)> {
+        let table = self
+            .table_at(at)
+            .filter(|table| table.row_at(at).is_some())?;
+        let names = table.names(self.text);
+        let chars = self.text[names.clone()].chars().count() + 1;
+        (chars <= room / 2).then_some((names, chars))
+    }
+
+    /// Whether a line of a passage ends where one of the text does, at `at`: a
+    /// table ends or goes on there, or comes next.
+    fn is_line_end(&self, at: usize) -> bool {
+        let next = self.text.len() - self.text[at..].trim_start().len();
+        self.table_at(at).or_else(|| self.table_at(next)).is_some()
+    }
+
+    /// The stretch, in bytes, of at most `room` characters that has the most
+    /// different ones of the words `left`, and of those the shortest: a phrase
+    /// stands closer together than its words do by chance. A row of a table has
+    /// the words of the first row too, whichever of `all` those are.
+    fn closest_together(
+        &self,
+        left: &[FoundWord],
+        all: &[FoundWord],
+        room: usize,
+    ) -> Option<Range<usize>> {
+        let mut best: Option<(Reverse<usize>, usize, Range<usize>)> = None;
+        for (first, start) in left.iter().enumerate() {
+            let (names, taken) = self.names_above(start.at.start, room).unwrap_or_default();
+            let above = all.iter().filter(|word| word.is_in(&names));
+            let mut seen: Vec<usize> = above.map(|word| word.number).collect();
+            seen.sort_unstable();
+            seen.dedup();
+            let mut end = None;
+            for word in &left[first..] {
+                if word.chars.end - start.chars.start > room - taken {
+                    break;
+                }
+                let is_new = !seen.contains(&word.number);
+                if is_new {
+                    seen.push(word.number);
+                }
+                if is_new || end.is_none() {
+                    end = Some(word);
+                }
+            }
+            let Some(end) = end else {
+                continue;
+            };
+            let length = end.chars.end - start.chars.start;
+            if best.as_ref().is_none_or(|(most, shortest, _)| {
+                (Reverse(seen.len()), length) < (*most, *shortest)
+            }) {
+                best = Some((Reverse(seen.len()), length, start.at.start..end.at.end));
+            }
+        }
+        best.map(|(.., at)| at)
+    }
+
+    /// Widens a stretch to what is shown of the text around it, in about `room`
+    /// characters ([`widen`]): of a table whole rows, after its first one.
+    fn window(&self, words: Range<usize>, room: usize) -> Window {
+        let (names, taken) = self.names_above(words.start, room).unzip();
+        let room = room - taken.unwrap_or(0);
+        let row_at = |at: usize| self.table_at(at)?.row_at(at);
+        // What a row is about stands in its first cell.
+        let start = row_at(words.start)
+            .map(|row| row.start)
+            .filter(|start| self.text[*start..words.end].chars().count() <= room)
+            .unwrap_or(words.start);
+        let mut at = widen(self.text, start..words.end, room);
+        let cut = self.table_at(at.end).and_then(|table| {
+            let row = table.row_at(at.end).unwrap_or(&table.header);
+            (row.start >= words.end && at.end < row.end).then_some(row.start)
+        });
+        if let Some(cut) = cut.filter(|cut| *cut > at.start) {
+            at.end = at.start + self.text[at.start..cut].trim_end().len();
+        }
+        Window { names, at }
+    }
+
+    /// `…` where something was left out before a part: a word of its own before
+    /// a row.
+    fn left_out_before(&self, window: &Window) -> &'static str {
+        let (start, mark) = match &window.names {
+            // The rule under the first row of a Markdown table is no loss.
+            Some(names) => {
+                let table = self.table_at(names.start);
+                (table.map_or(names.end, |t| t.header.end), "\u{2026} ")
+            }
+            None => (0, "\u{2026}"),
+        };
+        let left_out = self.text.get(start..window.at.start).unwrap_or_default();
+        if left_out.trim().is_empty() { "" } else { mark }
+    }
+
+    /// The same after it.
+    fn left_out_after(&self, window: &Window) -> &'static str {
+        let end = window.at.end;
+        match self.text[end..].trim() {
+            "" => "",
+            _ if self.table_at(end).is_some() => " \u{2026}",
+            _ => "\u{2026}",
+        }
+    }
 }
 
 /// A character that ends a sentence, when a space follows it.
@@ -1017,7 +1177,7 @@ fn widen(text: &str, words: Range<usize>, room: usize) -> Range<usize> {
     start..end
 }
 
-/// A passage being put together, on one line.
+/// A passage being put together, on one line but for the rows of a table.
 #[derive(Debug, Default)]
 struct Line {
     text: String,
@@ -1033,26 +1193,43 @@ impl Line {
         } else {
             ch
         };
-        if ch == ' ' && (self.text.is_empty() || self.text.ends_with(' ')) {
+        if ch == ' ' && (self.text.is_empty() || self.text.ends_with([' ', '\n'])) {
             return;
         }
         self.text.push(ch);
         self.units += ch.len_utf16() as u32;
     }
 
-    /// Adds the part `at` of `text`, the `found` words in it marked.
-    fn push_part(&mut self, text: &str, at: Range<usize>, found: &[FoundWord]) {
-        let mut found = found
-            .iter()
-            .filter(|word| at.start <= word.at.start && word.at.end <= at.end)
-            .peekable();
+    fn push_str(&mut self, text: &str) {
+        text.chars().for_each(|ch| self.push(ch));
+    }
+
+    /// Begins a new line, for the next row.
+    fn end(&mut self) {
+        if self.text.ends_with(' ') {
+            self.text.pop();
+            self.units -= 1;
+        }
+        if !self.text.is_empty() && !self.text.ends_with('\n') {
+            self.text.push('\n');
+            self.units += 1;
+        }
+    }
+
+    /// Adds the part `at` of a text, the `found` words in it marked.
+    fn push_part(&mut self, text: &Text<'_>, at: &Range<usize>, found: &[FoundWord]) {
+        let mut found = found.iter().filter(|word| word.is_in(at)).peekable();
         let mut start = 0;
-        for (offset, ch) in text[at.clone()].char_indices() {
+        for (offset, ch) in text.text[at.clone()].char_indices() {
             let position = at.start + offset;
             if found.peek().is_some_and(|word| word.at.start == position) {
                 start = self.units;
             }
-            self.push(ch);
+            if ch == '\n' && text.is_line_end(position) {
+                self.end();
+            } else {
+                self.push(ch);
+            }
             let ended = found.next_if(|word| word.at.end == position + ch.len_utf8());
             if ended.is_some() {
                 self.marks.push(PassageMark {
@@ -1068,32 +1245,31 @@ impl Line {
 /// begins with that itself, and with `…` where something was left out.
 fn render(
     source: &Source,
-    window: Range<usize>,
+    text: &Text<'_>,
+    window: &Window,
     found: &[FoundWord],
     in_heading: &[FoundWord],
 ) -> SearchPassage {
     let mut line = Line::default();
-    let text = source.text.as_str();
-    let is_said = window.start == 0 && repeats(&source.heading, text);
+    let is_said = window.at.start == 0 && repeats(&source.heading, text.text);
     if !source.heading.trim().is_empty() && !is_said {
         let heading = widen(&source.heading, 0..0, MAX_HEADING_CHARS);
         let cut = heading.end < source.heading.trim_end().len();
-        line.push_part(&source.heading, heading, in_heading);
+        line.push_part(&Text::new(&source.heading), &heading, in_heading);
         if cut {
             line.push('\u{2026}');
         }
-        if !text.trim().is_empty() {
-            " \u{2014} ".chars().for_each(|ch| line.push(ch));
+        if !text.text.trim().is_empty() {
+            line.push_str(" \u{2014} ");
         }
     }
-    if !text[..window.start].trim().is_empty() {
-        line.push('\u{2026}');
+    if let Some(names) = &window.names {
+        line.push_part(text, names, found);
+        line.end();
     }
-    let cut = !text[window.end..].trim().is_empty();
-    line.push_part(text, window, found);
-    if cut {
-        line.push('\u{2026}');
-    }
+    line.push_str(text.left_out_before(window));
+    line.push_part(text, &window.at, found);
+    line.push_str(text.left_out_after(window));
     line.text.truncate(line.text.trim_end().len());
     SearchPassage {
         text: line.text,
@@ -1396,23 +1572,117 @@ mod tests {
         );
     }
 
+    /// A list of prices, long enough that no passage has all of it.
+    fn prices(before: &str) -> String {
+        let row = |n: usize| format!("Article {n} | box | {n}.50\n");
+        let rows = |from: usize| (from..from + 30).map(row).collect::<String>();
+        format!(
+            "{before}Item | Unit | Price in SAR\n{}Blue pen. Refill | each | 7.25\n{}",
+            rows(100),
+            rows(200)
+        )
+    }
+
+    /// A row found in a table is shown whole, after the row that says what the
+    /// columns are, and that one's words count for it.
+    #[test]
+    fn a_row_is_shown_under_the_names_of_the_columns() {
+        let list = [text(&prices("All prices are net.\n\n"))];
+        for query in ["pen", "refill price", "price of a blue pen"] {
+            let shown = seen(&list, query, "", 90).unwrap_or_default();
+            assert_eq!(
+                shown.replace(['[', ']'], "").lines().collect::<Vec<_>>(),
+                [
+                    "Item | Unit | Price in SAR",
+                    "\u{2026} Blue pen. Refill | each | 7.25",
+                    "Article 200 | box | 200.50 \u{2026}",
+                ],
+                "{query}"
+            );
+        }
+        assert_eq!(
+            seen(&list, "refill price", "", 60).as_deref(),
+            Some(
+                "Item | Unit | [Price] in SAR\n\u{2026} Blue pen. [Refill] | each | 7.25 \u{2026}"
+            )
+        );
+        // Right under it, and of a table with nothing left out.
+        assert_eq!(
+            seen(&list, "100 price", "", 55).as_deref(),
+            Some("Item | Unit | [Price] in SAR\nArticle [100] | box | [100].50 \u{2026}")
+        );
+        assert_eq!(
+            seen(&[text("Fees:\n\n | Fee\nVisit | 90")], "visit", "", 60).as_deref(),
+            Some("| Fee\n[Visit] | 90")
+        );
+        // The text before the table alone.
+        assert_eq!(
+            seen(&list, "net", "", 60).as_deref(),
+            Some("All prices are [net].\nItem | Unit | Price in SAR \u{2026}")
+        );
+        assert_eq!(
+            seen(&list, "net", "", 30).as_deref(),
+            Some("All prices are [net].\u{2026}")
+        );
+    }
+
+    /// Names that would take most of the room are left out, and a row longer
+    /// than the room is cut.
+    #[test]
+    fn a_wide_table_is_shown_as_far_as_it_fits() {
+        let list = [text(&prices(""))];
+        assert_eq!(
+            seen(&list, "refill", "", 40).as_deref(),
+            Some("\u{2026}Blue pen. [Refill] | each | 7.25 \u{2026}")
+        );
+        let long = "Duty | Who\nRepair of the roof and of all that is under it | the seller\n";
+        assert_eq!(
+            seen(&[text(long)], "seller", "", 34).as_deref(),
+            Some("Duty | Who\n\u{2026} the [seller]")
+        );
+    }
+
+    /// A model that asks for a long article gets its rows the same way.
+    #[test]
+    fn the_part_of_an_article_has_the_names_of_the_columns() {
+        let article = prices("All prices are net.\n\n");
+        assert_eq!(
+            best_part(&article, "what does a refill cost", 70),
+            "Item | Unit | Price in SAR\n\u{2026} Blue pen. Refill | each | 7.25 \u{2026}"
+        );
+        let markdown = "|Item|Price|\n|---|---|\n|Pen|5|\n|Ink|7|";
+        assert_eq!(
+            best_part(markdown, "pen", 26),
+            "|Item|Price|\n|Pen|5| \u{2026}"
+        );
+        assert_eq!(
+            best_part(markdown, "ink", 26),
+            "|Item|Price|\n\u{2026} |Ink|7|"
+        );
+    }
+
     /// Whatever is written and however little room there is, a passage is cut
     /// between characters, is no longer than it may be and marks whole words.
     #[test]
     fn any_text_can_be_cut_anywhere() {
         let mixed = "مُحَمَّد 🙂 roof\u{a0}السقف,roof.  Roof's\n\nx\t👩‍👩‍👧 cafe\u{301} السَّقْف roof…";
-        for query in ["roof", "السقف roof", "cafe x", "nothing"] {
-            let wanted = wanted(query, &[]);
-            for from in (0..mixed.len()).filter(|at| mixed.is_char_boundary(*at)) {
-                for room in [0, 1, 5, 17, 40, 500] {
-                    assert!(best_part(&mixed[from..], query, room).chars().count() <= room + 20);
-                    for source in [text(&mixed[from..]), note("Roof 🙂 السقف", &mixed[from..])]
-                    {
-                        for passage in choose(&[source], &wanted, &[], 3, room, true) {
-                            let shown = marked(&passage);
-                            let longest = room.max(20) + MAX_HEADING_CHARS + 5;
-                            assert!(passage.text.chars().count() <= longest, "{shown:?}");
-                            assert!(!passage.text.contains(['\n', '\t']), "{shown:?}");
+        let table =
+            "السقف | roof\n--- | ---\nroof 🙂 | x\n | السَّقْف roof\n\nx roof\n\n | roof\r\n5 | cafe";
+        for (written, most_lines) in [(mixed, 1), (table, 7)] {
+            for query in ["roof", "السقف roof", "cafe x", "nothing"] {
+                let wanted = wanted(query, &[]);
+                for from in (0..written.len()).filter(|at| written.is_char_boundary(*at)) {
+                    let written = &written[from..];
+                    for room in [0, 1, 5, 17, 40, 500] {
+                        assert!(best_part(written, query, room).chars().count() <= room + 20);
+                        for source in [text(written), note("Roof 🙂 السقف", written)] {
+                            for passage in choose(&[source], &wanted, &[], 3, room, true) {
+                                let shown = marked(&passage);
+                                let longest = room.max(20) + MAX_HEADING_CHARS + 5;
+                                assert!(passage.text.chars().count() <= longest, "{shown:?}");
+                                assert!(passage.text.lines().count() <= most_lines, "{shown:?}");
+                                assert!(!passage.text.contains(['\t', '\r']), "{shown:?}");
+                            }
                         }
                     }
                 }

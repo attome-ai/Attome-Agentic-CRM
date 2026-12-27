@@ -37,13 +37,15 @@
 //!
 //! A document's file text is chunked page by page, and each passage keeps
 //! its page (`record_chunk.page`, PDFs only) so a result opens the file
-//! there. Its passages belong to the record the document is attached to:
+//! there. A table that goes on over a page has its first row there as well.
+//! Its passages belong to the record the document is attached to:
 //! a document's visibility *is* its parent's (`POLYMORPHIC_AUDIT_ENTITIES`
 //! in the entity engine), so a reader passes the parent's check. A file
 //! labelled sensitive or encrypted is not chunked at all
 //! ([`super::file_text_allowed`]), and a document's passages are embedded
 //! only when the parent entity's search setting `document_embedding` is on.
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use attome_core::change_feed::{self, ChangeOperation};
@@ -54,11 +56,13 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use super::knowledge::{ArticleChunk, chunk_article};
+use super::tables::continued;
 use super::timeline::{self, NOT_OF_TIMELINE, TIMELINE_KINDS};
 use super::{
     DOCUMENT_ENTITY, PAGE_BREAK, POLYMORPHIC_CHILD_ENTITIES, document_attachment, index_value,
     indexable_attributes,
 };
+use crate::drain::{begin_write, log_failure};
 use crate::project::TEXT_VERSION;
 
 /// A passage to write and the file page it came from.
@@ -70,17 +74,24 @@ pub type PagedChunk = (ArticleChunk, Option<i32>);
 pub fn file_chunks(title: &str, text: &str, paged: bool, first_ordinal: i32) -> Vec<PagedChunk> {
     let mut out = Vec::new();
     let mut ordinal = first_ordinal;
+    let mut before = Cow::Borrowed("");
     for (index, page) in text.split(PAGE_BREAK).enumerate() {
-        if page.trim().is_empty() {
-            continue;
+        let whole = if paged {
+            continued(&before, page)
+        } else {
+            None
+        };
+        let page = whole.map_or(Cow::Borrowed(page), Cow::Owned);
+        if !page.trim().is_empty() {
+            let number = paged.then(|| i32::try_from(index + 1).unwrap_or(i32::MAX));
+            let body = record_body(&[("content".to_owned(), page.to_string())]);
+            for mut chunk in chunk_article(title, &body) {
+                chunk.ordinal = ordinal;
+                ordinal = ordinal.saturating_add(1);
+                out.push((chunk, number));
+            }
         }
-        let number = paged.then(|| i32::try_from(index + 1).unwrap_or(i32::MAX));
-        let body = record_body(&[("content".to_owned(), page.to_owned())]);
-        for mut chunk in chunk_article(title, &body) {
-            chunk.ordinal = ordinal;
-            ordinal = ordinal.saturating_add(1);
-            out.push((chunk, number));
-        }
+        before = page;
     }
     out
 }
@@ -241,7 +252,7 @@ pub async fn reindex_source(
         let next = i32::try_from(chunks.len()).unwrap_or(i32::MAX);
         chunks.extend(file_chunks(&title, text, format == "pdf", next));
     }
-    let mut tx = attome_db::tx::begin(db).await?;
+    let mut tx = begin_write(db).await?;
     let counts = write_chunks(&mut tx, entity, id, &owner, None, &chunks).await?;
     attome_db::tx::commit(tx).await?;
     Ok(counts)
@@ -254,7 +265,7 @@ pub(super) async fn write_items(
     kind: &str,
     items: &[timeline::Item],
 ) -> Result<(u64, u64), AppError> {
-    let mut tx = attome_db::tx::begin(db).await?;
+    let mut tx = begin_write(db).await?;
     let mut counts = (0, 0);
     for item in items {
         let chunks: Vec<PagedChunk> = item.passages.iter().map(|p| (p.clone(), None)).collect();
@@ -376,6 +387,7 @@ pub async fn drain_once(
                     applied = Some(event);
                 }
                 Err(error) => {
+                    log_failure(event, &error);
                     failed = Some(error);
                     break;
                 }
@@ -549,6 +561,26 @@ mod tests {
                 .iter()
                 .all(|(_, page)| page.is_none())
         );
+    }
+
+    /// A table that goes on over the page says there too what its columns are.
+    /// The sheets of a workbook are parted the same way, and are tables of
+    /// their own.
+    #[test]
+    fn a_table_of_a_file_goes_on_over_the_page() {
+        let rows = |from: usize| -> String {
+            let rows = (from..from + 40).map(|n| format!("Article {n} | {n}.50\n"));
+            rows.collect()
+        };
+        let text = format!("Item | Price\n{}{PAGE_BREAK}{}", rows(0), rows(40));
+        let with_names = |paged: bool| -> Vec<bool> {
+            file_chunks("Prices", &text, paged, 0)
+                .iter()
+                .map(|(chunk, _)| chunk.text_display.starts_with("Item | Price\nArticle"))
+                .collect()
+        };
+        assert_eq!(with_names(true), [true, true]);
+        assert_eq!(with_names(false), [true, false]);
     }
 
     #[test]

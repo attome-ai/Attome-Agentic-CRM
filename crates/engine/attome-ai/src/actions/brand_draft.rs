@@ -2,7 +2,7 @@
 //!
 //! `brand.draft_from_document` reads a theme's `guidelines_pdf` brand asset
 //! (B13-T4), takes its text with the document extractor
-//! (`attome_document::text_extract`, PDF literal strings) capped at
+//! (`attome_document::text_extract`) capped at
 //! [`MAX_TEXT_CHARS`], and asks the model for the theme tokens as JSON. The
 //! reply is parsed into `ThemeTokens` (colours checked as `#RRGGBB`); a
 //! reply that does not parse is the typed refusal [`BrandDraftError`], and
@@ -175,7 +175,7 @@ impl Action for BrandDraft {
             let raw = tokio::task::spawn_blocking(move || {
                 attome_document::text_extract::extract(
                     attome_document::text_extract::TextFormat::Pdf,
-                    &bytes,
+                    bytes,
                 )
             })
             .await

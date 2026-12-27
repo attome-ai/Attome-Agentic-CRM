@@ -148,7 +148,7 @@ pub async fn reindex_item(db: &PgPool, item_id: Uuid) -> Result<ReindexStats, Ap
     };
 
     let chunks = chunk_article(&title, body.as_deref().unwrap_or_default());
-    let mut tx = attome_db::tx::begin(db).await?;
+    let mut tx = crate::drain::begin_write(db).await?;
     let mut stats = ReindexStats::default();
 
     // Drop ordinals this projection no longer produces (an article that

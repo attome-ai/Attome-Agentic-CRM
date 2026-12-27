@@ -471,7 +471,7 @@ pub async fn run_drain_loop(state: EngineState, shutdown: impl std::future::Futu
                         // the next tick, and a dead loop is a silently freezing
                         // index. `metrics::INDEX_STALENESS` is what turns a
                         // persistent failure into an alert.
-                        tracing::error!(error = %e, "search drain tick failed; retrying next tick");
+                        tracing::error!(error = ?e, "search drain tick failed; retrying next tick");
                     }
                 }
                 if held_lock && let Some(client) = &embedder {

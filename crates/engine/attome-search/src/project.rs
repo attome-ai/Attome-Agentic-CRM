@@ -7,6 +7,8 @@
 //! the disagreement would surface as "some records aren't findable" long after
 //! anyone could connect it to the cause.
 
+use std::collections::HashSet;
+
 use sha2::{Digest, Sha256};
 
 use crate::lang::{normalize_ar, stem_ar, stem_en};
@@ -18,10 +20,11 @@ use crate::lang::{normalize_ar, stem_ar, stem_en};
 /// the column is written once per indexed record.
 pub const CONTENT_HASH_LEN: usize = 16;
 
-/// The version of the word rules in [`index_text`] and [`TSV_SQL`], stored on
-/// every indexed row (`text_version`).
+/// The version of the word rules in [`index_text`] and [`TSV_SQL`] and of how
+/// a text is cut into passages ([`crate::corpus::knowledge::chunk_article`]),
+/// stored on every indexed row (`text_version`).
 ///
-/// **Raise it whenever either one changes what it produces.** A row's words
+/// **Raise it whenever one of them changes what it produces.** A row's words
 /// and a query's words must come from the same rules, and a row is otherwise
 /// written again only when its record changes: without this, a record nobody
 /// edits would keep words the queries no longer ask for. The drain rewrites
@@ -29,7 +32,10 @@ pub const CONTENT_HASH_LEN: usize = 16;
 ///
 /// 1: words are cut at every character that is not a letter or a digit, and a
 /// title's words are stemmed like its text's and rank above them.
-pub const TEXT_VERSION: i16 = 1;
+///
+/// 2: a table is cut between its rows, with its first row in every passage, and
+/// a heading goes with what is under it. A row has every word of a long text.
+pub const TEXT_VERSION: i16 = 2;
 
 /// One record, projected into what the index stores.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,9 +48,10 @@ pub struct ProjectedRow {
     pub title_indexed: String,
     pub subtitle: Option<String>,
     /// The original body, kept verbatim for `ts_headline` — a snippet built
-    /// from normalized, stemmed text would show the user mangled words.
+    /// from normalized, stemmed text would show the user mangled words. Cut at
+    /// [`MAX_INDEXED_BODY_BYTES`]: a whole book there helps no one.
     pub body_display: String,
-    /// Normalized, stemmed, and truncated. See [`MAX_INDEXED_BODY_BYTES`].
+    /// Its words, normalized and stemmed ([`index_body`]).
     pub body_indexed: String,
     pub exact_keys: Vec<String>,
     pub content_hash: Vec<u8>,
@@ -58,10 +65,14 @@ pub struct ProjectedRow {
 /// every other record in that batch stops being indexed because of a document
 /// none of them have anything to do with.
 ///
-/// 512 KB leaves generous headroom: normalization and stemming can only
-/// shrink text, but the limit applies to the lexeme representation rather than
-/// the input, and the margin costs nothing worth measuring.
+/// The limit is on the words and their places, which take more room than the
+/// text: at worst, 512 KB of the shortest words there are, each a different one,
+/// become 917 KB.
 pub const MAX_INDEXED_BODY_BYTES: usize = 512 * 1024;
+
+/// How many words of a text PostgreSQL keeps the place of. It gives every
+/// later one the last of these places.
+const PLACED_WORDS: usize = 16_383;
 
 /// Prepares text for the index, or a query for matching it: normalizes it,
 /// cuts it into words and stems each one.
@@ -95,6 +106,33 @@ pub fn index_text(raw: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The words of a whole text, for the `tsvector`: as they stand for as long as
+/// PostgreSQL keeps their places, then each new one once. Written out in full
+/// the rest would say no more, and what stands late in a long file would be past
+/// [`MAX_INDEXED_BODY_BYTES`].
+fn index_body(text: &str) -> String {
+    let all = index_text(text);
+    if all.len() <= PLACED_WORDS {
+        return all;
+    }
+    let mut out = String::with_capacity(all.len().min(MAX_INDEXED_BODY_BYTES));
+    let mut seen = HashSet::new();
+    for (place, word) in all.split(' ').enumerate() {
+        let is_new = seen.insert(word);
+        if place >= PLACED_WORDS && !is_new {
+            continue;
+        }
+        if out.len() + 1 + word.len() > MAX_INDEXED_BODY_BYTES {
+            break;
+        }
+        if place > 0 {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
 }
 
 /// The words of a question that say what it is about, each prepared like the
@@ -288,7 +326,7 @@ pub fn project(
 ) -> ProjectedRow {
     let title_norm = normalize_ar(title);
     let title_indexed = index_text(truncate_for_index(title));
-    let body_indexed = index_text(truncate_for_index(body));
+    let body_indexed = index_body(body);
     let normalized_keys: Vec<String> = exact_keys.iter().map(|k| normalize_ar(k)).collect();
 
     let hash = content_hash(&[
@@ -303,7 +341,7 @@ pub fn project(
         title_norm,
         title_indexed,
         subtitle: subtitle.map(str::to_owned),
-        body_display: body.to_owned(),
+        body_display: truncate_for_index(body).to_owned(),
         body_indexed,
         exact_keys: normalized_keys,
         content_hash: hash,
@@ -393,10 +431,31 @@ mod tests {
 
         let row = project("t", None, &huge, vec![]);
         assert!(row.body_indexed.len() <= MAX_INDEXED_BODY_BYTES);
-        // body_display keeps the ORIGINAL, untruncated — `ts_headline` reads
-        // it, and a snippet from a truncated body would silently lose the
-        // matching passage.
-        assert_eq!(row.body_display.len(), huge.len());
+        assert_eq!(row.body_display, cut);
+    }
+
+    /// A book uses few words often. All of them are kept, wherever they stand;
+    /// only a text of nothing but new words runs out of room.
+    #[test]
+    fn a_word_late_in_a_long_text_is_kept() {
+        let page = "the pump house of the harbour, room 12 ".repeat(20_000);
+        let book = format!("{page} والفهرس appendix Zanzibar");
+        assert!(book.len() > MAX_INDEXED_BODY_BYTES);
+        let row = project("t", None, &book, vec![]);
+        assert!(row.body_indexed.ends_with(" room فهرس appendix zanzibar"));
+        let start = index_text("the pump house of the harbour, room 12 the pump");
+        assert!(row.body_indexed.starts_with(&start));
+        let words = row.body_indexed.split(' ').count();
+        assert_eq!(words, PLACED_WORDS + 3);
+
+        let short = "the pump and the pump";
+        assert_eq!(project("t", None, short, vec![]).body_indexed, short);
+
+        let new: Vec<String> = (0..200_000).map(|n| format!("x{n}")).collect();
+        let row = project("t", None, &new.join(" "), vec![]);
+        assert!(row.body_indexed.len() <= MAX_INDEXED_BODY_BYTES);
+        assert!(row.body_indexed.len() > MAX_INDEXED_BODY_BYTES - 8);
+        assert!(row.body_indexed.starts_with("x0 x1 x2 "));
     }
 
     /// The indexed text is normalized AND stemmed, from the same functions the

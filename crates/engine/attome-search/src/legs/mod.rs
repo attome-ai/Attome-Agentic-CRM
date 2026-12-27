@@ -110,6 +110,13 @@ pub trait SqlLeg: Send + Sync {
         false
     }
 
+    /// Where else it looks for the same. Of a record found in both places the
+    /// better find counts, as of one found by several items
+    /// ([`lists_items`](Self::lists_items)).
+    fn also(&self) -> Option<Box<dyn SqlLeg + '_>> {
+        None
+    }
+
     /// Pushes this leg's candidate-selecting SQL.
     ///
     /// **The builder arrives with nothing applied and leaves with the leg's
@@ -202,6 +209,13 @@ impl SqlLeg for Within<'_> {
     fn lists_items(&self) -> bool {
         self.leg.lists_items()
     }
+    fn also(&self) -> Option<Box<dyn SqlLeg + '_>> {
+        let among = self.among.clone();
+        Some(Box::new(Within {
+            leg: self.leg.also()?,
+            among,
+        }))
+    }
     fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         self.leg.push_candidates(qb);
         let (compared, entities) = match &self.among {
@@ -289,14 +303,24 @@ pub fn push_leg(
 ) {
     if visibility.is_unfiltered() {
         leg.push_candidates(qb);
-        return;
-    }
-    for (nth, part) in visibility.parts().into_iter().enumerate() {
-        if nth > 0 {
-            qb.push(" UNION ALL ");
+    } else {
+        for (nth, part) in visibility.parts().into_iter().enumerate() {
+            if nth > 0 {
+                qb.push(" UNION ALL ");
+            }
+            leg.push_candidates(qb);
+            visibility.push_part(qb, part, entity_name_col, record_id_col);
         }
-        leg.push_candidates(qb);
-        visibility.push_part(qb, part, entity_name_col, record_id_col);
+    }
+    if let Some(also) = leg.also() {
+        qb.push(" UNION ALL ");
+        push_leg(
+            qb,
+            also.as_ref(),
+            visibility,
+            entity_name_col,
+            record_id_col,
+        );
     }
 }
 
@@ -317,8 +341,9 @@ pub fn census(
     // caller from a record: this is how that begins. What else a part says is
     // `PolymorphicVisibility`'s affair, and its tests'.
     let not_denied = format!(" WHERE s.record_id = {record_id_col} AND ");
-    let selects = visibility.parts().len();
+    let parts = visibility.parts().len();
     for leg in legs {
+        let selects = parts * (1 + usize::from(leg.also().is_some()));
         let mut qb: QueryBuilder<Postgres> = QueryBuilder::new("");
         push_leg(&mut qb, *leg, visibility, entity_name_col, record_id_col);
         let found = qb.into_sql().matches(&not_denied).count();
@@ -454,6 +479,9 @@ mod tests {
             fn lists_items(&self) -> bool {
                 true
             }
+            fn also(&self) -> Option<Box<dyn SqlLeg + '_>> {
+                Some(Box::new(WellBehavedLeg))
+            }
             fn push_candidates(&self, qb: &mut QueryBuilder<'_, Postgres>) {
                 WellBehavedLeg.push_candidates(qb);
             }
@@ -475,11 +503,15 @@ mod tests {
             .expect("a limited leg carries visibility like any other");
 
         let sql = pushed(&leg, &vis);
-        let limit = sql
-            .find(" AND t.entity_logicalname = ANY(")
-            .expect("the limit");
-        assert!(sql.find(" WHERE ").unwrap() < limit, "{sql}");
-        assert!(limit < sql.find(SHARED).unwrap(), "{sql}");
+        let selects: Vec<&str> = sql.split(" UNION ALL ").collect();
+        assert_eq!(selects.len(), 2, "the leg and where else it looks: {sql}");
+        for select in selects {
+            let limit = select
+                .find(" AND t.entity_logicalname = ANY(")
+                .expect("the limit");
+            assert!(select.find(" WHERE ").unwrap() < limit, "{sql}");
+            assert!(limit < select.find(SHARED).unwrap(), "{sql}");
+        }
         assert!(!sql.contains("DROP TABLE"), "names are bound: {sql}");
 
         let but_one = Within {

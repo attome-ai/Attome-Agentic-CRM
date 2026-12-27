@@ -24,6 +24,7 @@
 
 pub mod faults;
 pub mod fixtures;
+pub mod search;
 
 use std::str::FromStr;
 

@@ -39,6 +39,7 @@
 pub mod knowledge;
 pub mod memory;
 pub mod record_chunks;
+pub(crate) mod tables;
 pub mod timeline;
 
 /// Polymorphic child entities (basic-units plan B-R1, U1): a note,
@@ -343,18 +344,11 @@ pub struct DocumentAttachment {
     pub text_allowed: bool,
 }
 
-/// A25-T6: whether a file held in `field` may have its text indexed: not when
-/// the field is read-gated (sensitive, or a confirmed Personal, Financial,
-/// Health or Secret label) or asks for encryption. A file with no labelled
-/// field is allowed. Pure.
+/// A25-T6: whether a file held in `field` may have its text indexed
+/// ([`AttrInfo::allows_file_text`]). A file with no labelled field is allowed.
+/// Pure.
 pub fn file_text_allowed(field: Option<&AttrInfo>) -> bool {
-    field.is_none_or(|a| {
-        !a.is_read_gated()
-            && a.options
-                .as_ref()
-                .and_then(|o| o.get("encryption"))
-                .is_none()
-    })
+    field.is_none_or(AttrInfo::allows_file_text)
 }
 
 /// A25-T6: a live document's parent record and text permission; `Ok(None)`
@@ -524,13 +518,11 @@ pub async fn project_record_in(
         let allowed = document_attachment(db, registry, record_id)
             .await?
             .is_some_and(|d| d.text_allowed);
-        // Cut to the index ceiling here too: the body is also stored verbatim
-        // for snippets, and a whole book there helps no one. Page breaks
-        // become spaces: the index has no pages.
+        // Page breaks become spaces: the index has no pages.
         let text = if allowed {
             document_text(db, record_id)
                 .await?
-                .map(|t| crate::project::truncate_for_index(&t).replace(PAGE_BREAK, " "))
+                .map(|t| t.replace(PAGE_BREAK, " "))
         } else {
             None
         };

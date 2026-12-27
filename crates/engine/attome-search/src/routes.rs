@@ -1083,7 +1083,7 @@ pub async fn execute_search_with(
             })
         })
         .collect();
-    let wanted = Wanted::new(&forms, &query.country);
+    let wanted = Wanted::new(&forms, &query.country).quoted(&required);
     let found_in = Listing {
         state,
         ctx,
@@ -1595,9 +1595,8 @@ impl<'a> Retrieval<'a> {
         qb.push_bind(ids);
         qb.push("::uuid[])");
         for phrase in self.required {
-            qb.push(" AND ( t.tsv @@ phraseto_tsquery('attome_search', ");
-            qb.push_bind(phrase.clone());
-            qb.push(")");
+            qb.push(" AND ( ");
+            push_says(&mut qb, phrase);
             if !self.timeline.is_empty() {
                 qb.push(
                     " OR EXISTS ( SELECT 1 FROM record_chunk c \
@@ -1613,9 +1612,8 @@ impl<'a> Retrieval<'a> {
             qb.push(" )");
         }
         for term in self.excluded {
-            qb.push(" AND NOT t.tsv @@ phraseto_tsquery('attome_search', ");
-            qb.push_bind(term.clone());
-            qb.push(")");
+            qb.push(" AND NOT ");
+            push_says(&mut qb, term);
         }
         self.visibility
             .push(&mut qb, "t.entity_logicalname", "t.record_id");
@@ -1633,6 +1631,26 @@ impl<'a> Retrieval<'a> {
         rows.retain(|row| kept.contains(&(row.0, row.1.clone())));
         Ok(rows)
     }
+}
+
+/// Pushes that the record `t` says `phrase` (in index form) in its title, its
+/// text or its file. Its row knows every word of them, and which stand together
+/// only near the beginning ([`crate::legs::stage1`]); its passages know the
+/// rest.
+fn push_says(qb: &mut sqlx::QueryBuilder<'_, sqlx::Postgres>, phrase: &str) {
+    qb.push("( t.tsv @@ phraseto_tsquery('attome_search', ");
+    qb.push_bind(phrase.to_owned());
+    qb.push(")");
+    if phrase.contains(' ') {
+        qb.push(
+            " OR EXISTS ( SELECT 1 FROM record_chunk c \
+               WHERE c.source_entity = t.entity_logicalname AND c.source_id = t.record_id \
+                 AND c.tsv @@ phraseto_tsquery('attome_search', ",
+        );
+        qb.push_bind(phrase.to_owned());
+        qb.push(") )");
+    }
+    qb.push(" )");
 }
 
 /// Drops the polymorphic child entities (`corpus::POLYMORPHIC_CHILD_ENTITIES`)

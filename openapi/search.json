@@ -3983,7 +3983,7 @@
           },
           "text": {
             "type": "string",
-            "description": "On one line, with `…` where something was left out. The passage of a\nnote or an email begins with its title."
+            "description": "On one line, with `…` where something was left out. A table has a line\nfor each row, its first row before the others. The passage of a note or\nan email begins with its title."
           },
           "written_at": {
             "type": [

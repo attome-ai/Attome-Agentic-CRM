@@ -428,6 +428,68 @@ async fn words_in_order_must_stand_together() {
     }
 }
 
+/// Which words stand together is kept with a row only for the beginning of a
+/// long text. Its passages say it for the rest, to the same people. A passage
+/// from the timeline of a record is not the record's own text.
+#[tokio::test]
+async fn words_in_order_are_found_far_back_in_a_long_text() {
+    const NONE: [Uuid; 0] = [];
+    let db = skip_if_no_db!(test_db().await);
+    let entity = format!("test_legs_{}", Uuid::now_v7().simple());
+    let record_id = Uuid::now_v7();
+    let last = "The harbour crane is repaired in spring.";
+    let text = format!("{} {last}", "The rent of the depot is paid. ".repeat(3_000));
+    let row = project("Lease", None, &text, Vec::new());
+    upsert_row(&db, &entity, record_id, &row, None, None, None)
+        .await
+        .expect("seed a long text");
+    let everyone = ctx(true, Vec::new());
+    let vis = PolymorphicVisibility::new(&everyone, &HashMap::new(), &HashSet::new(), None);
+    let find = async |query: &str| {
+        let leg = LexicalLeg::in_order(&index_text(query));
+        run_leg(&db, &leg, &vis, &entity).await
+    };
+    let seed_passage = async |source_entity: &str, source_id: Uuid, text: &str| {
+        sqlx::query(
+            "INSERT INTO record_chunk (entity_logicalname, record_id, source_entity, source_id, \
+                                       ordinal, text_display, tsv) \
+             VALUES ($1, $2, $3, $4, 0, $5, to_tsvector('attome_search', $6))",
+        )
+        .bind(&entity)
+        .bind(record_id)
+        .bind(source_entity)
+        .bind(source_id)
+        .bind(text)
+        .bind(index_text(text))
+        .execute(&db)
+        .await
+        .expect("seed a passage");
+    };
+
+    let every_word = LexicalLeg::all_words(&index_text("harbour crane spring"));
+    assert_eq!(
+        run_leg(&db, &every_word, &vis, &entity).await,
+        [record_id],
+        "its row has every word"
+    );
+    assert_eq!(
+        find("harbour crane").await,
+        NONE,
+        "and not which are together"
+    );
+    seed_passage("note", Uuid::now_v7(), last).await;
+    assert_eq!(find("harbour crane").await, NONE);
+    seed_passage(&entity, record_id, last).await;
+    assert_eq!(find("harbour crane").await, [record_id]);
+    assert_eq!(find("crane harbour").await, NONE);
+    assert_eq!(find("the rent of the depot").await, [record_id]);
+
+    let nobody = ctx(false, Vec::new());
+    let vis = PolymorphicVisibility::new(&nobody, &HashMap::new(), &HashSet::new(), None);
+    let leg = LexicalLeg::in_order(&index_text("harbour crane"));
+    assert_eq!(run_leg(&db, &leg, &vis, &entity).await, NONE);
+}
+
 /// The BusinessUnit fast tier admits an org-matched row — and only when the
 /// caller's depth on that entity is actually BusinessUnit.
 #[tokio::test]

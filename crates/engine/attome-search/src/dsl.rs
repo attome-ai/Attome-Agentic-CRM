@@ -33,9 +33,7 @@
 //! pagination. They are matched by word, as the search itself matches: a
 //! quoted phrase is its words together and in this order, whatever the case or
 //! the ending (`"compressor trips"` is in `the compressor trip`), and `-pump`
-//! leaves `Pumphouse` in. In a very long document a phrase is found in the
-//! first 16,000 words, as far as PostgreSQL keeps word positions; an excluded
-//! single word is found anywhere.
+//! leaves `Pumphouse` in.
 //!
 //! A phrase may also be in a note, an email or a task about the record. An
 //! excluded word in one of those takes only that one away and not the record:
