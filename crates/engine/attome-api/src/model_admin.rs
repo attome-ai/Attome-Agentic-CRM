@@ -1477,6 +1477,15 @@ struct CookedRelated {
     label: Option<String>,
     #[serde(default)]
     label_ar: Option<String>,
+    /// Its columns; empty for the ones its entity's list has.
+    #[serde(default)]
+    fields: Vec<Uuid>,
+    /// Typed in the form and saved with it.
+    #[serde(default)]
+    editable: bool,
+    /// Attributes of the form's record shown under the list.
+    #[serde(default)]
+    totals: Vec<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -1549,6 +1558,18 @@ pub(crate) struct FormPlanRelated {
     /// What it is called in Arabic; absent when `label` serves both.
     #[serde(skip_serializing_if = "Option::is_none")]
     label_ar: Option<String>,
+    /// The attributes of its records it shows, in order, by logical name;
+    /// absent for the columns their entity's list has.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    fields: Vec<String>,
+    /// Its records are typed in the form and saved with it. Absent when they
+    /// are not, or when the caller may not add and change them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    editable: bool,
+    /// The attributes of the form's own record shown under it, by logical
+    /// name, the last one its sum.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    totals: Vec<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1617,7 +1638,8 @@ struct AttributeRow {
 /// entity's records; a field the caller may not read is left out, and one
 /// it may not change, or sees only masked, is marked read-only. A section's
 /// lists of related records name the lookup each one follows; a list of
-/// records the caller may not read is left out.
+/// records the caller may not read is left out, and so are the columns and
+/// totals of a list the caller may not read.
 #[utoipa::path(
     get,
     path = "/api/v1/model/forms/{id}/plan",
@@ -1690,8 +1712,11 @@ async fn form_plan(
         .sections
         .iter()
         .flat_map(|s| {
-            let followed = s.related.iter().filter_map(|list| list.via);
-            s.fields.iter().copied().chain(followed)
+            let lists = s.related.iter().flat_map(|list| {
+                let shown = list.fields.iter().chain(&list.totals).copied();
+                list.via.into_iter().chain(shown)
+            });
+            s.fields.iter().copied().chain(lists)
         })
         .collect();
     let rows: Vec<AttributeRow> = sqlx::query_as(
@@ -1722,21 +1747,38 @@ async fn form_plan(
                     None => None,
                 };
                 let via = followed_lookup(&meta.attrs, form.entity, &entity, named)?;
-                let shown = !matches!(
-                    attome_security::field_gate::projection(
-                        &ctx,
-                        &meta.logicalname,
-                        via,
-                        meta.primary_name_attribute.as_deref(),
-                        attome_security::field_gate::Surface::Interactive,
-                    ),
-                    attome_core::field_mask::ColumnAccess::Hidden
-                );
-                shown.then(|| FormPlanRelated {
+                let shown = |attr: &AttrInfo| {
+                    !matches!(
+                        attome_security::field_gate::projection(
+                            &ctx,
+                            &meta.logicalname,
+                            attr,
+                            meta.primary_name_attribute.as_deref(),
+                            attome_security::field_gate::Surface::Interactive,
+                        ),
+                        attome_core::field_mask::ColumnAccess::Hidden
+                    )
+                };
+                let column = |id: &Uuid| {
+                    let name = &by_id.get(id)?.logicalname;
+                    let attr = meta.attrs.iter().find(|a| a.logicalname == *name)?;
+                    shown(attr).then(|| name.clone())
+                };
+                let total = |id: &Uuid| {
+                    let name = &by_id.get(id)?.logicalname;
+                    let access = access.get(name).copied().unwrap_or(FieldAccess::OPEN);
+                    access.shown.then(|| name.clone())
+                };
+                shown(via).then(|| FormPlanRelated {
                     entity: meta.logicalname.clone(),
                     via: via.logicalname.clone(),
                     label: written(list.label.as_ref()),
                     label_ar: written(list.label_ar.as_ref()),
+                    fields: list.fields.iter().filter_map(column).collect(),
+                    editable: list.editable
+                        && ctx.allows(&meta.logicalname, "create")
+                        && ctx.allows(&meta.logicalname, "update"),
+                    totals: list.totals.iter().filter_map(total).collect(),
                 })
             })
             .collect()

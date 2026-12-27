@@ -1,7 +1,7 @@
 //! The packs' ready-made roles can do the job they are named for, and no
-//! more: a sales representative keeps a deal from account to quote and sees
-//! nobody else's, a service agent opens tickets, a field technician works
-//! only the jobs assigned to them. Also the packs' own checks on what those
+//! more: a sales representative keeps a deal from account to quote, takes a
+//! line off a draft again and sees nobody else's, a service agent opens
+//! tickets, a field technician works only the jobs assigned to them. Also the packs' own checks on what those
 //! people type: a quote that expires before it starts, a contract that ends
 //! before it starts, a deal amount below zero, an invoice number used twice.
 
@@ -72,6 +72,16 @@ async fn read(app: &TestApp, user: &TestUser, entity: &str, id: Uuid) -> StatusC
     .0
 }
 
+async fn delete(app: &TestApp, user: &TestUser, entity: &str, id: Uuid) -> (StatusCode, Value) {
+    app.request_as(
+        &user.cookie,
+        Method::DELETE,
+        &format!("/api/v1/{entity}/{id}"),
+        None,
+    )
+    .await
+}
+
 fn is_hidden(status: StatusCode) -> bool {
     matches!(status, StatusCode::NOT_FOUND | StatusCode::FORBIDDEN)
 }
@@ -109,16 +119,58 @@ fn a_sales_representative_works_their_own_deal() {
             let status = read(&app, &other, entity, id).await;
             assert!(is_hidden(status), "{entity}: {status}");
         }
-        // A representative deletes nothing.
-        let (status, body) = app
-            .request_as(
-                &rep.cookie,
-                Method::DELETE,
-                &format!("/api/v1/account/{account}"),
-                None,
-            )
-            .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+        // They take a line off their own draft; nobody else's.
+        let product: Uuid = sqlx::query_scalar(
+            "INSERT INTO product (name, sku) VALUES ('Licence', $1) RETURNING id",
+        )
+        .bind(Uuid::now_v7().simple().to_string())
+        .fetch_one(app.db())
+        .await
+        .expect("a product");
+        let line = json!({
+            "quote_ref": quote, "product_ref": product, "quantity": 1, "unit_price": 10,
+        });
+        let line = made(&app, &rep, "quote_line", line).await;
+        let (status, body) = delete(&app, &other, "quote_line", line).await;
+        assert!(is_hidden(status), "another's line: {status} {body}");
+        let (status, body) = delete(&app, &rep, "quote_line", line).await;
+        assert!(status.is_success(), "their own line: {status} {body}");
+        assert!(is_hidden(read(&app, &rep, "quote_line", line).await));
+        // A representative deletes nothing else.
+        for (entity, id) in [("account", account), ("quote", quote)] {
+            let (status, body) = delete(&app, &rep, entity, id).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{entity}: {body}");
+        }
+    });
+}
+
+#[test]
+fn whoever_may_change_a_line_may_take_it_off() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        app.install_packs(&["crm", "sales"]).await;
+        let narrower: Vec<(String, String)> = sqlx::query_as(
+            "SELECT r.name, e.logicalname FROM role r \
+               CROSS JOIN entity_info e \
+               LEFT JOIN role_mm_entity_access a \
+                 ON a.role_ref = r.id AND a.entity_ref = e.id AND a.is_deleted = false \
+              WHERE r.name IN ('Sales Representative', 'Sales Manager') AND r.is_deleted = false \
+                AND e.logicalname IN ('quote_line', 'order_line') \
+                AND ((a.delete_access_level, a.delete_owner_visible) \
+                       IS DISTINCT FROM (a.write_access_level, a.write_owner_visible) \
+                     OR a.id IS NULL \
+                     OR NOT EXISTS (SELECT 1 FROM role_mm_privilege rp \
+                                      JOIN privilege p ON p.id = rp.privilege_ref \
+                                     WHERE rp.role_ref = r.id AND rp.is_deleted = false \
+                                       AND p.key = e.logicalname || '.delete'))",
+        )
+        .fetch_all(app.db())
+        .await
+        .expect("the roles' reach");
+        assert!(narrower.is_empty(), "{narrower:?}");
     });
 }
 

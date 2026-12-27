@@ -17,11 +17,11 @@ Each portal user has one open cart. It holds products and quantities only; price
 the cart is read and again at checkout. Checkout:
 
 1. re-prices every line for the account today, and refuses while a product is no longer on sale;
-2. writes a **draft** order for the account with one line per product, through the record engine as the
-   portal's **service user** (`webportal.service_user_ref`, which needs `order.create` and
-   `order_line.create`), the audit naming the portal user;
+2. writes a **draft** order for the account with one line per product, all of it or none, through the record
+   engine as the portal's **service user** (`webportal.service_user_ref`, which needs `order.create` and
+   `order_line.create`), the audit naming the portal user, and adds it up with VAT;
 3. closes the cart;
-4. when the total is above `commerce.approval_limit` (0, the default, means never), submits an approval
+4. when the total with VAT is above `commerce.approval_limit` (0, the default, means never), submits an approval
    request (`commerce.order_approval`) regarding the order. Staff confirm the order as usual once it is
    approved.
 

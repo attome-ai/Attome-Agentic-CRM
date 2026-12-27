@@ -98,8 +98,8 @@
     @if (f.modelChanged()) {
       <p class="notice" data-tone="warning" role="status" data-model-changed><i class="las la-info-circle" aria-hidden="true"></i>{{ 'xrmForm.modelChanged' | translate }}</p>
     }
-    <!-- A16-T4: the record changed on the server while this form was open. -->
-    <xrm-record-changed-banner [entity]="f.name()" [recordId]="f.id()" [rowVersion]="f.loadedVersion()" (reload)="f.reload()" />
+    <!-- A16-T4: the record changed on the server while this form was open. With nobody typing it is simply read again. -->
+    <xrm-record-changed-banner [entity]="f.name()" [recordId]="f.id()" [rowVersion]="f.loadedVersion()" [quiet]="atRest()" (reload)="f.reload()" />
     <!-- M36 (D-473): what is likely to become of it; nothing until there is a prediction. -->
     <xrm-prediction-banner [entity]="f.name()" [recordId]="f.id()" [labelOf]="labelOf" />
     <!-- D-432 / A15: a save refused or warned as a likely duplicate, and open candidates. -->
@@ -164,7 +164,7 @@
 
     <ng-content select="[xrmOperations]" />
 
-    <xrm-tab-strip [tabs]="tabs()" [active]="f.activeTab()" [idPrefix]="idPrefix()" [unsaved]="f.dirty()"
+    <xrm-tab-strip [tabs]="tabs()" [active]="f.activeTab()" [idPrefix]="idPrefix()" [unsaved]="f.unsaved()"
                    [label]="'xrmForm.sections' | translate: { name: schema.name }" (chosen)="f.selectTab($event)" />
 
     <!-- The form's own tabs (<ng-template xrmTab="…">), stamped only now that the schema has loaded.

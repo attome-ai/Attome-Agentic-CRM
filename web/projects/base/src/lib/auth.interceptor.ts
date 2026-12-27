@@ -146,7 +146,7 @@ function renewPortalSession(portal: string, url: string, next: HttpHandlerFn): O
  * A 401 from such an origin is likewise not this session's problem, so those
  * requests skip the refresh-and-retry path below too.
  */
-function isAppRequest(reqUrl: string, apiUrl: string): boolean {
+export function isAppRequest(reqUrl: string, apiUrl: string): boolean {
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(reqUrl)) return true;
   try {
     const base = typeof location !== 'undefined' ? location.href : undefined;

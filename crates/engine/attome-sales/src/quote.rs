@@ -329,6 +329,31 @@ pub struct QuoteRepriced {
     pub row_version: i64,
 }
 
+/// Writes what was done to a quote in the transaction that did it.
+async fn audited(
+    tx: &mut attome_db::Tx<'_>,
+    state: &EngineState,
+    ctx: &SecurityContext,
+    quote: Uuid,
+    event: &'static str,
+    comment: String,
+) -> Result<(), AppError> {
+    attome_audit::write_business_event_in_tx(
+        tx,
+        &attome_audit::audit_service(state),
+        attome_audit::BusinessEvent::new(
+            "quote",
+            quote,
+            attome_audit::AuditOperation::Update,
+            event,
+            ctx.user_id,
+        )
+        .comment(comment),
+    )
+    .await
+    .map(drop)
+}
+
 /// Prices every line of a draft quote again and writes its totals.
 pub async fn reprice(
     state: &EngineState,
@@ -404,6 +429,7 @@ pub async fn reprice(
             ),
         ));
     }
+    let comment = format!("{} of {} line(s)", changes.len(), lines.len());
     for (id, version, price) in changes {
         // The line works its amounts out from its price as it is saved.
         update_one_as(
@@ -423,6 +449,7 @@ pub async fn reprice(
     }
     let settled = settle(&mut tx, state, &Quote, quote, Some(ctx.user_id)).await?;
     let sums = crate::line_totals::quote_sums(&mut tx, quote).await?;
+    audited(&mut tx, state, ctx, quote, "sales.quote.repriced", comment).await?;
     attome_db::tx::commit(tx).await?;
     Ok(QuoteRepriced {
         quote_id: quote,
@@ -639,6 +666,16 @@ pub async fn make_primary(
         Some(ctx.user_id),
         if_match,
         MutationMode::Strict,
+    )
+    .await?;
+    let comment = format!("opportunity {deal}");
+    audited(
+        &mut tx,
+        state,
+        ctx,
+        quote,
+        "sales.quote.primary_set",
+        comment,
     )
     .await?;
     attome_db::tx::commit(tx).await?;

@@ -2026,7 +2026,12 @@ pub fn register_engines(
         });
     // D24-T7: a new account or lead queues its enrichment rules.
     let builder = builder.register_record_hook(attome_sales::enrichment::rules::EnrichOnCreate);
-    let builder = builder.register_record_hook(attome_sales::line_totals::TotalsFollowLines);
+    // A document's totals follow its lines, however those were written.
+    use attome_records::document_totals::TotalsFollowLines;
+    let builder = builder
+        .register_record_hook(TotalsFollowLines(attome_sales::line_totals::Quote))
+        .register_record_hook(TotalsFollowLines(attome_sales::line_totals::Order))
+        .register_record_hook(TotalsFollowLines(attome_billing::invoice_lines::Invoice));
     // Y10-T2: published extensions, at each record write hook stage.
     attome_api::extension_hooks::ExtensionHooks::all()
         .into_iter()

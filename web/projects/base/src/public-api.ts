@@ -63,6 +63,7 @@ export type { Branding }                   from './lib/brand.service';
 export { CurrencyService }                 from './lib/currency.service';
 export { amountStep, formatAmount }        from './lib/currency.service';
 export type { CurrencyInfo }               from './lib/currency.service';
+export { Exact }                           from './lib/exact';
 export { newId }                           from './lib/new-id';
 export { saveFile }                        from './lib/save-file';
 export { asciiDigits, plainCode }          from './lib/digits';

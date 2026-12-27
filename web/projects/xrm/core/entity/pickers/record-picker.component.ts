@@ -20,7 +20,7 @@ import { RecordSearch } from './record-search';
   providers: [choosesValue(() => RecordPickerComponent)],
   template: `
     <base-combo remote [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="name()" [loading]="loading()"
-                [disabled]="isDisabled()" [required]="required()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
+                [disabled]="isDisabled()" [required]="required()" [invalid]="invalid()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
                 [placeholder]="placeholder() || ((entity() === person ? 'pickers.person' : 'pickers.record') | translate)"
                 (searched)="look($event)" (chosen)="chosen.emit($event)" />
   `,
@@ -35,6 +35,7 @@ export class RecordPickerComponent extends ChoosesValue {
   /** Only records these conditions let through. */
   readonly only = input<readonly ListFilter[]>([]);
   readonly required = input(false, { transform: booleanAttribute });
+  readonly invalid = input(false);
   readonly placeholder = input('');
   readonly label = input('');
   readonly inputId = input('');

@@ -38,6 +38,17 @@
 //! the form; `via` may be left out when the entity has one lookup to it. A
 //! list without a `label` is called what its entity is called.
 //!
+//! ```json
+//! { "entity": "<entity id>", "via": "<attribute id>", "editable": true,
+//!   "fields": ["<attribute id>", ...], "totals": ["<attribute id>", ...] }
+//! ```
+//!
+//! `fields` are the list's columns, attributes of its own entity; without
+//! them it has the columns its entity's list has. An `editable` list is typed
+//! in the form and saved with it, as a quote's lines are. `totals` are
+//! attributes of the record on the form, shown under the list, the last one
+//! as its sum.
+//!
 //! A tab, a section and a related list may carry `label_ar`, what it is
 //! called in Arabic. Without it the `label` shows in every language; a pack
 //! writes a catalogue key there, which has both.
@@ -78,6 +89,8 @@ const COMPONENT: KindName = KindName("component");
 const RECORD_TYPE: KindName = KindName("record_type");
 
 const TOP_KEYS: [&str; 5] = ["entity", "sections", "tabs", "form_kind", "targeting"];
+/// The most columns a related list has, and the most totals under it.
+pub const MAX_LIST_FIELDS: usize = 20;
 const SECTION_KEYS: [&str; 7] = [
     "label",
     "label_ar",
@@ -202,6 +215,46 @@ pub fn scaffold_form(entity: Uuid, fields: &[ScaffoldField]) -> Value {
     })
 }
 
+/// A related list: its entity, the lookup it follows, its columns, whether it
+/// is typed in the form, and the totals under it.
+fn check_related(list: &Value, path: &str, issues: &mut Vec<Issue>) {
+    check_arabic_label(list, path, issues);
+    if uuid_at(&list["entity"]).is_none() {
+        issues.push(Issue::new(
+            format!("{path}/entity"),
+            "required",
+            "a related list names its entity by id",
+        ));
+    }
+    if !list["via"].is_null() && uuid_at(&list["via"]).is_none() {
+        issues.push(Issue::new(
+            format!("{path}/via"),
+            "not_an_attribute_id",
+            "a related list names the lookup it follows by attribute id",
+        ));
+    }
+    if !list["editable"].is_null() && !list["editable"].is_boolean() {
+        issues.push(Issue::new(
+            format!("{path}/editable"),
+            "not_a_boolean",
+            "a related list is `editable` or not",
+        ));
+    }
+    for (key, what) in [
+        ("fields", "a related list's fields"),
+        ("totals", "a related list's totals"),
+    ] {
+        check_uuid_list(&list[key], &format!("{path}/{key}"), what, issues);
+        if list[key].as_array().map_or(0, Vec::len) > MAX_LIST_FIELDS {
+            issues.push(Issue::new(
+                format!("{path}/{key}"),
+                "limit_exceeded",
+                format!("{what} are at most {MAX_LIST_FIELDS}"),
+            ));
+        }
+    }
+}
+
 fn check_uuid_list(doc: &Value, path: &str, what: &str, issues: &mut Vec<Issue>) {
     match doc {
         Value::Null => {}
@@ -280,21 +333,7 @@ fn check_section(section: &Value, path: &str, issues: &mut Vec<Issue>) -> usize 
         Value::Null => {}
         Value::Array(lists) => {
             for (i, list) in lists.iter().enumerate() {
-                check_arabic_label(list, &format!("{path}/related/{i}"), issues);
-                if uuid_at(&list["entity"]).is_none() {
-                    issues.push(Issue::new(
-                        format!("{path}/related/{i}/entity"),
-                        "required",
-                        "a related list names its entity by id",
-                    ));
-                }
-                if !list["via"].is_null() && uuid_at(&list["via"]).is_none() {
-                    issues.push(Issue::new(
-                        format!("{path}/related/{i}/via"),
-                        "not_an_attribute_id",
-                        "a related list names the lookup it follows by attribute id",
-                    ));
-                }
+                check_related(list, &format!("{path}/related/{i}"), issues);
             }
         }
         _ => issues.push(Issue::new(
@@ -384,7 +423,10 @@ impl Kind for FormKind {
                             "entity": { "type": "string", "format": "uuid" },
                             "via": { "type": "string", "format": "uuid" },
                             "label": { "type": "string" },
-                            "label_ar": { "type": "string" }
+                            "label_ar": { "type": "string" },
+                            "fields": ids,
+                            "editable": { "type": "boolean" },
+                            "totals": ids
                         }
                     }
                 },
@@ -601,6 +643,11 @@ impl Kind for FormKind {
             for list in section["related"].as_array().into_iter().flatten() {
                 push(ENTITY, uuid_at(&list["entity"]));
                 push(ATTRIBUTE, uuid_at(&list["via"]));
+                for key in ["fields", "totals"] {
+                    for field in list[key].as_array().into_iter().flatten() {
+                        push(ATTRIBUTE, uuid_at(field));
+                    }
+                }
             }
             for component in section["components"].as_array().into_iter().flatten() {
                 push(COMPONENT, uuid_at(&component["component"]));
@@ -739,6 +786,38 @@ mod tests {
             issues.iter().any(|i| i.path == "/sections/0/related/0/via"),
             "{issues:?}"
         );
+    }
+
+    #[test]
+    fn a_related_list_is_typed_in_the_form_with_its_columns_and_totals() {
+        let [entity, lines, via, price, total] = [(); 5].map(|()| Uuid::now_v7().to_string());
+        let mut doc = json!({ "entity": entity, "sections": [
+            { "label": "Lines", "fields": [], "related": [
+                { "entity": lines, "via": via, "editable": true,
+                  "fields": [price], "totals": [total] } ] } ] });
+        assert!(FormKind.validate_shape(&doc).is_ok());
+        // Every attribute it shows is a reference, so removing one is noticed.
+        let refs = FormKind.references(&doc);
+        for id in [&via, &price, &total] {
+            assert!(
+                refs.iter()
+                    .any(|r| r.target.kind == ATTRIBUTE && r.target.id.to_string() == *id),
+                "{id} in {refs:?}"
+            );
+        }
+        let list = &mut doc["sections"][0]["related"][0];
+        list["editable"] = json!("yes");
+        list["fields"] = json!(["unit_price"]);
+        list["totals"] = json!(vec![total; MAX_LIST_FIELDS + 1]);
+        let issues = FormKind.validate_shape(&doc).unwrap_err();
+        let paths: Vec<&str> = issues.iter().map(|i| i.path.as_str()).collect();
+        for expected in ["editable", "fields/0", "totals"] {
+            let expected = format!("/sections/0/related/0/{expected}");
+            assert!(
+                paths.contains(&expected.as_str()),
+                "{expected} in {paths:?}"
+            );
+        }
     }
 
     #[test]

@@ -19,10 +19,16 @@ Tax rates are the regions pack's `region_tax_rate` (country, category, rate, eff
 
 ## Draft, issue, locked
 
-- `POST /api/v1/billing/invoices/{id}/recompute` prices a draft's lines with the rate in force on
-  the supply date (else the issue date, else today) and stores line and invoice totals, rounded per
-  line in the currency's minor units, then summed. It needs `invoice.update` and
-  `invoice_line.update`.
+- A draft always shows what issuing it would charge. A line works out its VAT rate, VAT and total as it
+  is saved, with the rate in force on the supply date (else the issue date, else today), rounded per
+  line in the currency's minor units; what a caller sends for them is replaced. A line without a VAT
+  category takes its product's, else `standard`. A moment later the invoice's totals follow, also
+  after a line is deleted or restored, and a change of the currency or the date works every line out
+  again. `GET /api/v1/billing/vat-rates?day=` answers the rate of each VAT category on a day.
+- `POST /api/v1/billing/invoices/{id}/recompute` does the same at once, for lines that came another
+  way. It needs `invoice.update` and `invoice_line.update`.
+- An invoice mirrored from another system (`source` `external_mirror`) and what an import loads keep
+  the amounts they had there.
 - `POST /api/v1/billing/invoices/{id}/issue` (`billing.issue`) numbers a draft
   `{series}-{year}-{000001}` (series `INV`, credit notes `CRN`, debit notes `DBN`, deposits `DEP`,
   or the invoice's own `series_key`) under a per-series lock, so numbers are gap-free: a draft has
@@ -30,8 +36,9 @@ Tax rates are the regions pack's `region_tax_rate` (country, category, rate, eff
   the payment terms, locks the lines and writes the ledger posting row. Above
   `billing.issue_approval_threshold` it opens a `billing.issue` approval instead. A pro forma
   invoice is never issued (`409`); convert it with `POST …/{id}/convert-pro-forma`.
-- After issue, editing the invoice's buyer, dates, number or amounts, or any line, is refused by the
-  pack's business rules. Payment fields are the engine's only.
+- After issue, editing the invoice's buyer, dates, number or amounts is refused by the pack's business
+  rules, adding, changing or deleting a line and deleting the invoice by the engine: correct it with a
+  credit or debit note. Payment fields are the engine's only.
 
 ## After issue
 
@@ -91,7 +98,8 @@ The ETA module is a library for now: the billing issue step does not call it yet
 ## Requests and schedules
 
 `POST /api/v1/billing/invoice-requests` (`billing.issue`) stores an invoice another feature asks
-for, once per `source_kind` and `idempotency_key`. Every five minutes the pending requests become
+for, once per `source_kind` and `idempotency_key`. A line has a description, a quantity, a price, and
+optionally a `discount` (an amount), a `vat_category` and a product. Every five minutes the pending requests become
 drafts, created as the person who asked: one per request, or one per currency and day for an
 account with `billing_group_invoices`. Daily, each enabled schedule whose `next_run` has come is
 copied into a draft (once per period) and moves on.

@@ -613,6 +613,8 @@ export const EVENTS: Record<string, Words> = {
   callintel_recording_played: ['Recording of a call played', 'تشغيل تسجيل مكالمة'],
   quote_discount_approval: ['Discount on a quote sent for approval', 'إرسال خصم عرض سعر للموافقة'],
   quote_guest_link_created: ['Link to a quote created', 'إنشاء رابط لعرض سعر'],
+  sales_quote_repriced: ['Quote priced again', 'إعادة تسعير عرض سعر'],
+  sales_quote_primary_set: ['Primary quote chosen', 'اختيار عرض السعر الرئيسي'],
   quote_accepted_online: ['Quote accepted by the customer', 'قبول العميل لعرض السعر'],
   quote_rejected_online: ['Quote declined by the customer', 'رفض العميل لعرض السعر'],
   win_loss_buyer_feedback_requested: ['Buyer asked why they decided', 'سؤال المشتري عن سبب قراره'],

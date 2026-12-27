@@ -779,8 +779,8 @@ fn records_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "commerce.approval_limit",
-            "The order total above which a portal checkout asks for approval before staff confirm \
-         the order (F7-T1). 0 by default: no approval is asked.",
+            "The order total, with VAT, above which a portal checkout asks for approval before staff \
+         confirm the order (F7-T1). 0 by default: no approval is asked.",
             || json!({"type": "number", "minimum": 0}),
             &[SettingScope::Deployment],
             false,

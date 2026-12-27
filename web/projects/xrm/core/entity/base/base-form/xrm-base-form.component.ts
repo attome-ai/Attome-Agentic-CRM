@@ -6,7 +6,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { LangService, TranslatePipe, UnsavedWork } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
-import { isRecordTab } from '@attome/xrm/core/entity/data';
+import { RECORD_PAGE, isRecordTab, type RecordPage } from '@attome/xrm/core/entity/data';
 import { FieldInputComponent, FieldValueComponent } from '@attome/xrm/core/entity/fields';
 import {
   ConflictDialogComponent, RecordTagsComponent, XRM_FIELD_POLICY, actionAllowed, type Outcome, type XrmFieldPolicy,
@@ -64,7 +64,8 @@ import { XrmTabDirective } from './xrm-tab.directive';
  * every projected `attome-field-input` and `*xrmFieldVisible` hides or locks
  * itself. Content projected into this element resolves its providers
  * (`providers`, not `viewProviders`), as it already resolves the
- * `FormGroupDirective` on this element.
+ * `FormGroupDirective` on this element. `RECORD_PAGE` is the host form itself,
+ * for what is saved with the record without being one of its fields.
  */
 @Component({
   selector: 'xrm-base-form',
@@ -78,7 +79,7 @@ import { XrmTabDirective } from './xrm-tab.directive';
   ],
   styleUrl: './xrm-base-form.component.css',
   templateUrl: './xrm-base-form.component.html',
-  providers: [{ provide: XRM_FIELD_POLICY, useFactory: fieldPolicyOfBaseForm }],
+  providers: [{ provide: XRM_FIELD_POLICY, useFactory: fieldPolicyOfBaseForm }, { provide: RECORD_PAGE, useFactory: pageOfBaseForm }],
 })
 export class XrmBaseFormComponent {
   protected readonly lang = inject(LangService);
@@ -124,7 +125,7 @@ export class XrmBaseFormComponent {
   /** A saved record nobody is changing. */
   protected readonly atRest = computed(() => {
     const form = this.form();
-    return form.isEdit() && !form.editing() && !form.dirty();
+    return form.isEdit() && !form.editing() && !form.unsaved();
   });
 
   private readonly shown = (field: string): boolean => !this.form().isHidden(field);
@@ -209,7 +210,7 @@ export class XrmBaseFormComponent {
    * someone is typing. Their next save then meets the ordinary conflict
    * dialog instead of losing what they typed. */
   protected readAgain(): void {
-    if (!this.form().dirty()) this.form().reload();
+    if (!this.form().unsaved()) this.form().reload();
   }
 
   private showFirstFault(): void {
@@ -239,6 +240,12 @@ export class XrmBaseFormComponent {
   private afterRender(then: () => void): void {
     afterNextRender(then, { injector: this.injector });
   }
+}
+
+/** The host form, read lazily: it is bound after its parts exist. */
+function pageOfBaseForm(): () => RecordPage {
+  const host = inject(XrmBaseFormComponent);
+  return () => host.form();
 }
 
 /** The host form's business-rule state, read lazily so every call tracks its signals. */

@@ -15,8 +15,10 @@
 //!   0374); a line holds a product and a quantity only, never a price.
 //! - **Checkout** re-prices every line for the account today (a product no
 //!   longer on sale refuses the checkout), writes a `draft` order and its
-//!   lines through the record engine as the service user, the audit naming
-//!   the portal user, and closes the cart. When the order's total is above
+//!   lines through the record engine as the service user, all or none, the
+//!   audit naming the portal user, and closes the cart. The order's VAT and
+//!   totals are worked out as any order's are ([`crate::line_prices`],
+//!   [`crate::line_totals`]). When its total is above
 //!   [`APPROVAL_LIMIT_SETTING`] (0, the default, means never) an approval
 //!   request (`commerce.order_approval`, regarding the order) is submitted,
 //!   and staff confirm the order once it is approved.
@@ -28,7 +30,10 @@
 
 use std::str::FromStr;
 
+use attome_billing::tax::{minor_units, round};
 use attome_core::EngineState;
+use attome_records::document_totals::follow;
+use attome_records::money::number_of;
 use attome_server::security::SecurityContext;
 use attome_types::AppError;
 use chrono::Utc;
@@ -38,8 +43,8 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::price_resolution::{PriceRequest, resolve};
-use crate::quote::{line_total, load_price_inputs};
+use crate::line_totals::Order;
+use crate::quote::{dec, unit_price};
 
 /// The setting that opens the shop (off by default).
 pub const ENABLED_SETTING: &str = "commerce.enabled";
@@ -216,7 +221,7 @@ pub struct ShopOrder {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct CheckedOut {
     pub order_id: Uuid,
-    /// What the order comes to after offers.
+    /// What the order comes to after offers, with VAT.
     pub total: String,
     /// What the offers took off (F8-T6).
     pub discount_total: String,
@@ -260,25 +265,9 @@ pub(crate) async fn price(
     currency: &str,
     quantity: Decimal,
 ) -> Result<Option<Decimal>, AppError> {
-    let mut tx = attome_db::tx::begin(&state.base.db).await?;
-    let inputs = load_price_inputs(&mut tx, account, product, currency).await?;
-    tx.rollback().await.map_err(AppError::internal)?;
-    let request = PriceRequest {
-        currency: currency.to_owned(),
-        date: Utc::now().date_naive(),
-        quantity,
-        unit: None,
-        default_unit: inputs.default_unit,
-        account_price_list: None,
-    };
-    Ok(resolve(
-        &request,
-        &inputs.account_prices,
-        &[],
-        &inputs.lists,
-        &inputs.factors,
-    )
-    .map(|p| p.price))
+    let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+    let found = unit_price(&mut conn, account, product, currency, quantity).await?;
+    Ok(found.map(|p| p.price))
 }
 
 /// The products on sale to `account`, priced for one.
@@ -350,6 +339,7 @@ pub async fn cart(state: &EngineState, portal_user: Uuid, account: Uuid) -> Resu
     .map_err(AppError::internal)?;
     let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
     let on_sale = visible_products(state, None, Some(ids.as_slice())).await?;
+    let places = minor_units(&currency);
     let mut lines = Vec::with_capacity(rows.len());
     let mut total = Decimal::ZERO;
     let mut ok = !rows.is_empty();
@@ -360,7 +350,9 @@ pub async fn cart(state: &EngineState, portal_user: Uuid, account: Uuid) -> Resu
             Some(_) => price(state, Some(account), product, &currency, qty).await?,
             None => None,
         };
-        let line = unit.map(|u| line_total(qty, u, Decimal::ZERO));
+        // As the order will have them: a price is what the currency can pay.
+        let unit = unit.map(|u| round(u, places));
+        let line = unit.map(|u| round(qty * u, places));
         match line {
             Some(l) => total += l,
             None => ok = false,
@@ -469,6 +461,60 @@ pub async fn orders(state: &EngineState, account: Uuid) -> Result<Vec<ShopOrder>
     .map_err(AppError::internal)
 }
 
+/// Gives a claimed cart back, so the buyer can try again.
+async fn reopen(state: &EngineState, cart: Uuid) -> Result<(), AppError> {
+    sqlx::query("UPDATE commerce_cart SET status = 'open' WHERE id = $1")
+        .bind(cart)
+        .execute(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+    Ok(())
+}
+
+/// What makes a written order the cart's: its totals, its coupon used, the
+/// cart closed on it and the audit entry. Answers what the order comes to.
+async fn close_on(
+    state: &EngineState,
+    ctx: &SecurityContext,
+    cart: Uuid,
+    order: Uuid,
+    coupon: Option<(&str, Option<Uuid>)>,
+    comment: String,
+) -> Result<Decimal, AppError> {
+    follow(state, &Order, order, Some(ctx.user_id)).await?;
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    if let Some((code, contact)) = coupon {
+        crate::promotion::redeem_coupon(&mut tx, code, order, contact).await?;
+    }
+    sqlx::query("UPDATE commerce_cart SET order_id = $2 WHERE id = $1")
+        .bind(cart)
+        .bind(order)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
+    let total: Option<String> =
+        sqlx::query_scalar("SELECT grand_total::text FROM \"order\" WHERE id = $1")
+            .bind(order)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(AppError::internal)?;
+    attome_audit::write_business_event_in_tx(
+        &mut tx,
+        &attome_audit::audit_service(state),
+        attome_audit::BusinessEvent::new(
+            "order",
+            order,
+            attome_audit::AuditOperation::Create,
+            "sales.order.created",
+            ctx.user_id,
+        )
+        .comment(comment),
+    )
+    .await?;
+    attome_db::tx::commit(tx).await?;
+    Ok(dec(total).normalize())
+}
+
 /// Turns the portal user's open cart into a draft order for `account`, as
 /// the portal's service user `ctx` for `behalf`, with the live offers and
 /// `coupon` (for `contact`'s per-customer limit) applied.
@@ -492,15 +538,14 @@ pub async fn checkout(
             "a product in the cart is no longer on sale; remove it first".into(),
         ));
     }
-    let subtotal = Decimal::from_str(&priced.total).unwrap_or(Decimal::ZERO);
-    let dec = |s: Option<&str>| s.and_then(|s| Decimal::from_str(s).ok());
+    let subtotal = dec(Some(priced.total.clone()));
     let priced_lines: Vec<crate::promotion::PricedLine> = priced
         .lines
         .iter()
         .map(|line| crate::promotion::PricedLine {
             product: line.product_id,
-            quantity: dec(Some(line.quantity.as_str())).unwrap_or(Decimal::ZERO),
-            unit_price: dec(line.unit_price.as_deref()).unwrap_or(Decimal::ZERO),
+            quantity: dec(Some(line.quantity.clone())),
+            unit_price: dec(line.unit_price.clone()),
         })
         .collect();
     let now = Utc::now();
@@ -518,7 +563,6 @@ pub async fn checkout(
     }
     let discounts = crate::promotion::price_offers(&offers, &priced_lines, Decimal::ZERO, now);
     let discount_total: Decimal = discounts.iter().map(|d| d.amount).sum();
-    let total = (subtotal - discount_total).max(Decimal::ZERO);
     // Claim the cart first, so two checkouts cannot both order it.
     let claimed = sqlx::query(
         "UPDATE commerce_cart SET status = 'ordered', updated_at = now() \
@@ -532,116 +576,86 @@ pub async fn checkout(
         return Err(AppError::Conflict("the cart is being checked out already"));
     }
     let head = json!({
-        "name": format!("Portal order {}", Utc::now().format("%Y-%m-%d")),
+        "name": format!("Portal order {}", now.format("%Y-%m-%d")),
         "status": "draft",
-        "ordered_on": Utc::now().date_naive(),
+        "ordered_on": now.date_naive(),
         "account_ref": account,
         "currency": priced.currency,
     });
-    let mut head = head;
-    head["subtotal"] = crate::order::number(&priced.total).unwrap_or(Value::Null);
-    head["discount_total"] =
-        crate::order::number(&discount_total.to_string()).unwrap_or(Value::Null);
-    head["grand_total"] = crate::order::number(&total.to_string()).unwrap_or(Value::Null);
-    let written = async {
-        let (order, _) =
-            attome_records::entity_crud::create_record_for(state, ctx, ctx.user_id, "order", head)
-                .await?;
-        for line in &priced.lines {
-            let mine: Vec<&crate::promotion::Discount> = discounts
+    let lines: Vec<Value> = priced_lines
+        .iter()
+        .map(|line| {
+            let mut mine = discounts
                 .iter()
-                .filter(|d| d.product == Some(line.product_id))
-                .collect();
-            let off: Decimal = mine.iter().map(|d| d.amount).sum();
-            let gross = dec(line.line_total.as_deref()).unwrap_or(Decimal::ZERO);
+                .filter(|d| d.product == Some(line.product))
+                .peekable();
+            let promotion = mine.peek().map(|d| d.promotion);
+            let off: Decimal = mine.map(|d| d.amount).sum();
             let mut body = json!({
-                "order_ref": order,
-                "product_ref": line.product_id,
-                "quantity": crate::order::number(&line.quantity),
-                "unit_price": line.unit_price.as_deref().and_then(crate::order::number),
-                "line_total": crate::order::number(&(gross - off).max(Decimal::ZERO).to_string()),
+                "product_ref": line.product,
+                "quantity": number_of(line.quantity),
+                "unit_price": number_of(line.unit_price),
             });
             if !off.is_zero() {
-                body["discount_amount"] =
-                    crate::order::number(&off.to_string()).unwrap_or(Value::Null);
-                body["promotion_ref"] = json!(mine[0].promotion);
+                body["discount_amount"] = number_of(off);
+                body["promotion_ref"] = json!(promotion);
             }
-            attome_records::entity_crud::create_record_for(
-                state,
-                ctx,
-                ctx.user_id,
-                "order_line",
-                body,
-            )
-            .await?;
-        }
-        Ok::<Uuid, AppError>(order)
-    }
+            body
+        })
+        .collect();
+    let written = attome_records::entity_crud::create_with_lines(
+        state,
+        ctx,
+        "order",
+        head,
+        "order_line",
+        "order_ref",
+        lines,
+    )
     .await;
     let order = match written {
         Ok(order) => order,
         Err(error) => {
-            // Give the cart back so the buyer can try again.
-            sqlx::query("UPDATE commerce_cart SET status = 'open' WHERE id = $1")
-                .bind(cart_id)
-                .execute(&state.base.db)
-                .await
-                .map_err(AppError::internal)?;
+            reopen(state, cart_id).await?;
             return Err(error);
         }
     };
-    let mut tx = attome_db::tx::begin(&state.base.db).await?;
-    if let Some(code) = coupon
-        && let Err(error) = crate::promotion::redeem_coupon(&mut tx, code, order, contact).await
-    {
-        drop(tx);
-        // The coupon is used up or busy: take the order back and give
-        // the cart back.
-        if let Err(undo) = attome_records::entity_crud::delete_record_for(
-            state,
-            ctx,
-            ctx.user_id,
-            "order",
-            order,
-            None,
-            &attome_records::entity_mutation::DeleteOrigin::new(
-                attome_records::entity_mutation::DeleteKind::Portal,
-            ),
-        )
-        .await
-        {
-            tracing::error!(%order, error = %undo, "checkout: an order was not taken back");
-        }
-        sqlx::query("UPDATE commerce_cart SET status = 'open' WHERE id = $1")
-            .bind(cart_id)
-            .execute(&state.base.db)
-            .await
-            .map_err(AppError::internal)?;
-        return Err(error);
-    }
-    sqlx::query("UPDATE commerce_cart SET order_id = $2 WHERE id = $1")
-        .bind(cart_id)
-        .bind(order)
-        .execute(&mut *tx)
-        .await
-        .map_err(AppError::internal)?;
-    attome_audit::write_business_event_in_tx(
-        &mut tx,
-        &attome_audit::audit_service(state),
-        attome_audit::BusinessEvent::new(
-            "order",
-            order,
-            attome_audit::AuditOperation::Create,
-            "sales.order.created",
-            ctx.user_id,
-        )
-        .comment(format!(
+    let closed = close_on(
+        state,
+        ctx,
+        cart_id,
+        order,
+        coupon.map(|code| (code, contact)),
+        format!(
             "{} line(s) from the portal, on behalf of {behalf}",
             priced.lines.len()
-        )),
+        ),
     )
-    .await?;
-    attome_db::tx::commit(tx).await?;
+    .await;
+    let total = match closed {
+        Ok(total) => total,
+        Err(error) => {
+            // The coupon is used up or busy, say: take the order back and
+            // give the cart back.
+            if let Err(undo) = attome_records::entity_crud::delete_record_for(
+                state,
+                ctx,
+                ctx.user_id,
+                "order",
+                order,
+                None,
+                &attome_records::entity_mutation::DeleteOrigin::new(
+                    attome_records::entity_mutation::DeleteKind::Portal,
+                ),
+            )
+            .await
+            {
+                tracing::error!(%order, error = %undo, "checkout: an order was not taken back");
+            }
+            reopen(state, cart_id).await?;
+            return Err(error);
+        }
+    };
     // F8-T8: a risky order gets its review (and so a fulfilment hold).
     crate::risk::assess_logged(state, ctx, order).await;
 

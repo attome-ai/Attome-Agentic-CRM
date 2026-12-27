@@ -9,7 +9,7 @@ import {
 } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { DeviceSecurityService, NativeService } from '@attome/base/native';
-import { firstValueFrom } from 'rxjs';
+import { EMPTY, concat, firstValueFrom } from 'rxjs';
 import { BusinessRuleClient, ChoiceOptions, EntitySchema, FieldSchema } from '@attome/xrm';
 import { fieldKindResolver, rulesTypesOf } from '@attome/xrm/core/entity/kit';
 import {
@@ -17,7 +17,7 @@ import {
   type FieldLockState, type FieldRuleMessage, type RuleWriteWarning,
 } from '@attome/xrm/core/entity/kit';
 import { textKind, withGoldenTab, type XrmFormTabDef } from '@attome/xrm/core/entity/data';
-import { EntityRecordResponse, EntityService } from '@attome/xrm/core/entity/data';
+import { EntityRecordResponse, EntityService, type RecordPage, type SavedWithRecord } from '@attome/xrm/core/entity/data';
 import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
 import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
 import { DuplicatesService } from '@attome/xrm/core/admin/data';
@@ -109,7 +109,7 @@ export type { XrmFormTabDef } from '@attome/xrm/core/entity/data';
  * groups, custom validation, which tabs exist.
  */
 @Directive()
-export abstract class EngineFormBase implements OnInit {
+export abstract class EngineFormBase implements OnInit, RecordPage {
   protected readonly lang = inject(LangService);
   // ── Router inputs ─────────────────────────────────────────────────────────
   readonly name = input.required<string>();            // entity logicalname from router
@@ -140,6 +140,11 @@ export abstract class EngineFormBase implements OnInit {
    */
   readonly dirty = signal(false);
 
+  /** What is saved with the record and is no field of it: a quote's lines. */
+  private readonly parts = signal<readonly SavedWithRecord[]>([]);
+  /** Something on the page is not saved yet: a field, or a part of its own. */
+  readonly unsaved = computed(() => this.dirty() || this.parts().some(part => part.changed()));
+
   /** Somebody pressed "Edit" on a saved record. */
   readonly editing = signal(false);
 
@@ -147,7 +152,7 @@ export abstract class EngineFormBase implements OnInit {
    * A saved record opens to be read: its values stand as text until `edit()`
    * turns them into fields. A new record is always edited.
    */
-  readonly reading = computed(() => this.isEdit() && !this.editing() && !this.dirty() && !this.viewOnly());
+  readonly reading = computed(() => this.isEdit() && !this.editing() && !this.unsaved() && !this.viewOnly());
 
   /**
    * Update is disabled while a save is in flight and while there is nothing to
@@ -157,7 +162,7 @@ export abstract class EngineFormBase implements OnInit {
    * gating create the same way would make those records unreachable.
    */
   /** Q10-T11: and the schema says the caller may update (or create) this entity. */
-  readonly canSave = computed(() => !this.saving() && (!this.isEdit() || this.dirty()) && !this.viewOnly());
+  readonly canSave = computed(() => !this.saving() && (!this.isEdit() || this.unsaved()) && !this.viewOnly());
 
   /** Set when a save's field validation fails client-side (not the same as a server error banner). */
   readonly validationError = signal(false);
@@ -820,6 +825,16 @@ export abstract class EngineFormBase implements OnInit {
     });
   }
 
+  /** Reads the record again for a change nobody on this page made, unless somebody is changing it here. */
+  refresh(): void {
+    if (this.isEdit() && !this.editing() && !this.unsaved() && !this.saving() && !this.reloading()) this.reload();
+  }
+
+  saveWith(part: SavedWithRecord): () => void {
+    this.parts.update(parts => [...parts, part]);
+    return () => this.parts.update(parts => parts.filter(one => one !== part));
+  }
+
   /**
    * Re-GETs the record to resolve a version conflict — never overwrites the
    * operator's in-progress edits on its own; `save()`'s conflict branch below
@@ -892,8 +907,10 @@ export abstract class EngineFormBase implements OnInit {
 
   /** Whether leaving now would lose something that was typed. */
   hasUnsavedChanges(): boolean {
-    return this.dirty() && !this.viewOnly();
+    return this.unsaved() && !this.viewOnly() && !this.takingAddress;
   }
+  /** The page is moving to the address of the record it has just made: nobody leaves it. */
+  private takingAddress = false;
 
   /** Turns the values of a saved record into fields, at once: whoever calls this may set one next. */
   edit(): void {
@@ -905,7 +922,7 @@ export abstract class EngineFormBase implements OnInit {
   /** Sets one field for the person (the next stage, say) and saves it, unless they are changing more. */
   change(field: string, value: unknown): void {
     if (!this.form().get(field) || this.viewOnly()) return;
-    const alone = !this.dirty();
+    const alone = !this.unsaved();
     this.edit();
     const control = this.form().get(field)!;
     control.setValue(value);
@@ -916,7 +933,7 @@ export abstract class EngineFormBase implements OnInit {
 
   /** Back to reading. What was typed since the last save is lost, so it asks first. */
   async stopEditing(): Promise<void> {
-    if (this.dirty()) {
+    if (this.unsaved()) {
       const lost = await this.formInjector.get(DialogService).confirm({
         title: this.lang.translate('xrmForm.discardAsk'),
         message: this.lang.translate('xrmForm.unsavedText'),
@@ -931,6 +948,7 @@ export abstract class EngineFormBase implements OnInit {
 
   /** Puts every field back to what is stored and drops what the last save attempt said. */
   private discardChanges(): void {
+    for (const part of this.parts()) part.undo();
     const fg = this.form();
     for (const [name, control] of Object.entries(fg.controls)) {
       if (!sameValue(control.value, this.storedValue(name))) control.setValue(this.storedValue(name), { emitEvent: false });
@@ -995,7 +1013,9 @@ export abstract class EngineFormBase implements OnInit {
   save(duplicateReason?: string, takeTheirs: readonly string[] = []): void {
     const fg = this.form();
     if (!this.canSave()) return;
-    if (fg.invalid) {
+    // Every part says what is wrong with it, so that all of it shows at once.
+    const wrong = this.parts().filter(part => !part.fits());
+    if (fg.invalid || wrong.length) {
       fg.markAllAsTouched();
       this.validationError.set(true);
       this.announcer.announce(this.formInjector.get(LangService).translate('errors.validation'), 'assertive');
@@ -1008,6 +1028,11 @@ export abstract class EngineFormBase implements OnInit {
 
     const data = fg.value as Record<string, unknown>;
     const id = this.id();
+    // Only a part of its own changed: the record is stored as it is.
+    if (id && this.record && !this.dirty() && !duplicateReason && !takeTheirs.length) {
+      this.saveParts(this.record);
+      return;
+    }
     let req$;
     if (this.isEdit() && id) {
       // A16-T3: every update may merge over attributes it does not send.
@@ -1040,12 +1065,11 @@ export abstract class EngineFormBase implements OnInit {
           this.form().patchValue(Object.fromEntries(theirs.map(name => [name, stored[name]])));
         }
         this.mergedOver.set(r.merged_over ?? []);
-        this.completeSave();
         // D-791 rule 6: warnings never block; the save went through.
         this.saveWarnings.set(writeWarnings(r));
         this.duplicateNotice.set(duplicateWarningsOf(r));
         this.onRecordLoaded(r);
-        this.onSaved(r);
+        this.saveParts(r);
       },
       error: (e: ApiError) => {
         this.completeSave();
@@ -1074,6 +1098,27 @@ export abstract class EngineFormBase implements OnInit {
             return text === key ? message : text;
           }));
         }
+      },
+    });
+  }
+
+  /**
+   * The record is stored; what is saved with it follows, and only then is it
+   * all saved. When a part is refused the record itself stays stored (a new
+   * one has its address), and the page stays open for the rest.
+   */
+  private saveParts(record: EntityRecordResponse): void {
+    const parts = this.parts().filter(part => part.changed());
+    concat(EMPTY, ...parts.map(part => part.save(record.id))).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      complete: () => {
+        this.completeSave();
+        this.onSaved(record);
+      },
+      error: (e: ApiError) => {
+        this.completeSave();
+        this.recordStored(record);
+        this.error.set(this.lang.errorText(e));
+        this.announcer.announce(this.lang.errorText(e), 'assertive');
       },
     });
   }
@@ -1113,16 +1158,23 @@ export abstract class EngineFormBase implements OnInit {
    * name for `SAVED_CONFIRMATION_MS`.
    */
   protected onSaved(record: EntityRecordResponse): void {
+    this.recordStored(record);
+    this.editing.set(false);
+    this.confirmSaved();
+    this.announcer.announce(this.formInjector.get(LangService).translate('xrmForm.saved'));
+  }
+
+  /** The fields hold what is stored, and a record that was new has its own address. */
+  private recordStored(record: EntityRecordResponse): void {
     if (!this.isEdit()) {
-      this.router.navigate(entityFormRoute(this.entityLogicalName), { queryParams: { id: record.id } });
+      this.takingAddress = true;
+      const there = this.router.navigate(entityFormRoute(this.entityLogicalName), { queryParams: { id: record.id } });
+      void Promise.resolve(there).finally(() => { this.takingAddress = false; });
     }
     const fg = this.form();
     fg.patchValue(record.data);
     fg.markAsPristine();
     this.dirty.set(false);
-    this.editing.set(false);
-    this.confirmSaved();
-    this.announcer.announce(this.formInjector.get(LangService).translate('xrmForm.saved'));
   }
 
   cancel(): void {

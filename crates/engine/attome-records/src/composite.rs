@@ -26,8 +26,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use attome_core::EngineState;
 use attome_security::SecurityContextExt;
 use attome_server::authz::{Authorized, SelfService};
+use attome_types::error_messages::{self, Lang};
 use attome_types::{AppError, ErrorResponse};
-use axum::{Json, Router, extract::State, routing::post};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::{HeaderMap, header::ACCEPT_LANGUAGE},
+    routing::post,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -337,7 +343,8 @@ async fn run_one(
 
 /// The status and error body a single request would have answered with,
 /// with the fields a single request's body names the cause by: the rule a
-/// violation broke, the locked or unwritable field.
+/// violation broke, the locked or unwritable field, every field that failed,
+/// the refusal in other languages.
 fn error_parts(error: AppError) -> (u16, Value) {
     let (status, code) = error.status_and_code();
     let status = status.as_u16();
@@ -358,6 +365,8 @@ fn error_parts(error: AppError) -> (u16, Value) {
             }
         }
         AppError::AttributeNotWritable(field) => body["field"] = json!(field),
+        AppError::FieldValidation(fields) => body["details"] = json!(fields),
+        AppError::Translated { translations, .. } => body["translations"] = json!(translations),
         _ => {}
     }
     (status, body)
@@ -371,6 +380,23 @@ fn error_body(error: AppError) -> (u16, Value) {
         detail["message"] = Value::String(message);
     }
     (status, detail)
+}
+
+/// A refusal written in the caller's language takes the place of the English
+/// message, as in a single request's error body; the translations themselves
+/// never reach a client.
+fn in_language(results: &mut [CompositeResult], lang: Lang) {
+    for error in results.iter_mut().filter_map(|r| r.error.as_mut()) {
+        let Some(error) = error.as_object_mut() else {
+            continue;
+        };
+        if let Some(Value::Object(mut translations)) = error.remove("translations")
+            && lang == Lang::Ar
+            && let Some(text) = translations.remove(Lang::Ar.tag())
+        {
+            error.insert("message".to_owned(), text);
+        }
+    }
 }
 
 /// The record action and privilege an operation needs.
@@ -595,9 +621,13 @@ async fn run_all_or_none(
 pub async fn composite(
     State(state): State<EngineState>,
     ctx: Authorized<SelfService>,
+    headers: HeaderMap,
     Json(request): Json<CompositeRequest>,
 ) -> Result<Json<CompositeResponse>, AppError> {
     validate(&request)?;
+    let lang = error_messages::from_accept_language(
+        headers.get(ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()),
+    );
     let CompositeRequest {
         all_or_none,
         operations,
@@ -620,7 +650,8 @@ pub async fn composite(
         operations
     };
     if all_or_none || has_children {
-        let results = run_all_or_none(&state, &ctx, &operations).await?;
+        let mut results = run_all_or_none(&state, &ctx, &operations).await?;
+        in_language(&mut results, lang);
         return Ok(Json(CompositeResponse { results }));
     }
     let mut results: HashMap<String, Value> = HashMap::new();
@@ -649,6 +680,7 @@ pub async fn composite(
             }
         }
     }
+    in_language(&mut out, lang);
     Ok(Json(CompositeResponse { results: out }))
 }
 
@@ -677,6 +709,33 @@ pub fn openapi_fragment() -> utoipa::openapi::OpenApi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_operation_says_what_a_single_request_would() {
+        for (lang, text) in [
+            (Lang::En, "only a draft changes"),
+            (Lang::Ar, "المسودة فقط"),
+        ] {
+            let refusal = AppError::in_words("only a draft changes", "المسودة فقط");
+            let mut results = rolled_back(&[op("a"), op("b")], &[], 0, refusal);
+            in_language(&mut results, lang);
+            assert_eq!(results[0].status, 422);
+            let error = results[0].error.as_ref().expect("the refusal");
+            assert_eq!(error["message"], text);
+            assert!(error.get("translations").is_none());
+            assert_eq!(results[1].status, 424);
+        }
+
+        let missing = attome_types::types::FieldError {
+            field: "unit_price".into(),
+            code: "no_price".into(),
+            message: "no price".into(),
+        };
+        let (status, body) = error_body(AppError::FieldValidation(vec![missing]));
+        assert_eq!(status, 422);
+        assert_eq!(body["details"][0]["field"], "unit_price");
+        assert_eq!(body["details"][0]["code"], "no_price");
+    }
 
     fn op(reference: &str) -> CompositeOp {
         CompositeOp {

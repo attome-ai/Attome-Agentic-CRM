@@ -10,6 +10,7 @@ import {
 import { ATTOME_CONFIG, AttomeBaseConfig } from './config';
 import { authInterceptor } from './auth.interceptor';
 import { impersonationInterceptor } from './impersonation.service';
+import { languageInterceptor } from './language.interceptor';
 import { workspaceInterceptor } from './workspace-state';
 import { AuthService } from './auth.service';
 import { ERROR_TEXT } from './sdk.service';
@@ -111,7 +112,7 @@ export function provideAttomeI18n(languages: readonly LanguageDef[] = DEFAULT_LA
 export function provideAttomeBase(config: AttomeBaseConfig): EnvironmentProviders {
   return makeEnvironmentProviders([
     provideHttpClient(withInterceptors([
-      ...(config.interceptors ?? []), impersonationInterceptor, workspaceInterceptor, authInterceptor,
+      ...(config.interceptors ?? []), languageInterceptor, impersonationInterceptor, workspaceInterceptor, authInterceptor,
       metadataVersionInterceptor,
     ])),
     { provide: ATTOME_CONFIG, useValue: config },

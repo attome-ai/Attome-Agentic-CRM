@@ -99,12 +99,37 @@ it with `POST /api/v1/sales/undo/{snapshot_id}`:
 Undo puts the earlier lines back and reprices the deal. Snapshots older than a day are removed
 nightly.
 
+## Lines of quotes and orders
+
+The lines of a quote (`quote_line`) and an order (`order_line`) are ordinary records of the record API,
+and each works out what it costs as it is saved:
+
+- **Price.** Without a `unit_price`, a line gets the customer's own price for the product, else the active
+  price list's in the document's currency, with its quantity breaks. Without either the save asks for one
+  (`422`, `no_price` on `unit_price`). Another product on a line brings its own price.
+- **VAT.** The line's `vat_category`, else its product's, else `standard`. The rate is the regions pack's for
+  today, else `commerce.vat_rate`.
+- **Amounts.** `line_total` is the quantity times the price less `discount_amount`, before VAT, and
+  `tax_amount` the VAT on it, both rounded to the currency's minor units. What a caller sends for them is
+  replaced.
+
+The document's totals follow a moment later, also after a line is deleted or restored. A quote's own
+`discount_percent` falls on every line, so VAT is due on what is left; an order's `shipping_total` bears VAT at
+the standard rate. `GET /api/v1/sales/products/{id}/price?account=&currency=&quantity=` answers what a product
+would cost now, for a form that shows it while a line is typed.
+
+Only a draft changes: once a quote is sent or an order confirmed, no line is added, changed or deleted, and the
+quote keeps its terms and amounts. Start a new version of the quote to change them. A quote without lines is not
+sent. The lines of an order that came with a `source` (an outside shop's, a guest's) and what an import loads keep
+the amounts they had there.
+
 ## Orders
 
 An accepted quote or a won deal becomes a sales order (sales pack `0026`):
 
 - `POST /api/v1/sales/quotes/{id}/order` (`order.create`) makes a draft order from an accepted
-  quote: its account, currency, payment terms and totals, and one order line per quote line.
+  quote: its account, currency, payment terms and totals, and one order line per quote line, with its share
+  of the quote's own discount.
 - `POST /api/v1/sales/opportunities/{id}/order` (`order.create`) orders a `closed_won` deal's
   accepted primary quote; without one it copies the deal's own lines (the sales price as the unit
   price) and the order names the opportunity.
@@ -113,11 +138,12 @@ Either way a source is ordered once: asking again returns the order already made
 
 `POST /api/v1/sales/orders/{id}/confirm` (`order.update`) confirms a draft order with lines:
 
-1. The account's credit check for the order's grand total (on hold, over its credit limit, or
-   overdue with `billing.credit.block_overdue`) refuses with the reason.
+1. The order is added up once more, and the account's credit check for its grand total (on hold, over
+   its credit limit, or overdue with `billing.credit.block_overdue`) refuses with the reason.
 2. The lines are locked (`is_locked`), so their product, quantity and prices no longer change.
-3. Billing gets an invoice request keyed on the order (`source_kind` `order`), which its request
-   sweep turns into a draft invoice.
+3. Billing gets an invoice request keyed on the order (`source_kind` `order`): each line with its price,
+   discount and VAT category, and one for the shipping. Its request sweep turns it into a draft invoice that
+   comes to the same total.
 4. The order moves to `confirmed`, after which its customer, currency, terms and amounts are
    locked, and the `sales.order.confirmed` event is written.
 

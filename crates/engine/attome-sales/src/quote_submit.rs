@@ -5,7 +5,9 @@
 //! discount policy (`sales.discount_policy`, thresholds by product family,
 //! role and deal size; `crate::discount_policy`). The quote's largest line
 //! discount and its total discount, including the quote-level discount, are
-//! measured on its lines as they stand.
+//! measured on its lines as they stand. Its totals are brought up to them
+//! first, so what the customer reads is what the lines come to. A quote
+//! without lines is not sent.
 //!
 //! - Within every threshold, the quote is sent.
 //! - Over one, the strictest threshold names an approval process (M9) for
@@ -20,6 +22,7 @@
 //! ([`submit`]), so its quotes follow the same policy.
 
 use attome_core::EngineState;
+use attome_records::document_totals::{Followed, follow};
 use attome_security::SecurityContextExt;
 use attome_server::security::SecurityContext;
 use attome_types::AppError;
@@ -31,6 +34,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::discount_policy::{QuoteLine, Threshold, evaluate_for_roles};
+use crate::line_totals::Quote;
 
 /// The deployment setting holding the policy's thresholds.
 pub const DISCOUNT_POLICY_SETTING: &str = "sales.discount_policy";
@@ -147,6 +151,15 @@ pub async fn submit(
     .fetch_all(&state.base.db)
     .await
     .map_err(AppError::internal)?;
+    if rows.is_empty() {
+        return Err(AppError::in_words(
+            "This quote has no lines yet. Add one before sending it.",
+            "لا بنود في عرض السعر هذا بعد. أضف بندًا قبل إرساله.",
+        ));
+    }
+    // The hook does this a moment after a line is saved; the quote goes out
+    // with what its lines come to now.
+    let followed = follow(state, &Quote, quote, Some(ctx.user_id)).await?;
     let lines = policy_lines(&rows, quote_discount);
     let thresholds = attome_core::setting_registry()
         .get(DISCOUNT_POLICY_SETTING)
@@ -220,7 +233,7 @@ pub async fn submit(
                 approval_request_id: Some(request_id),
                 max_line_discount_pct: line_pct.to_string(),
                 total_discount_pct: total_pct.to_string(),
-                row_version: read.row_version(),
+                row_version: Followed::version_now(followed, read.row_version()),
             });
         }
     }
@@ -231,7 +244,7 @@ pub async fn submit(
         ctx.user_id,
         "quote",
         quote,
-        if_match,
+        Followed::version_now(followed, if_match),
         json!({ "status": "sent" }),
     )
     .await?;
@@ -358,7 +371,7 @@ async fn request_approval(
         (status = 403, description = "Caller may not update quotes", body = attome_types::ErrorResponse),
         (status = 404, description = "No such quote the caller may read", body = attome_types::ErrorResponse),
         (status = 409, description = "Not a draft, already waiting for approval, or changed since read", body = attome_types::ErrorResponse),
-        (status = 422, description = "The policy names no active approval process, or If-Match is missing", body = attome_types::ErrorResponse),
+        (status = 422, description = "The quote has no lines, the policy names no active approval process, or If-Match is missing", body = attome_types::ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
 )]

@@ -1,6 +1,8 @@
 import { Injectable, Type, signal, untracked } from '@angular/core';
 import type { Observable } from 'rxjs';
 
+import type { LineRulesFactory } from './line-rules';
+
 /**
  * Something the records of one type can do that no other can, offered once
  * some of them are ticked: turn down leads, archive dashboards.
@@ -52,6 +54,8 @@ export interface EntityRouteOverride {
    * record-form code they extend; this keeps a list to what a list shows.
    */
   loadFormComponent?: () => Promise<Type<unknown>>;
+  /** The prices and sums of a type of document line, for the table that draws its lines on the document. */
+  lines?: LineRulesFactory;
   /** Extra bulk actions for this entity's selection toolbar. */
   selectionActions?: SelectionAction[];
   /**

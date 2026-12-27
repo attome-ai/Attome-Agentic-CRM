@@ -17,8 +17,9 @@ export interface ServerChange {
  * when a change names this record (or the channel could not list them all),
  * re-reads the record and shows the banner if its `row_version` is no longer
  * the one the form holds. The form's own save updates `rowVersion`, so it
- * never warns about itself. Stops watching when the form closes or moves to
- * another record.
+ * never warns about itself. While nobody is typing (`quiet`) there is nothing
+ * to lose, so it asks for the new version at once instead of saying so. Stops
+ * watching when the form closes or moves to another record.
  */
 @Component({
   selector: 'xrm-record-changed-banner',
@@ -57,7 +58,9 @@ export class RecordChangedBannerComponent {
   readonly recordId = input<string | null>(null);
   /** The `row_version` the form loaded or last saved. */
   readonly rowVersion = input<number | null>(null);
-  /** The person asked to load the server's version. */
+  /** Nobody is changing the record here. */
+  readonly quiet = input(false);
+  /** The server's version is wanted. */
   readonly reload = output<void>();
 
   readonly change = signal<ServerChange | null>(null);
@@ -103,6 +106,10 @@ export class RecordChangedBannerComponent {
     this.svc.get(entity, id).subscribe({
       next: record => {
         if (this.recordId() !== id || record.row_version === this.rowVersion()) return;
+        if (this.quiet()) {
+          this.reload.emit();
+          return;
+        }
         this.change.set({
           deleted: false,
           by: record.lookups?.['modified_by']?.name ?? null,

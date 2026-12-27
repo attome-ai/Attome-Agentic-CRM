@@ -8,6 +8,13 @@ that makes it; the release gate's contract step refuses a release that breaks th
 ## [Unreleased]
 
 ### Breaking
+- The server works out what a line of a quote, an order or an invoice costs. A line saved without a price gets
+  the customer's or the price list's (422 `no_price` on `unit_price` when there is none), and `line_total`,
+  `tax_amount`, `vat_rate` and `vat_amount` are replaced whatever is sent. The document's totals follow its
+  lines, also after one is deleted or restored. Lines are added, changed and deleted only while the document is
+  a draft (422 afterwards), a quote without lines is not sent, and an issued invoice is not deleted. An order that
+  came with a `source`, an invoice mirrored from another system and what an import loads keep their amounts.
+- A checkout of the portal shop answers the `total` with VAT, and `commerce.approval_limit` is compared with that.
 - Pages people work on no longer stand under Administration, and the old addresses are gone. The same
   address without `admin/` now opens `/xrm/service/…` (new request, dispatch, workspace, catalogue, triage,
   queues, on call, handoffs), `/xrm/project/…` (booking, timesheets), `/xrm/resources/capacity`,
@@ -110,6 +117,12 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `attome_metric.certify`.
 
 ### Added
+- Products, quote lines and order lines have a VAT category, and the lines a VAT rate. `GET
+  /api/v1/sales/products/{id}/price` answers what a product costs a customer today with its VAT, and `GET
+  /api/v1/billing/vat-rates` the rate of each VAT category on a day.
+- A form can show the records of a related list as rows that are typed in the form and saved with it: `related`
+  takes `fields`, `editable` and `totals`.
+- Sales representatives and their managers may take a line off a draft quote or order wherever they may change it.
 - A search page with every result (`/xrm/search`, also from the last line of the quick search): results by record
   type, recent and saved searches, and a question answered with its sources. Search settings say how search is doing
   and set up one record type in a panel, with fixed results chosen by name.
@@ -1168,6 +1181,13 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- A deal comes to the same amount as a quote, as an order and as an invoice: the quote's own discount, the VAT
+  category of each line and the shipping now reach billing, an order billed by shipment is billed for exactly its
+  total, and confirming an order adds it up again before the credit check.
+- An order or a new version of a quote that failed half way left a document without its lines; both are now
+  written together with them or not at all.
+- A new invoice could not be typed in: the rule for issued invoices locked it before it was saved.
+- Pricing a quote again and choosing a deal's primary quote are recorded in the audit log.
 - Giving and taking away a role, "view as" and "act as", and resetting somebody's two-step sign-in ask for a fresh
   sign-in check where the server wants one; before, they only failed.
 - A refusal that names its reason (a role conflict, an address that is taken, somebody already viewed as) says

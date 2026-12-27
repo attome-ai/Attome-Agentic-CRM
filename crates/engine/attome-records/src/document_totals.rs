@@ -87,7 +87,7 @@ pub struct Followed {
 impl Followed {
     /// The version to expect of a document a caller read at `seen`: writing
     /// its totals is not somebody else's change. Pure.
-    pub fn expect(done: Option<Self>, seen: i64) -> i64 {
+    pub fn version_now(done: Option<Self>, seen: i64) -> i64 {
         done.filter(|d| d.from == seen).map_or(seen, |d| d.to)
     }
 }
@@ -349,9 +349,13 @@ mod tests {
     #[test]
     fn writing_the_totals_is_nobody_elses_change() {
         let done = Some(Followed { from: 4, to: 5 });
-        assert_eq!(Followed::expect(done, 4), 5);
-        assert_eq!(Followed::expect(done, 3), 3, "read before another change");
-        assert_eq!(Followed::expect(None, 4), 4);
+        assert_eq!(Followed::version_now(done, 4), 5);
+        assert_eq!(
+            Followed::version_now(done, 3),
+            3,
+            "read before another change"
+        );
+        assert_eq!(Followed::version_now(None, 4), 4);
     }
 
     #[test]

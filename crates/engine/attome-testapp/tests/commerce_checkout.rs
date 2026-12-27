@@ -196,7 +196,25 @@ fn checkout_makes_a_draft_order_and_asks_approval_above_the_limit() {
         )
         .await
         .unwrap();
-        assert!(done.needs_approval, "300 is above the 250 limit");
+        assert!(done.needs_approval, "345 is above the 250 limit");
+        assert_eq!(
+            Decimal::from_str_exact(&done.total).unwrap(),
+            Decimal::from(345),
+            "what the customer pays: 300 and the VAT on it"
+        );
+        let sums: Vec<Option<String>> = sqlx::query_scalar(
+            "SELECT ARRAY[subtotal::text, tax_total::text, grand_total::text] \
+               FROM \"order\" WHERE id = $1",
+        )
+        .bind(done.order_id)
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        let sums: Vec<f64> = sums
+            .into_iter()
+            .map(|sum| sum.unwrap().parse().unwrap())
+            .collect();
+        assert_eq!(sums, [300.0, 45.0, 345.0], "the order is added up");
         let (status, owner): (Option<String>, Option<Uuid>) =
             sqlx::query_as("SELECT status::text, account_ref FROM \"order\" WHERE id = $1")
                 .bind(done.order_id)

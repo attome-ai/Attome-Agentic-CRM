@@ -132,6 +132,19 @@ impl EngineModel for SalesModel {
         ]
     }
 
+    fn record_checks(
+        &self,
+    ) -> Vec<(
+        &'static str,
+        std::sync::Arc<dyn attome_core::record_check::RecordCheck>,
+    )> {
+        use crate::line_prices::LinePrices;
+        vec![
+            ("quote_line", std::sync::Arc::new(LinePrices::quote())),
+            ("order_line", std::sync::Arc::new(LinePrices::order())),
+        ]
+    }
+
     fn routes(&self) -> Router<EngineState> {
         Router::new()
             .route(
@@ -220,6 +233,10 @@ impl EngineModel for SalesModel {
             .route(
                 "/api/v1/sales/opportunities/{id}/sync",
                 post(crate::quote_sync::post_sales_quote_sync),
+            )
+            .route(
+                "/api/v1/sales/products/{id}/price",
+                get(crate::line_prices::get_sales_product_price),
             )
             .route(
                 "/api/v1/sales/quotes/{id}/reprice",

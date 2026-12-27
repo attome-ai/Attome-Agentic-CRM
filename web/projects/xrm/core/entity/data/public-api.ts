@@ -11,6 +11,8 @@ export * from './entity-route-registry.service';
 export * from './entity-url.utils';
 export * from './field-names';
 export * from './field-text';
+export * from './line-rules';
+export * from './record-page';
 export * from './record-tabs';
 export * from './runtime-form-answers';
 export * from './duplicate-notice';

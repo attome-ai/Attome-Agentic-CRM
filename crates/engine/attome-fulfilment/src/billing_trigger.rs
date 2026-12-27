@@ -7,11 +7,16 @@
 //! own cursor ([`CONSUMER`]); for each shipment that changed it runs
 //! [`bill_shipment`], which sends one invoice request per shipment line for
 //! the shipped quantity once the shipment has left (`on_shipment`) or
-//! arrived (`on_delivery`). Each request is keyed
-//! `ship:{shipment_line_id}:{rule}` under `source_kind = shipment_line`, so
+//! arrived (`on_delivery`), and one for the order's shipping with the first
+//! of them. Each request is keyed (`ship:{shipment_line_id}:{rule}`,
+//! `ship:{order_id}:shipping`) under `source_kind = shipment_line`, so
 //! a rerun, a second node or a shipment that changes again asks once
 //! (`attome_billing::requests::submit_request` stores a key once). Nothing
 //! here writes an invoice; billing's request sweep makes the drafts.
+//!
+//! A shipment line costs its part of what its order line came to, discount
+//! included ([`part`]). The parts are cut from the running quantity, so an
+//! order line sent in three shipments is billed for exactly its total.
 //!
 //! The cursor moves only after every shipment of the batch was handled. A
 //! shipment billing refuses for good (no account, a bad currency, a line
@@ -20,12 +25,15 @@
 //! it was and the next sweep retries the batch.
 
 use std::collections::HashSet;
+use std::str::FromStr;
 
 use attome_billing::requests::{InvoiceRequest, RequestLine, submit_request};
+use attome_billing::tax::{minor_units, round};
 use attome_core::EngineState;
 use attome_core::change_feed::{self, ChangeOperation};
 use attome_types::AppError;
 use chrono::Utc;
+use rust_decimal::Decimal;
 use uuid::Uuid;
 
 /// The change-feed consumer.
@@ -69,52 +77,78 @@ pub fn idempotency_key(shipment_line: Uuid, rule: &str) -> String {
     format!("ship:{shipment_line}:{rule}")
 }
 
-/// An order line's net unit price: its total over its quantity when it has
-/// one (discounts are in the total), else its unit price. Pure.
-pub fn net_unit_price(
-    line_total: Option<f64>,
-    quantity: Option<f64>,
-    unit_price: Option<f64>,
-) -> Option<f64> {
-    let unit = match (line_total, quantity.filter(|q| *q > 0.0)) {
-        (Some(total), Some(qty)) => Some(total / qty),
-        _ => unit_price,
-    }?;
-    (unit.is_finite() && unit >= 0.0).then(|| (unit * 1_000_000.0).round() / 1_000_000.0)
+/// The request key of an order's shipping, which is billed once. Pure.
+pub fn shipping_key(order: Uuid) -> String {
+    format!("ship:{order}:shipping")
 }
 
-/// The shipment, its fulfilment order's sales order and the order's rule
-/// (read from `to_jsonb` so a deployment without the 0027 field reads no
-/// rule rather than failing).
-type ShipmentRow = (
-    Option<String>,
-    bool,
-    Uuid,
-    Option<String>,
-    Option<Uuid>,
-    Option<String>,
-    Option<Uuid>,
-    Option<String>,
-);
+/// What an order line was sold for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Ordered {
+    pub quantity: Option<Decimal>,
+    pub unit_price: Option<Decimal>,
+    /// Without VAT, the discount taken off.
+    pub total: Option<Decimal>,
+}
 
-/// One shipment line with its order line's product, description and prices.
-type LineRow = (
-    Uuid,
-    Option<f64>,
-    Option<Uuid>,
-    Option<String>,
-    Option<f64>,
-    Option<f64>,
-    Option<f64>,
-);
+/// What `shipped` of an order line comes to when `so_far` of it has been sent
+/// with it: its part of the line's total, else the quantity at the unit price.
+/// `None` for a line without a price. Pure.
+pub fn part(line: Ordered, shipped: Decimal, so_far: Decimal, places: u32) -> Option<Decimal> {
+    let net = match (line.total, line.quantity.filter(|q| *q > Decimal::ZERO)) {
+        (Some(total), Some(ordered)) => {
+            let sent = |quantity: Decimal| round(total * quantity / ordered, places);
+            sent(so_far) - sent(so_far - shipped)
+        }
+        _ => round(line.unit_price? * shipped, places),
+    };
+    (net >= Decimal::ZERO).then_some(net)
+}
+
+/// The shipment and its fulfilment order's sales order. The order's rule and
+/// shipping are read from `to_jsonb`, so a deployment without the newer
+/// fields reads none rather than failing.
+#[derive(sqlx::FromRow)]
+struct ShipmentRow {
+    status: Option<String>,
+    has_left: bool,
+    order_id: Uuid,
+    billing_rule: Option<String>,
+    shipping: Option<String>,
+    account: Option<Uuid>,
+    currency: Option<String>,
+    owner: Option<Uuid>,
+    order_number: Option<String>,
+}
+
+/// One shipment line with what its order line says of it.
+#[derive(sqlx::FromRow)]
+struct LineRow {
+    id: Uuid,
+    shipped: Option<String>,
+    /// Sent of the order line up to and with this shipment line.
+    so_far: Option<String>,
+    product: Option<Uuid>,
+    words: Option<String>,
+    vat_category: Option<String>,
+    quantity: Option<String>,
+    unit_price: Option<String>,
+    total: Option<String>,
+}
+
+fn decimal(text: Option<&str>) -> Option<Decimal> {
+    text.and_then(|t| Decimal::from_str(t.trim()).ok())
+}
 
 /// Sends billing the requests a shipment is due; returns how many were new.
 pub async fn bill_shipment(state: &EngineState, shipment: Uuid) -> Result<usize, AppError> {
     let db = &state.base.db;
     let row: Option<ShipmentRow> = sqlx::query_as(
-        "SELECT s.status::text, s.shipped_on IS NOT NULL, o.id, \
-                to_jsonb(o) ->> 'billing_rule', o.account_ref, o.currency, \
-                COALESCE(o.owner_ref, o.created_by), o.order_number \
+        "SELECT s.status::text AS status, s.shipped_on IS NOT NULL AS has_left, o.id AS order_id, \
+                to_jsonb(o) ->> 'billing_rule' AS billing_rule, \
+                to_jsonb(o) ->> 'shipping_total' AS shipping, \
+                o.account_ref AS account, o.currency::text AS currency, \
+                COALESCE(o.owner_ref, o.created_by) AS owner, o.order_number AS order_number \
            FROM shipment s \
            JOIN fulfilment_order f ON f.id = s.fulfilment_order_ref \
            JOIN \"order\" o ON o.id = f.order_ref \
@@ -127,31 +161,49 @@ pub async fn bill_shipment(state: &EngineState, shipment: Uuid) -> Result<usize,
     .fetch_optional(db)
     .await
     .map_err(AppError::internal)?;
-    let Some((status, shipped, order, rule, account, currency, owner, number)) = row else {
+    let Some(row) = row else {
         return Ok(0);
     };
-    let Some(rule) = due_rule(rule.as_deref(), status.as_deref(), shipped) else {
+    let order = row.order_id;
+    let Some(rule) = due_rule(
+        row.billing_rule.as_deref(),
+        row.status.as_deref(),
+        row.has_left,
+    ) else {
         return Ok(0);
     };
-    let account =
-        account.ok_or_else(|| AppError::Validation(format!("order {order} has no account")))?;
-    let currency = currency
+    let account = row
+        .account
+        .ok_or_else(|| AppError::Validation(format!("order {order} has no account")))?;
+    let currency = row
+        .currency
         .map(|c| c.trim().to_ascii_uppercase())
         .filter(|c| c.len() == 3)
         .ok_or_else(|| AppError::Validation(format!("order {order} has no currency")))?;
-    let owner = owner.ok_or_else(|| AppError::Validation(format!("order {order} has no owner")))?;
+    let owner = row
+        .owner
+        .ok_or_else(|| AppError::Validation(format!("order {order} has no owner")))?;
 
     let lines: Vec<LineRow> = sqlx::query_as(
-        "SELECT sl.id, sl.quantity::float8, ol.product_ref, ol.description, \
-                ol.quantity::float8, ol.unit_price::float8, ol.line_total::float8 \
-           FROM shipment_line sl \
-           JOIN fulfilment_order_line fl ON fl.id = sl.fulfilment_order_line_ref \
-           LEFT JOIN order_line ol ON ol.id::text = fl.order_line_ref \
+        "WITH sent AS ( \
+             SELECT sl.id, sl.shipment_ref, sl.quantity, fl.order_line_ref, \
+                    sum(sl.quantity) OVER (PARTITION BY fl.order_line_ref ORDER BY sl.id) AS so_far \
+               FROM fulfilment_order f \
+               JOIN fulfilment_order_line fl ON fl.fulfilment_order_ref = f.id \
+               JOIN shipment_line sl ON sl.fulfilment_order_line_ref = fl.id \
+              WHERE f.order_ref = $2 AND (sl.is_active IS NULL OR sl.is_active = true)) \
+         SELECT sent.id, sent.quantity::text AS shipped, sent.so_far::text AS so_far, \
+                ol.product_ref AS product, COALESCE(ol.description, p.name) AS words, \
+                to_jsonb(ol) ->> 'vat_category' AS vat_category, ol.quantity::text AS quantity, \
+                ol.unit_price::text AS unit_price, ol.line_total::text AS total \
+           FROM sent \
+           LEFT JOIN order_line ol ON ol.id::text = sent.order_line_ref \
                 AND (ol.is_active IS NULL OR ol.is_active = true) \
-          WHERE sl.shipment_ref = $1 AND (sl.is_active IS NULL OR sl.is_active = true) \
-          ORDER BY sl.id LIMIT $2",
+           LEFT JOIN product p ON p.id = ol.product_ref \
+          WHERE sent.shipment_ref = $1 ORDER BY sent.id LIMIT $3",
     )
     .bind(shipment)
+    .bind(order)
     .bind(MAX_LINES)
     .fetch_all(db)
     .await
@@ -161,39 +213,55 @@ pub async fn bill_shipment(state: &EngineState, shipment: Uuid) -> Result<usize,
     }
 
     let ctx = state.base.security.resolve_strict(owner).await?;
-    let label = number.unwrap_or_else(|| order.to_string());
+    let label = row.order_number.unwrap_or_else(|| order.to_string());
+    let places = minor_units(&currency);
     let today = Utc::now().date_naive();
-    let mut created = 0;
-    for (n, (line, shipped_qty, product, description, qty, unit, total)) in
-        lines.into_iter().enumerate()
-    {
-        let Some(quantity) = shipped_qty.filter(|q| *q > 0.0) else {
+    let mut asked: Vec<(String, String, RequestLine)> = Vec::with_capacity(lines.len() + 1);
+    for (n, line) in lines.into_iter().enumerate() {
+        let Some(shipped) = decimal(line.shipped.as_deref()).filter(|q| *q > Decimal::ZERO) else {
             continue;
         };
-        let price = net_unit_price(total, qty, unit)
-            .ok_or_else(|| AppError::Validation(format!("order {label}: a line has no price")))?;
-        let as_number = |v: f64| {
-            serde_json::Number::from_f64(v)
-                .ok_or_else(|| AppError::Validation(format!("order {label}: a bad amount")))
+        let so_far = decimal(line.so_far.as_deref()).unwrap_or(shipped);
+        let ordered = Ordered {
+            quantity: decimal(line.quantity.as_deref()),
+            unit_price: decimal(line.unit_price.as_deref()),
+            total: decimal(line.total.as_deref()),
         };
+        let net = part(ordered, shipped, so_far, places)
+            .ok_or_else(|| AppError::Validation(format!("order {label}: a line has no price")))?;
+        let words = line
+            .words
+            .filter(|d| !d.trim().is_empty())
+            .unwrap_or_else(|| format!("{label} line {}", n + 1));
+        let price = ordered.unit_price.unwrap_or_default();
+        asked.push((
+            line.id.to_string(),
+            idempotency_key(line.id, rule),
+            RequestLine {
+                vat_category: line.vat_category,
+                product_ref: line.product,
+                ..RequestLine::coming_to(words, shipped, price, net, places)
+            },
+        ));
+    }
+    if asked.is_empty() {
+        return Ok(0);
+    }
+    let shipping = decimal(row.shipping.as_deref()).unwrap_or_default();
+    asked.extend(
+        RequestLine::shipping(state, shipping, places)
+            .map(|line| (order.to_string(), shipping_key(order), line)),
+    );
+    let mut created = 0;
+    for (source_ref, idempotency_key, line) in asked {
         let request = InvoiceRequest {
             source_kind: SOURCE_KIND.to_owned(),
-            source_ref: line.to_string(),
-            idempotency_key: idempotency_key(line, rule),
+            source_ref,
+            idempotency_key,
             account_ref: account,
             currency: currency.clone(),
             request_date: Some(today),
-            lines: vec![RequestLine {
-                description: description
-                    .filter(|d| !d.trim().is_empty())
-                    .unwrap_or_else(|| format!("{label} line {}", n + 1)),
-                quantity: as_number(quantity)?,
-                unit_price: as_number(price)?,
-                vat_category: None,
-                product_ref: product,
-                period_from: None,
-                period_to: None,
-            }],
+            lines: vec![line],
         };
         if submit_request(state, &ctx, &request).await?.created {
             created += 1;
@@ -267,23 +335,62 @@ mod tests {
         );
     }
 
+    fn d(text: &str) -> Decimal {
+        Decimal::from_str(text).unwrap()
+    }
+
     #[test]
-    fn net_price_uses_the_total_over_the_quantity() {
+    fn a_part_costs_its_share_of_the_line() {
+        let line = |quantity: &str, price: Option<&str>, total: Option<&str>| Ordered {
+            quantity: Some(d(quantity)),
+            unit_price: price.map(d),
+            total: total.map(d),
+        };
+        // Two of the three, the line's discount in their share.
+        let discounted = line("3", Some("50"), Some("120"));
+        assert_eq!(part(discounted, d("2"), d("2"), 2), Some(d("80")));
+        assert_eq!(part(discounted, d("1"), d("3"), 2), Some(d("40")));
+        // Without a total, or a quantity to share it over, the price counts.
         assert_eq!(
-            net_unit_price(Some(90.0), Some(2.0), Some(50.0)),
-            Some(45.0)
+            part(line("3", Some("50"), None), d("2"), d("2"), 2),
+            Some(d("100"))
         );
-        assert_eq!(net_unit_price(None, Some(2.0), Some(50.0)), Some(50.0));
         assert_eq!(
-            net_unit_price(Some(90.0), Some(0.0), Some(50.0)),
-            Some(50.0)
+            part(line("0", Some("50"), Some("90")), d("2"), d("2"), 2),
+            Some(d("100"))
         );
-        assert_eq!(net_unit_price(None, None, None), None);
-        assert_eq!(net_unit_price(None, None, Some(-1.0)), None);
-        let line = Uuid::nil();
+        assert_eq!(part(Ordered::default(), d("1"), d("1"), 2), None);
         assert_eq!(
-            idempotency_key(line, "on_shipment"),
-            format!("ship:{line}:on_shipment")
+            part(line("0", Some("-1"), None), d("1"), d("1"), 2),
+            None,
+            "no negative price"
         );
+    }
+
+    // regression: each part was rounded for itself, so three shipments of a
+    // line of 100 were billed 99.99.
+    #[test]
+    fn the_parts_of_a_line_add_up_to_it() {
+        let line = Ordered {
+            quantity: Some(d("3")),
+            unit_price: Some(d("33.33")),
+            total: Some(d("100")),
+        };
+        let parts: Vec<Decimal> = ["1", "2", "3"]
+            .into_iter()
+            .filter_map(|so_far| part(line, d("1"), d(so_far), 2))
+            .collect();
+        assert_eq!(parts, [d("33.33"), d("33.34"), d("33.33")]);
+        assert_eq!(parts.iter().sum::<Decimal>(), d("100"));
+    }
+
+    #[test]
+    fn what_is_asked_has_its_own_key() {
+        let id = Uuid::nil();
+        assert_eq!(
+            idempotency_key(id, "on_shipment"),
+            format!("ship:{id}:on_shipment")
+        );
+        assert_eq!(shipping_key(id), format!("ship:{id}:shipping"));
     }
 }

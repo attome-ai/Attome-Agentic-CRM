@@ -801,6 +801,108 @@ fn a_form_s_related_lists_reach_whoever_may_read_them() {
     });
 }
 
+// feature: D8
+// negative: a column the reader may not see, and typing in it without the
+// right to change such records.
+#[test]
+fn a_list_typed_in_the_form_reaches_who_may_change_it() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let db = system.state().base.db.clone();
+        let (_, admin) = seed_admin(&db).await;
+        let (reader_id, reader) = seed_user(&db, "line-reader").await;
+        let app = full_app(system);
+        // A lookup between two entities, the listed one with a column to show.
+        let link: Link = sqlx::query_as(
+            "SELECT t.id AS target, t.logicalname AS target_name, f.id AS shown, \
+                    e.id AS listed, e.logicalname AS listed_name, \
+                    a.id AS via, a.logicalname AS via_name \
+               FROM attribute_info a \
+               JOIN entity_info e ON e.id = a.entity_ref \
+               JOIN entity_info t ON t.id = a.lookup_entity_ref \
+               JOIN attribute_info f ON f.entity_ref = t.id \
+              WHERE a.is_active IS NOT FALSE AND e.is_active IS NOT FALSE \
+                AND t.is_active IS NOT FALSE AND f.is_active IS NOT FALSE \
+                AND a.is_sensitive IS NOT TRUE AND f.is_sensitive IS NOT TRUE AND e.id <> t.id \
+                AND EXISTS (SELECT 1 FROM privilege p WHERE p.key = t.logicalname || '.read') \
+                AND EXISTS (SELECT 1 FROM privilege p WHERE p.key = e.logicalname || '.read') \
+              ORDER BY a.id LIMIT 1",
+        )
+        .fetch_one(&db)
+        .await
+        .expect("a seeded entity with a lookup to another");
+        let (column, column_name): (Uuid, String) = sqlx::query_as(
+            "SELECT id, logicalname FROM attribute_info \
+              WHERE entity_ref = $1 AND id <> $2 AND is_active IS NOT FALSE \
+                AND is_sensitive IS NOT TRUE ORDER BY id LIMIT 1",
+        )
+        .bind(link.listed)
+        .bind(link.via)
+        .fetch_one(&db)
+        .await
+        .expect("a column of the listed entity");
+        let shown_name: String =
+            sqlx::query_scalar("SELECT logicalname FROM attribute_info WHERE id = $1")
+                .bind(link.shown)
+                .fetch_one(&db)
+                .await
+                .expect("the form's field");
+        for entity in [&link.target_name, &link.listed_name] {
+            sqlx::query(
+                "INSERT INTO user_account_mm_privilege \
+                     (id, user_ref, privilege_ref, is_active, created_at) \
+                 SELECT $1, $2, id, true, NOW() FROM privilege WHERE key = $3 || '.read' LIMIT 1",
+            )
+            .bind(Uuid::now_v7())
+            .bind(reader_id)
+            .bind(entity)
+            .execute(&db)
+            .await
+            .expect("the reader may read both, and change neither");
+        }
+
+        let form = Uuid::now_v7();
+        publish_form(
+            &app,
+            &admin,
+            form,
+            serde_json::json!([
+                { "op": "set", "path": "/entity", "value": link.target.to_string() },
+                { "op": "set", "path": "/sections", "value": [ {
+                    "label": "Main", "fields": [link.shown.to_string()],
+                    "related": [ {
+                        "entity": link.listed.to_string(), "via": link.via.to_string(),
+                        "fields": [column.to_string()], "editable": true,
+                        "totals": [link.shown.to_string()],
+                    } ]
+                } ] }
+            ]),
+        )
+        .await;
+        let list = async |cookie: &str| {
+            let resp = app
+                .clone()
+                .oneshot(get_req(&format!("/api/v1/model/forms/{form}/plan"), cookie))
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            body_json(resp).await["sections"][0]["related"][0].clone()
+        };
+        let expected = |editable: bool| {
+            let mut list = serde_json::json!({
+                "entity": link.listed_name, "via": link.via_name,
+                "fields": [column_name], "totals": [shown_name],
+            });
+            if editable {
+                list["editable"] = serde_json::json!(true);
+            }
+            list
+        };
+        assert_eq!(list(&admin).await, expected(true));
+        assert_eq!(list(&reader).await, expected(false), "read, not typed");
+    });
+}
+
 /// The entry of `id` in the list of forms; the list comes in pages.
 async fn listed_form(app: &axum::Router, cookie: &str, id: Uuid) -> serde_json::Value {
     let mut page = 1;

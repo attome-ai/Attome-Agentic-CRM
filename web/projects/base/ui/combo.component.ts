@@ -64,7 +64,7 @@ export function choosesValue(type: () => unknown) {
            [id]="inputId() || listId + '-field'" [value]="shown()" [placeholder]="placeholder()" [disabled]="isDisabled()"
            [attr.aria-label]="label() || null" [attr.aria-expanded]="isOpen()" [attr.aria-controls]="listId"
            [attr.aria-activedescendant]="isOpen() && found()[at()] ? listId + '-' + at() : null" [attr.aria-required]="required() || null"
-           [attr.data-testid]="testId() || null"
+           [attr.aria-invalid]="invalid() || null" [attr.data-testid]="testId() || null"
            (click)="open()" (input)="onTyped($any($event.target).value)" (keydown)="onKeydown($event)" (blur)="leave()" />
     @if (value() && !required() && !isDisabled()) {
       <button type="button" class="combo-clear" tabindex="-1" [attr.aria-label]="lang.translate('ui.clearChoice')" (click)="clear()">
@@ -98,6 +98,7 @@ export class ComboComponent extends ChoosesValue {
   /** What is typed counts, also when it is not among the choices. */
   readonly free = input(false, { transform: booleanAttribute });
   readonly required = input(false, { transform: booleanAttribute });
+  readonly invalid = input(false);
   /** Each choice is added to something else; the field itself is empty again. */
   readonly adds = input(false, { transform: booleanAttribute });
   readonly loading = input(false);

@@ -33,6 +33,8 @@ pub mod guest_checkout;
 /// D3-T2: converting a lead into an account, a contact and an opportunity, and undoing it.
 pub mod lead_convert;
 pub mod leavers;
+/// What a line of a quote or an order costs, worked out as it is saved.
+pub mod line_prices;
 /// A draft quote's or order's totals follow its lines.
 pub mod line_totals;
 pub mod model;
@@ -94,6 +96,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     doc.merge(<schedules::ApiDocFragment as utoipa::OpenApi>::openapi());
     doc.merge(<quote_sync::ApiDocFragment as utoipa::OpenApi>::openapi());
     doc.merge(<quote::ApiDocFragment as utoipa::OpenApi>::openapi());
+    doc.merge(<line_prices::ApiDocFragment as utoipa::OpenApi>::openapi());
     doc.merge(<quote_submit::ApiDocFragment as utoipa::OpenApi>::openapi());
     doc.merge(<order::ApiDocFragment as utoipa::OpenApi>::openapi());
     doc.merge(<undo::ApiDocFragment as utoipa::OpenApi>::openapi());

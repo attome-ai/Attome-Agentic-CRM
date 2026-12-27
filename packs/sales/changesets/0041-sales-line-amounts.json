@@ -1,0 +1,483 @@
+{
+  "author": "packs",
+  "checksum": "sha256:39092cb8df14acb26d42d00ac11e624eb201685657dbef87e5dfbc7a6d5e7069",
+  "closed_at": "2026-12-27T00:00:00Z",
+  "description": "Lines of quotes and orders carry a VAT category and rate, taken from their product, and work their price and total out when saved, so neither is asked for on a quote line. A quote with the customer keeps its terms and amounts. Representatives and their managers may take a line off a draft quote or order wherever they may change it.",
+  "format": "attome-changeset/v1",
+  "id": "01a2b6d2-70ad-7fca-97f3-d7513e2f9b69",
+  "layer": "product",
+  "name": "sales-line-amounts",
+  "opened_at": "2026-12-27T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "VAT Category",
+          "field_type": "choice",
+          "is_customized": true,
+          "is_filterable": false,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "vat_category",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": {
+            "choices": [
+              "standard",
+              "reduced",
+              "zero_rated",
+              "exempt",
+              "out_of_scope"
+            ],
+            "multi": false
+          }
+        }
+      },
+      "op": "add_field",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "product",
+        "field": "vat_category"
+      }
+    },
+    {
+      "args": {
+        "display_name": "فئة الضريبة"
+      },
+      "op": "set_label",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "locale": "ar",
+        "object_key": "product.vat_category",
+        "object_kind": "attribute"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "VAT Category",
+          "field_type": "choice",
+          "is_customized": true,
+          "is_filterable": false,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "vat_category",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": {
+            "choices": [
+              "standard",
+              "reduced",
+              "zero_rated",
+              "exempt",
+              "out_of_scope"
+            ],
+            "multi": false
+          }
+        }
+      },
+      "op": "add_field",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "entity": "quote_line",
+        "field": "vat_category"
+      }
+    },
+    {
+      "args": {
+        "display_name": "فئة الضريبة"
+      },
+      "op": "set_label",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "locale": "ar",
+        "object_key": "quote_line.vat_category",
+        "object_kind": "attribute"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "VAT Category",
+          "field_type": "choice",
+          "is_customized": true,
+          "is_filterable": false,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "vat_category",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": {
+            "choices": [
+              "standard",
+              "reduced",
+              "zero_rated",
+              "exempt",
+              "out_of_scope"
+            ],
+            "multi": false
+          }
+        }
+      },
+      "op": "add_field",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "entity": "order_line",
+        "field": "vat_category"
+      }
+    },
+    {
+      "args": {
+        "display_name": "فئة الضريبة"
+      },
+      "op": "set_label",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "locale": "ar",
+        "object_key": "order_line.vat_category",
+        "object_kind": "attribute"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "VAT Rate",
+          "field_type": "number",
+          "is_customized": true,
+          "is_filterable": false,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "vat_rate",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": null
+        }
+      },
+      "op": "add_field",
+      "phase": "expand",
+      "seq": 7,
+      "target": {
+        "entity": "quote_line",
+        "field": "vat_rate"
+      }
+    },
+    {
+      "args": {
+        "display_name": "نسبة الضريبة"
+      },
+      "op": "set_label",
+      "phase": "expand",
+      "seq": 8,
+      "target": {
+        "locale": "ar",
+        "object_key": "quote_line.vat_rate",
+        "object_kind": "attribute"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "VAT Rate",
+          "field_type": "number",
+          "is_customized": true,
+          "is_filterable": false,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "vat_rate",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": null
+        }
+      },
+      "op": "add_field",
+      "phase": "expand",
+      "seq": 9,
+      "target": {
+        "entity": "order_line",
+        "field": "vat_rate"
+      }
+    },
+    {
+      "args": {
+        "display_name": "نسبة الضريبة"
+      },
+      "op": "set_label",
+      "phase": "expand",
+      "seq": 10,
+      "target": {
+        "locale": "ar",
+        "object_key": "order_line.vat_rate",
+        "object_kind": "attribute"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "Unit Price",
+          "field_type": "number",
+          "is_customized": true,
+          "is_filterable": false,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "unit_price",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": null
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 11,
+      "target": {
+        "entity": "quote_line",
+        "field": "unit_price"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "Line Total",
+          "field_type": "number",
+          "is_customized": true,
+          "is_filterable": false,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "line_total",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": null
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 12,
+      "target": {
+        "entity": "quote_line",
+        "field": "line_total"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "applies_to": "all",
+          "condition": {
+            "field": "status",
+            "op": "in",
+            "value": [
+              "sent",
+              "expired"
+            ]
+          },
+          "description": "Once a quote is with the customer, its customer, terms and amounts stay as they read them; a change is a new version. Its expiry date can still move, and so can its status, whether it is the primary quote and the customer's decision.",
+          "display_name": "Sent quotes keep their terms",
+          "display_order": 0,
+          "entity_logicalname": "quote",
+          "is_active": true,
+          "kind": "business",
+          "message": null,
+          "name": "quote_locked_after_sending",
+          "policies": [
+            {
+              "field": "name",
+              "type": "disabled"
+            },
+            {
+              "field": "quote_number",
+              "type": "disabled"
+            },
+            {
+              "field": "version",
+              "type": "disabled"
+            },
+            {
+              "field": "currency",
+              "type": "disabled"
+            },
+            {
+              "field": "discount_percent",
+              "type": "disabled"
+            },
+            {
+              "field": "valid_from",
+              "type": "disabled"
+            },
+            {
+              "field": "payment_terms",
+              "type": "disabled"
+            },
+            {
+              "field": "terms",
+              "type": "disabled"
+            },
+            {
+              "field": "account_ref",
+              "type": "disabled"
+            },
+            {
+              "field": "subtotal",
+              "type": "disabled"
+            },
+            {
+              "field": "discount_total",
+              "type": "disabled"
+            },
+            {
+              "field": "vat_estimate",
+              "type": "disabled"
+            },
+            {
+              "field": "grand_total",
+              "type": "disabled"
+            }
+          ],
+          "severity": "error",
+          "target_field": null
+        }
+      },
+      "op": "upsert_rule",
+      "phase": "expand",
+      "seq": 13,
+      "target": {
+        "entity": "quote",
+        "rule": "quote_locked_after_sending"
+      }
+    },
+    {
+      "args": {
+        "access": {
+          "delete_access_level": 1,
+          "delete_owner_visible": true,
+          "read_access_level": 1,
+          "read_owner_visible": true,
+          "write_access_level": 1,
+          "write_owner_visible": true
+        }
+      },
+      "op": "set_role_entity_access",
+      "phase": "expand",
+      "seq": 14,
+      "target": {
+        "entity": "quote_line",
+        "role": "Sales Representative"
+      }
+    },
+    {
+      "args": {
+        "access": {
+          "delete_access_level": 1,
+          "delete_owner_visible": true,
+          "read_access_level": 1,
+          "read_owner_visible": true,
+          "write_access_level": 1,
+          "write_owner_visible": true
+        }
+      },
+      "op": "set_role_entity_access",
+      "phase": "expand",
+      "seq": 15,
+      "target": {
+        "entity": "order_line",
+        "role": "Sales Representative"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 16,
+      "target": {
+        "privilege": "quote_line.delete",
+        "role": "Sales Representative"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 17,
+      "target": {
+        "privilege": "order_line.delete",
+        "role": "Sales Representative"
+      }
+    },
+    {
+      "args": {
+        "access": {
+          "delete_access_level": 2,
+          "delete_owner_visible": true,
+          "read_access_level": 2,
+          "read_owner_visible": true,
+          "write_access_level": 2,
+          "write_owner_visible": true
+        }
+      },
+      "op": "set_role_entity_access",
+      "phase": "expand",
+      "seq": 18,
+      "target": {
+        "entity": "quote_line",
+        "role": "Sales Manager"
+      }
+    },
+    {
+      "args": {
+        "access": {
+          "delete_access_level": 2,
+          "delete_owner_visible": true,
+          "read_access_level": 2,
+          "read_owner_visible": true,
+          "write_access_level": 2,
+          "write_owner_visible": true
+        }
+      },
+      "op": "set_role_entity_access",
+      "phase": "expand",
+      "seq": 19,
+      "target": {
+        "entity": "order_line",
+        "role": "Sales Manager"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "sales",
+  "seq": 41,
+  "title": "Pack: what a line of a quote or an order costs"
+}
