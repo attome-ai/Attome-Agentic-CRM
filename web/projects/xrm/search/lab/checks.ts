@@ -13,6 +13,7 @@ export const CHECKS: readonly Check[] = [
   check('number', 'INV-9001'),
   check('start', 'ACME Tra'),
   check('words', 'wholesale electronics distributor'),
+  check('some', 'which customer uses Zebra scanners'),
   check('mistake', 'Zenth Logistcs'),
   check('taa', 'شركه'),
   check('alef', 'احمد'),

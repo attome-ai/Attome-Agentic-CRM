@@ -44,6 +44,7 @@ use attome_core::EngineState;
 use attome_types::AppError;
 use sqlx::PgPool;
 
+use crate::corpus::timeline::{self, Walk};
 use crate::drain::DrainStats;
 
 /// How many published-but-unchunked items one catch-up pass projects.
@@ -94,13 +95,29 @@ fn warn_heavy_backlog(backlog: crate::drain::Backlog) {
 /// A25-T5: how often the drain loop runs [`crate::drain::daily_upkeep`].
 pub const UPKEEP_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How long one tick may spend on changed passages, and again on the timeline
+/// items nobody announced. With [`crate::refresh::BUDGET`] that still leaves
+/// time in every tick for the changed records themselves.
+const PASSAGE_BUDGET: Duration = Duration::from_secs(1);
+
 /// Runs one tick, taking the lock. `Ok(None)` means another node held it.
+/// Looks for timeline items that were never indexed from the first one on
+/// ([`drain_tick_from`]).
+pub async fn drain_tick(state: &EngineState) -> Result<Option<DrainStats>, AppError> {
+    drain_tick_from(state, &mut Walk::default()).await
+}
+
+/// [`drain_tick`], carrying on with the look for timeline items that were
+/// never indexed where the tick before left it.
 ///
 /// The lock is transaction-scoped, so it is released by the commit at the end
 /// of this function or by the rollback if anything fails — there is no path
 /// that leaks it, which is the property `pg_advisory_lock`'s session-scoped
 /// form cannot offer and the reason guidelines §2 forbids it.
-pub async fn drain_tick(state: &EngineState) -> Result<Option<DrainStats>, AppError> {
+pub async fn drain_tick_from(
+    state: &EngineState,
+    walk: &mut Walk,
+) -> Result<Option<DrainStats>, AppError> {
     let db: &PgPool = &state.base.db;
     let mut tx = attome_db::tx::begin(db).await?;
 
@@ -144,18 +161,49 @@ pub async fn drain_tick(state: &EngineState) -> Result<Option<DrainStats>, AppEr
     if backlog.events >= crate::drain::HEAVY_BACKLOG {
         warn_heavy_backlog(backlog);
     }
-    let stats =
-        crate::drain::drain_once_batch(db, &project, crate::drain::batch_for(backlog.events))
-            .await?;
+    let batch = crate::drain::batch_for(backlog.events);
+    let stats = crate::drain::drain_once_batch(db, &project, batch).await?;
     // N15-T2: the same tick re-chunks changed records, timelines and
     // documents, through its own cursor.
-    let chunks = crate::corpus::record_chunks::drain_once(db, &registry).await?;
+    let chunks = crate::corpus::record_chunks::drain_once(db, &registry, PASSAGE_BUDGET).await?;
     if chunks.written + chunks.removed > 0 {
         tracing::debug!(
             written = chunks.written,
             removed = chunks.removed,
             "record chunk pass"
         );
+    }
+
+    // Rows prepared under earlier word rules, once the changes are caught up.
+    // A failure here is not the drain's: what changed is already indexed.
+    if stats.read < batch.unsigned_abs() {
+        match crate::refresh::refresh_text(db, &registry, &project, crate::refresh::BUDGET).await {
+            Ok(pass) if pass.refreshed + pass.skipped == 0 => {}
+            Ok(pass) if pass.finished => tracing::info!(
+                refreshed = pass.refreshed,
+                skipped = pass.skipped,
+                "every indexed row now uses the current word rules"
+            ),
+            Ok(pass) => tracing::debug!(
+                refreshed = pass.refreshed,
+                skipped = pass.skipped,
+                "indexed rows prepared again; more are left"
+            ),
+            Err(error) => {
+                tracing::warn!(%error, "indexed rows could not be prepared again; retrying next tick");
+            }
+        }
+    }
+
+    // Under the lock like the rest: an item read here and changed meanwhile
+    // must not be written over by its older text. Nor is a failure here the
+    // drain's.
+    match timeline::index_missing(db, &registry, walk, PASSAGE_BUDGET).await {
+        Ok(0) => {}
+        Ok(indexed) => tracing::debug!(indexed, "timeline items indexed that nobody announced"),
+        Err(error) => {
+            tracing::warn!(%error, "timeline items could not be looked through; retrying next tick");
+        }
     }
 
     // Committed even on an empty batch: the transaction exists to scope the
@@ -356,6 +404,7 @@ pub async fn run_drain_loop(state: EngineState, shutdown: impl std::future::Futu
     let mut ticker = tokio::time::interval(DRAIN_INTERVAL);
     // A25-T5: when this node last ran the daily upkeep.
     let mut last_upkeep: Option<std::time::Instant> = None;
+    let mut walk = Walk::default();
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     tokio::pin!(shutdown);
 
@@ -378,7 +427,7 @@ pub async fn run_drain_loop(state: EngineState, shutdown: impl std::future::Futu
                         tracing::info!("search drain loop stopping mid-tick; the next tick redoes the batch");
                         return;
                     }
-                    outcome = drain_tick(&state) => outcome,
+                    outcome = drain_tick_from(&state, &mut walk) => outcome,
                 };
                 // A25-T5: once a day, on a node that held the lock.
                 if matches!(outcome, Ok(Some(_)))
@@ -422,7 +471,7 @@ pub async fn run_drain_loop(state: EngineState, shutdown: impl std::future::Futu
                         // the next tick, and a dead loop is a silently freezing
                         // index. `metrics::INDEX_STALENESS` is what turns a
                         // persistent failure into an alert.
-                        tracing::error!(error = %e, "search drain tick failed; retrying next tick");
+                        tracing::error!(error = ?e, "search drain tick failed; retrying next tick");
                     }
                 }
                 if held_lock && let Some(client) = &embedder {

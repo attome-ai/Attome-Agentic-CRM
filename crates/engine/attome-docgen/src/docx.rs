@@ -552,11 +552,16 @@ mod docx_output {
     #[test]
     fn docx_output_keeps_the_text_in_order() {
         let docx = docx_from_html(OFFER, "Offer letter");
-        let text = extract(TextFormat::Docx, &docx).unwrap_or_default();
+        let text = extract(TextFormat::Docx, docx).unwrap_or_default();
         assert_eq!(
-            text,
-            "Offer letter\nDear Sara & team,\n\u{2022} Start: 1 Nov\nItem\nAmount\nSalary\n12,000\nمرحبا بكم",
-            "{text}"
+            text.split("\n\n").collect::<Vec<_>>(),
+            [
+                "Offer letter",
+                "Dear Sara & team,",
+                "\u{2022} Start: 1 Nov",
+                "Item | Amount\nSalary | 12,000",
+                "مرحبا بكم",
+            ]
         );
         assert!(!text.contains("color:red"), "the stylesheet is not text");
     }

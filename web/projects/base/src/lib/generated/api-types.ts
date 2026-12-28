@@ -47274,7 +47274,7 @@ export interface components {
             item_id: string;
             /** @description Terms found in the title, headings or passage. */
             matched_terms: string[];
-            /** @description 1 is the strongest (ranked by `ts_rank_cd`). */
+            /** @description 1 is the strongest (ranked by `ts_rank`). */
             rank: number;
             title: string;
             unmatched_terms: string[];
@@ -64683,6 +64683,16 @@ export interface components {
             /** @description `partner_admin`, `partner_sales` or `partner_service`. */
             role: string;
         };
+        /**
+         * @description Where a found word stands in a passage, counted as JavaScript counts
+         *     (UTF-16 code units).
+         */
+        PassageMark: {
+            /** Format: int32 */
+            length: number;
+            /** Format: int32 */
+            start: number;
+        };
         /** @description A passkey assertion: the browser's response to the request options. */
         PasskeyAssertionBody: {
             /** @description `PublicKeyCredential.toJSON()` of `navigator.credentials.get`. */
@@ -70824,6 +70834,13 @@ export interface components {
              *     matches, one-based, so the file opens there.
              */
             page?: number | null;
+            /**
+             * @description What the record says that it was found by: from its fields, its file, or
+             *     a note, an email or a task about it that the caller may open. For
+             *     `human` at most one, and none when the title says it all. For `agent`
+             *     up to three, longer, so that it can answer from them.
+             */
+            passages?: components["schemas"]["SearchPassage"][];
             /** Format: uuid */
             record_id: string;
             /** Format: double */
@@ -70840,6 +70857,51 @@ export interface components {
             entities: components["schemas"]["SearchEntitySize"][];
             /** Format: int64 */
             rows: number;
+        };
+        /**
+         * @description A piece of the text that a result was found by, or, for a model, of what the
+         *     record says.
+         */
+        SearchPassage: {
+            /**
+             * @description The field of the record it is from. Absent for a file, a note, an email
+             *     or a task.
+             */
+            field?: string | null;
+            /** @description The words of the query in `text`, for `human` only. */
+            marks?: components["schemas"]["PassageMark"][];
+            /**
+             * Format: int32
+             * @description The page of the file it is on, one-based, for a PDF.
+             */
+            page?: number | null;
+            /**
+             * @description What it is from when that is not the record itself but something
+             *     written about it: `note`, `note_reply`, `communication` (an email, a
+             *     call, a message) or `activity` (a task, a meeting).
+             */
+            source_entity?: string | null;
+            /**
+             * Format: uuid
+             * @description The id of that note, email or task.
+             */
+            source_id?: string | null;
+            /**
+             * @description The channel of a communication (`email`, `call`) or the type of an
+             *     activity (`task`, `meeting`).
+             */
+            source_kind?: string | null;
+            /**
+             * @description On one line, with `…` where something was left out. A table has a line
+             *     for each row, its first row before the others. The passage of a note or
+             *     an email begins with its title.
+             */
+            text: string;
+            /**
+             * Format: date-time
+             * @description When that note, email or task was written.
+             */
+            written_at?: string | null;
         };
         SearchPin: {
             entity_logicalname: string;
@@ -70903,6 +70965,12 @@ export interface components {
             page: number;
             /** Format: int64 */
             page_size: number;
+            /**
+             * @description Nothing found has every word of the query, not even with what is written
+             *     about it, so these are only the closest: spelled alike, about the same
+             *     thing, or with some of its words. Sent only when true.
+             */
+            relaxed?: boolean;
             /**
              * @description Which route the query took. Exposed deliberately: "why did this query
              *     return that" is the single most common search support question, and the
@@ -161857,6 +161925,15 @@ export interface operations {
             };
             /** @description mode=ask on a deployment where asking in words is unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The search ran past its time limit */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,0 +1,10 @@
+:host { display: block; overflow-wrap: anywhere; }
+.passage__source { margin-inline-end: 0.25em; font-weight: 600; }
+/* No taller than a line: the Arabic font is, and marks on two lines would overlap. */
+mark {
+  --found: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  background: linear-gradient(var(--found), var(--found)) center / 100% 1.25em no-repeat;
+  color: inherit; font-weight: 600;
+}
+/* The rows of a table are on lines of their own. */
+:host > span, mark { white-space: pre-line; }

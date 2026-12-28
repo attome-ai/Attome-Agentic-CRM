@@ -93,6 +93,9 @@ pub fn spawn_worker_schedulers(config: &AppConfig, base_state: &AppState) {
         db.clone(),
         std::time::Duration::from_secs(86_400),
     );
+    // The text of stored files: files to read again and scanned pages, every
+    // minute.
+    crate::jobs::spawn_document_text_schedulers(db.clone(), std::time::Duration::from_secs(60));
     // Y2-T8: the table-health sample, daily.
     crate::jobs::spawn_table_health_scheduler(db.clone(), std::time::Duration::from_secs(86_400));
     // Q16-T2: the whole audit chain verified once a week.

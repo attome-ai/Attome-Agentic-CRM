@@ -1,16 +1,18 @@
 //! The retrieval evaluation harness (TODO-023).
 //!
 //! Seeds the golden corpus into a real PostgreSQL, runs every fixture query
-//! through the **shipped** retrieval path — the four Stage 1 legs, RRF fusion,
-//! and `LinearRanker` — and scores the result with recall@10, MRR@10 and
-//! nDCG@10, broken down by query kind, against a committed baseline.
+//! through the **shipped** retrieval path — the legs the search route picks for
+//! it, their fusion, and the second look for what comes closest — and scores
+//! the order with recall@10, MRR@10 and nDCG@10, broken down by query kind,
+//! against a committed baseline. What an administrator adds on top (boosts,
+//! pins, personal ranking) is off, as it is until someone sets it.
 //!
 //! Three properties this harness has that a naive one would not:
 //!
 //! **It runs as a narrowed caller, never as an admin.** `is_unfiltered()`
 //! short-circuits the whole visibility fragment for an admin, so an admin-run
 //! harness measures a query the product never executes (the risk TODO-027
-//! names). Every scored query here goes through the real `EXISTS` filter.
+//! names). Every scored query here goes through the real filter.
 //!
 //! **The forbidden cases are hard assertions, not metrics.** A caller who must
 //! see nothing is scored pass/fail and never averaged — an aggregate absorbs a
@@ -39,9 +41,10 @@
 )]
 
 use attome_search::eval::{
-    Baseline, CaseResult, EvalReport, QueryCase, QueryKind, check_regression, fixture_fingerprint,
-    ndcg_at_k, recall_at_k, reciprocal_rank,
+    Baseline, CaseResult, EvalReport, GoldenSet, QueryCase, QueryKind, check_regression,
+    fixture_fingerprint, ndcg_at_k, recall_at_k, reciprocal_rank,
 };
+use attome_security::visibility::Part;
 use attome_testkit::skip_if_no_db;
 use std::collections::{BTreeMap, HashSet};
 
@@ -290,25 +293,23 @@ async fn the_recency_case_is_reported_as_never_retrieved_not_as_a_low_score() {
     );
 }
 
-/// A **share-only caller** scores the same as an equivalently-permitted one
-/// (TODO-053).
+/// Somebody whose records are all shared with them one by one gets the same
+/// list, in the same order, as somebody who reads the same records through
+/// their organization (TODO-053).
 ///
-/// The golden set's own share-only case. `share_inversion.rs` proves the two
-/// visibility shapes agree at the level of one leg; this proves it survives the
-/// whole pipeline — four legs, RRF fusion, the ranker, and paging — because an
-/// optimization that changes retrieval *ordering* is as damaging as one that
-/// changes membership, and neither shows up as an error.
+/// The two are looked up in different ways (`PolymorphicVisibility::parts`).
+/// `visibility_parts.rs` proves that one leg finds the same rows either way;
+/// this proves it survives the whole pipeline — every leg, their fusion and the
+/// second look — because an optimization that changes the *order* is as
+/// damaging as one that changes membership, and neither shows up as an error.
 #[tokio::test]
-async fn a_share_only_caller_gets_the_same_ranked_list_under_both_shapes() {
-    use attome_search::VisibilityShape;
-
+async fn who_is_let_in_by_shares_gets_the_list_of_who_reads_the_organization() {
     let db = skip_if_no_db!(test_db().await);
     let set = golden();
     let seeded = seed(&db, &set).await;
+    let of_organization = ctx(vec![seeded.org_main]);
 
-    // Register the entities so `entity_ref` is real, then share every corpus
-    // document with one user. The caller reaches the same corpus as `primary`,
-    // but reaches it entirely through share rows.
+    // Every record of the organization, the filler included, and no other.
     let user_id = uuid::Uuid::now_v7();
     let mut access = std::collections::HashMap::new();
     for entity in &seeded.entities {
@@ -323,62 +324,95 @@ async fn a_share_only_caller_gets_the_same_ranked_list_under_both_shapes() {
             entity.clone(),
             (entity_ref, attome_server::security::AccessLevel::Team),
         );
-        for (key, id) in &seeded.by_key {
-            if set
-                .corpus
-                .iter()
-                .any(|d| &d.key == key && &d.entity == entity)
-            {
-                sqlx::query(
-                    "INSERT INTO record_share \
-                        (record_id, entity_ref, principal_type, principal_id, capability) \
-                     VALUES ($1, $2, 0, $3, 0) ON CONFLICT DO NOTHING",
-                )
-                .bind(id)
-                .bind(entity_ref)
-                .bind(user_id)
-                .execute(&db)
-                .await
-                .expect("share");
-            }
-        }
+        sqlx::query(
+            "INSERT INTO record_share \
+                (record_id, entity_ref, principal_type, principal_id, capability) \
+             SELECT record_id, $1, 0, $2, 0 FROM search_index \
+              WHERE entity_logicalname = $3 AND organization_ref = $4",
+        )
+        .bind(entity_ref)
+        .bind(user_id)
+        .bind(entity)
+        .bind(seeded.org_main)
+        .execute(&db)
+        .await
+        .expect("share");
     }
-
-    // No accessible organizations, so no fast-tier arm can fire.
     let c = harness::ctx_for(user_id, Vec::new());
     let empty = std::collections::HashSet::new();
-    let vis = harness::visibility(&c, &access, &empty);
-    assert!(
-        vis.share_inversion_eligible(),
-        "the caller must be share-only, or this measures nothing"
-    );
+    let by_shares = harness::visibility(&c, &access, &empty);
+    assert_eq!(by_shares.parts(), [Part::Shared]);
 
     for q in set
         .queries
         .iter()
         .filter(|q| q.kind != QueryKind::Forbidden && q.kind != QueryKind::Recency)
     {
-        let standard =
-            harness::run_query_with_shape(&db, &seeded, &vis, VisibilityShape::PerRow, &q.query)
-                .await;
-        let inverted = harness::run_query_with_shape(
-            &db,
-            &seeded,
-            &vis,
-            VisibilityShape::ShareSemiJoin,
-            &q.query,
-        )
-        .await;
-        assert_eq!(
-            standard, inverted,
-            "{}: the ranked list must be identical under both shapes",
-            q.id
-        );
+        let expected = run_query(&db, &seeded, &of_organization, &q.query).await;
+        let found = harness::run_query_as(&db, &seeded, &by_shares, &q.query).await;
+        assert_eq!(expected, found, "{}: {:?}", q.id, q.query);
         assert!(
-            !standard.is_empty() || q.kind == QueryKind::Fuzzy,
-            "{}: a share-only caller reaching the whole corpus must still find \
-             results, or this test passes by finding nothing under both shapes",
+            !found.is_empty() || q.kind == QueryKind::Fuzzy,
+            "{}: a caller with every record must find some, or this passes by \
+             finding nothing twice",
             q.id
         );
     }
+}
+
+/// One wrong letter in a name still finds it beside a word that is everywhere:
+/// here `customer` is in 600 other records, more than a leg lists. And a query
+/// with nothing wrong in it is not compared with titles, which for a word this
+/// common means with all of them.
+#[tokio::test]
+async fn a_misspelt_name_is_found_beside_a_common_word() {
+    let db = skip_if_no_db!(test_db().await);
+    let set = GoldenSet::parse(
+        r#"{
+            "corpus": [
+                { "key": "falcon", "entity": "account", "title": "Gulf Falcon Logistics",
+                  "body": "Cold storage in Hidd." },
+                { "key": "khaleej", "entity": "account", "title": "شركة الخليج للمقاولات",
+                  "body": "Contractor." }
+            ],
+            "filler": [
+                { "key_prefix": "visit", "entity": "ticket", "title": "Customer visit {n}",
+                  "body": "زيارة عميل", "count": 600, "age_days": 1 }
+            ],
+            "queries": []
+        }"#,
+    )
+    .expect("the records of this test");
+    let seeded = seed(&db, &set).await;
+    let caller = ctx(vec![seeded.org_main]);
+    let access = harness::access_map(&seeded);
+    let shares = HashSet::new();
+    let vis = harness::visibility(&caller, &access, &shares);
+
+    for (query, meant) in [
+        ("falcn customers", "falcon"),
+        ("customer visit gulf falcom", "falcon"),
+        ("which customer is Falcn", "falcon"),
+        ("عميل الخليح", "khaleej"),
+    ] {
+        let found = harness::run_rows(&db, &vis, query).await;
+        let place = found.iter().position(|row| row.0 == seeded.by_key[meant]);
+        assert!(
+            place.is_some_and(|place| place < 3),
+            "{query:?} has {meant} at {place:?}: {:?}",
+            &found[..found.len().min(5)]
+        );
+    }
+
+    let found = harness::run_rows(&db, &vis, "falcon customers").await;
+    assert!(
+        found.iter().any(|row| row.0 == seeded.by_key["falcon"]),
+        "{found:?}"
+    );
+    assert!(
+        found
+            .iter()
+            .all(|row| row.3.iter().all(|leg| leg.starts_with("R4."))),
+        "words that are in use are not taken for typos: {found:?}"
+    );
 }

@@ -3,7 +3,7 @@
 // Its own secondary entry point, like every other feature here, so a route that
 // never renders search does not pull it in. The client lives in
 // `@attome/xrm/search/omni` (U13) and is re-exported here.
-export { DEBOUNCE_MS, MIN_QUERY_LENGTH, SearchService, groupHits, isRelaxed } from '@attome/xrm/search/omni';
+export { DEBOUNCE_MS, MIN_QUERY_LENGTH, SearchService, groupHits } from '@attome/xrm/search/omni';
 export type { HitGroup, SearchHit, SearchResponse } from '@attome/xrm/search/omni';
 export { SearchLabComponent } from './lab/lab.component';
 // A25-T11: the search page and search administration.

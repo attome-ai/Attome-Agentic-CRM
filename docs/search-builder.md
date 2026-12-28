@@ -8,25 +8,84 @@ was read and why each result was found in the *Search lab* (`/xrm/admin/search/l
 
 ## What is searched
 
-Each entity is searched by its record title (its primary name attribute) and the text of its other
-searchable attributes. `GET /api/v1/admin/search/entities/{entity}` shows an entity's settings and
-`PUT` the same path replaces all of them: what the body leaves out goes back to its default, so send what
-you read with your changes (`If-Match` is the `row_version` you read, `"0"` the first time):
+Each entity is searched by its record title (its primary name attribute), the text of its other
+searchable attributes, and what is written about the record ([below](#notes-emails-calls-and-tasks)).
+`GET /api/v1/admin/search/entities/{entity}` shows an entity's settings and `PUT` the same path
+replaces all of them: what the body leaves out goes back to its default, so send what you read with your
+changes (`If-Match` is the `row_version` you read, `"0"` the first time):
 
 | Setting | Meaning |
 |---|---|
+| `enabled` | Whether search finds the entity's records at all (default `true`). |
 | `max_age_days` | Leave out records not changed for this many days (default: none). |
 | `boost` | How far up the entity's results stand among the others, 0 to 10 (default 1). |
-| `attributes` | Each attribute's `mode`: `key` (matched exactly in its normalised form, as well as being text), `text` (full text) or `off` (not searched). |
+| `attributes` | Each attribute's `mode`: `key` (its whole value also names the record, below), `text` (full text) or `off` (not searched). |
 | `document_embedding`, `image_embedding` | Meaning search over the files attached to the entity's records, and over images; off by default. With `document_embedding` on, the passages of attached files are embedded and `POST /api/v1/search/similar` can return them. With `image_embedding` on and an image-text model configured, the image files of documents attached to the entity's records are embedded for image search (below). |
 
-`enabled` and an attribute's `weight` are kept, but nothing reads them yet; the same is true of the
-`lang` of a synonym group or a stop word. To keep an attribute out of search, give it the mode `off`. A
-changed `boost` counts at once; the other settings count as records are indexed.
+An attribute's `weight` is kept, but nothing reads it yet; the same is true of the `lang` of a synonym group
+or a stop word. To keep an attribute out of search, give it the mode `off`. A changed `enabled` or `boost`
+counts at once; the other settings count as records are indexed.
 
-Without a setting, a phone, email, identity number, code or reference attribute is a `key` and
-every other searchable attribute is `text`. A phone is kept in its international form, so `0501234567`
-finds `+966501234567` when the deployment's `core.default_country` is `SA`.
+Without a setting, a phone, email, identity number, code, number or reference attribute is a `key`,
+as is any attribute the platform fills from a numbering rule, and every other searchable attribute is
+`text`. A key is compared without its spaces, hyphens, dots and capitals: `CS-2026-00001`,
+`cs202600001` and `CS ٢٠٢٦ ٠٠٠٠١` find the same ticket, and it comes first. A phone is kept in its
+international form, so `0501234567` finds `+966501234567` when the deployment's
+`core.default_country` is `SA`.
+
+### Notes, emails, calls and tasks
+
+A record is also found by what is on its timeline: notes and the replies to them (`note`,
+`note_reply`), emails, calls and messages (`communication`), and tasks and meetings (`activity`).
+Such an item is no result of its own. It finds the record it is about, and is shown under it.
+
+- Only somebody who may open both the item and the record finds the record by it. For anybody else
+  it is as if the item were not there, in the results and in every count.
+- Each of the four is an entity with the settings above. `enabled` off takes that kind out of search
+  at once. An attribute with the mode `off` is left out of what is indexed from then on. The other
+  settings do nothing for them.
+- An item can be found a few seconds after it is saved. The ones that nobody announces, such as a task
+  a job writes, are looked for in the background.
+
+## How a query is matched
+
+- **All its words first.** A record that has every word, in its title, its text or its keys, comes
+  before one that has some of them. One in the title counts for more than one in the text, and the
+  record's own text for a little more than what is written about it.
+- **Then what is closest.** When no record has them all, the search returns the records that have
+  some of the words, those with more of them higher. The words of one record and of its timeline are
+  taken together: `gulf falcon roof` finds the customer Gulf Falcon with an email about a roof, and
+  that is no guess. A word of four letters or more that is in none of
+  them may be misspelt or half typed, so titles come back too that have a word one letter away from it
+  or beginning with it: `Falcn customers` and `Logis customers` find `Gulf Falcon Logistics`. In a long
+  word two wrong letters do no harm either. The answer then says `"relaxed": true`, and the results page
+  says that these are the closest results. A saved search never alerts on such a result.
+- **An identifier is never guessed at.** `INV-2042` that is nowhere finds nothing, not `INV-2043`.
+- **Quotes** ask for the words in that order, in the title, the text or one item of the timeline:
+  `"net 30 days"`.
+- **A minus** leaves out the records that have a word: `compressor -rental`. On a timeline it leaves
+  out the items that have it, and not the record they are about.
+- **`type:`** searches one entity: `type:account falcon`, accounts found by their notes included.
+- **A question that asks for a number** (`how many open tickets`, `كم عدد العملاء`) is searched like
+  any other, and its answer carries `route_hint.tool` = `query.execute`: the results are one page of
+  records, not the number. The assistant is told the same.
+
+People and the assistant are searched for in the same way; the assistant is given fewer results. Its
+one search tool also brings the published knowledge articles that speak of the question
+(`docs/agents.md`, "Tools agents get").
+
+## What a result shows
+
+`passages` of a result is the text it was found by, read with the rights of whoever searches: the
+sentences around the words that matched, from the record itself, from a file, or from its timeline.
+
+- A person gets one short passage, and none when the title has every word of the query. `marks` says
+  which parts of it to highlight (`start` and `length`, in UTF-16 units, as JavaScript counts).
+- The assistant gets up to three longer ones for each of the first three results and one for each of
+  the others, 4,500 characters in all, without `marks`.
+- `field` names the attribute a passage is from. For an item of the timeline, `source_entity`,
+  `source_id`, `source_kind` (`email`, `call`, `task` and so on) and `written_at` say which one and
+  when, and for a file `page` says where.
 
 ## Arabic and English
 
@@ -36,8 +95,15 @@ from its spelling in the other script: `Abdullah`, `Abdallah` and `Abd Allah` fi
 `Mohammed` finds `محمد` (A25-T12). The title's words are kept as transliteration skeletons, the
 consonants of the name in Latin letters; a skeleton under four letters (`Ali`) is left out, since it
 would match too many names. A query of one name, or one name written as two words, is looked up
-this way. Records indexed before this change gain their keys when they are next indexed (any change
-to them, or a search backfill).
+this way.
+
+## After an upgrade
+
+An upgrade can change the rules that prepare text for search. The search indexer then prepares every
+indexed record, passage and article again in the background, a little at a time, and nothing has to be
+started for it. Until its turn comes, a record may not be found by a word the new rules prepare
+differently, nor by an old note or email that was not searched before. When files are read
+differently, the stored ones are read again in the same way, the newest first.
 
 ## Synonyms, stop words and pins
 
@@ -62,11 +128,20 @@ embedded within two seconds, search works as before.
 
 A file attached to a record (an `attome_document`: uploaded to the Documents library or to a file
 field) is found by its text once its upload scan clears it: PDF, Word (`.docx`), Excel (`.xlsx`),
-email (`.eml`) and plain text. A PDF that stores its text as glyph ids (many Arabic PDFs) yields
-none and is found by its name only. A search result for a file names, in `page`, the PDF page the
-query matches best, so the file can open there. A file shows only to someone who can read the
-record it is attached to. A file uploaded to a field labelled sensitive (a confirmed Personal,
-Financial, Health or Secret label) or encrypted is never indexed, split into passages or embedded.
+CSV, email (`.eml`) and plain text. What only a picture says, a scanned page or a photo of a receipt,
+is read by the deployment's own model when there is one (`docs/model-servers.md`, "Reading text from
+images"); until then the file is found by its name and by its other pages. A search result for a file
+names, in `page`, the PDF page the query matches best, so the file can open there. A file shows only
+to someone who can read the record it is attached to. A file uploaded to a field labelled sensitive
+(a confirmed Personal, Financial, Health or Secret label) or encrypted is never indexed, split into
+passages, embedded or given to a model to read.
+
+Up to a million characters of a file are read, some 400 pages. It is found by every word in them, up
+to some 50,000 different ones, and by quoted words and by numbers on whichever page they are.
+
+The rows of a table stay whole. A result found by one of them shows it on a line of its own, under
+the first row of its table, so that a price stands under the word `Price`, also when the table goes
+on over the page.
 
 `POST /api/v1/search/similar` takes one of `record` (`{entity, id}`; for a file, `attome_document`
 and its id), `text` (up to 4,000 characters) or `image`, and returns the nearest passages the person

@@ -7,7 +7,7 @@ import { MessageComponent, closeModalDialog, showModalDialog } from '@attome/bas
 import { MenuService, humanise } from '@attome/xrm/core/admin/data';
 import { entityFormRoute } from '@attome/xrm/core/entity/data';
 import {
-  DEBOUNCE_MS, MIN_QUERY_LENGTH, SearchHit, SearchService, groupHits, isRelaxed,
+  DEBOUNCE_MS, MIN_QUERY_LENGTH, SearchHit, SearchPassage, SearchPassageComponent, SearchService, groupHits,
 } from '@attome/xrm/search/omni';
 import { Subscription } from 'rxjs';
 import { FavouritesService } from '../favourites/favourites.service';
@@ -20,6 +20,8 @@ interface PaletteItem {
   name: string;
   /** Where a page stands, or what a record says about itself. */
   note: string;
+  /** The text a record was found by, where its name does not have the words. */
+  passage?: SearchPassage;
   icon: string;
   /** The open page's own command. */
   context?: boolean;
@@ -53,7 +55,7 @@ const MAX_RECENT = 8;
   selector: 'xrm-command-palette',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MessageComponent, ScanFindComponent, TranslatePipe],
+  imports: [MessageComponent, ScanFindComponent, SearchPassageComponent, TranslatePipe],
   styleUrls: ['./command-palette.component.css'],
   templateUrl: './command-palette.component.html',
 })
@@ -82,8 +84,8 @@ export class CommandPaletteComponent {
   readonly state = signal<'idle' | 'searching' | 'done' | 'failed'>('idle');
   /** Part of the index did not answer. */
   readonly incomplete = signal(false);
-  /** Nothing matched as typed; these are the closest spellings. */
-  readonly closest = computed(() => isRelaxed(this.hits()));
+  /** No record has every word that was typed; these are the closest. */
+  readonly closest = signal(false);
   private timer: ReturnType<typeof setTimeout> | null = null;
   private request: Subscription | null = null;
 
@@ -158,6 +160,7 @@ export class CommandPaletteComponent {
     if (scope === 'commands' || text.length < MIN_QUERY_LENGTH) {
       this.hits.set([]);
       this.state.set('idle');
+      this.closest.set(false);
       this.incomplete.set(false);
       return;
     }
@@ -169,11 +172,13 @@ export class CommandPaletteComponent {
           this.hits.set((answer.items ?? [])
             .filter(hit => !entityPrefix || entityMatchesPrefix(hit.entity_logicalname, entityPrefix))
             .slice(0, MAX_RECORDS));
+          this.closest.set(answer.relaxed && this.hits().length > 0);
           this.incomplete.set((answer.degraded ?? []).length > 0);
           this.state.set('done');
         },
         error: () => {
           this.hits.set([]);
+          this.closest.set(false);
           this.incomplete.set(false);
           this.state.set('failed');
         },
@@ -241,7 +246,7 @@ export class CommandPaletteComponent {
         id: `type:${group.entity}`, name,
         items: group.hits.map(hit => ({
           id: `rec:${hit.entity_logicalname}:${hit.record_id}`,
-          name: hit.title || this.lang.translate('omniSearch.untitled'), note: hit.subtitle ?? '',
+          name: hit.title || this.lang.translate('omniSearch.untitled'), note: hit.subtitle ?? '', passage: hit.passages?.[0],
           icon: this.typeIcon(group.entity), run: () => this.openRecord(hit.entity_logicalname, hit.record_id),
         })),
       };

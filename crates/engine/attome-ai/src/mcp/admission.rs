@@ -315,9 +315,10 @@ pub(crate) fn check(
 ///   strips each row's `__lookups` display entry into an entity not admitted
 ///   ([`ReadAdmission::redact_query_lookups`]; `record.get` and the
 ///   `record.*` writes do the same to a record's `lookups`);
-/// - `search.records` drops hits of entities not admitted, re-pages over what
-///   remains, and answers an explicit `type:`/`entity:` filter naming an
-///   unadmitted entity with an empty page;
+/// - `search.records` searches the admitted entities only
+///   ([`ReadAdmission::admitted_entities`]), so its page, total and facets are
+///   about those alone, and an explicit `type:`/`entity:` filter naming an
+///   unadmitted entity finds nothing;
 /// - `graph.traverse` refuses an unadmitted start entity and drops every node
 ///   (and edge) the walk reached only through an unadmitted one
 ///   ([`filter_traversal`]).
@@ -366,6 +367,17 @@ impl ReadAdmission {
     /// Whether `entity` is admitted for `read`. Excluded entities never are.
     pub(crate) fn admits(&self, entity: &str) -> bool {
         classify(&self.setting, entity, Verb::Read) == Admission::Admitted
+    }
+
+    /// Every entity admitted for `read`. Excluded entities never are.
+    pub(crate) fn admitted_entities(&self) -> std::collections::HashSet<String> {
+        self.setting
+            .as_object()
+            .into_iter()
+            .flat_map(|listed| listed.keys())
+            .filter(|entity| self.admits(entity))
+            .cloned()
+            .collect()
     }
 
     /// `Ok(())` when every entity in `touched` is admitted for `read`, and a
@@ -930,6 +942,15 @@ mod tests {
         assert!(!admission.admits("lead"), "not listed");
         assert!(!admission.admits("user_account"), "excluded");
         assert!(!admission.admits("audit_header"), "excluded family");
+        assert_eq!(
+            admission.admitted_entities(),
+            std::collections::HashSet::from(["account".to_owned()])
+        );
+        assert!(
+            ReadAdmission::from_setting(Value::Null)
+                .admitted_entities()
+                .is_empty()
+        );
 
         let ctx = ActionContext::user(security_context());
         assert!(

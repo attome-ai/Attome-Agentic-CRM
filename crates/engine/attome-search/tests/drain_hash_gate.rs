@@ -163,6 +163,99 @@ async fn changed_content_does_write() {
     delete_row(&db, &entity, record_id).await.expect("cleanup");
 }
 
+/// What the hash leaves out opens the gate too. Access to a result is checked
+/// by the organization in its row, results are counted by its owner, and a row
+/// prepared under earlier word rules is not found by the words of a query made
+/// today.
+#[tokio::test]
+async fn a_new_organization_owner_or_word_rule_alone_does_write() {
+    let db = skip_if_no_db!(test_db().await);
+    let entity = format!("test_gate_{}", Uuid::now_v7().simple());
+    let record_id = Uuid::now_v7();
+    let row = project("ACME Trading LLC", None, "Invoice", vec![]);
+    let (organization, owner) = (Some(Uuid::now_v7()), Some(Uuid::now_v7()));
+    let write = async |organization, owner| {
+        upsert_row(&db, &entity, record_id, &row, organization, owner, None)
+            .await
+            .expect("upsert")
+    };
+
+    assert!(write(None, None).await);
+    assert!(
+        write(organization, None).await,
+        "it moved to an organization"
+    );
+    assert!(write(organization, owner).await, "it was given to somebody");
+    assert!(
+        !write(organization, owner).await,
+        "and then nothing changed"
+    );
+    let stored: (Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+        "SELECT organization_ref, owner_id FROM search_index \
+         WHERE corpus = 'record' AND entity_logicalname = $1 AND record_id = $2",
+    )
+    .bind(&entity)
+    .bind(record_id)
+    .fetch_one(&db)
+    .await
+    .expect("the row");
+    assert_eq!(stored, (organization, owner));
+
+    sqlx::query("UPDATE search_index SET text_version = 0 WHERE entity_logicalname = $1")
+        .bind(&entity)
+        .execute(&db)
+        .await
+        .expect("make it an old row");
+    assert!(write(organization, owner).await, "it was prepared long ago");
+    assert!(!write(organization, owner).await);
+
+    delete_row(&db, &entity, record_id).await.expect("cleanup");
+}
+
+/// A vector belongs to the text it was made from. It stays while that text is
+/// the same, because making it again costs a call to a model, and goes when
+/// the text changes, because it would then say something else.
+#[tokio::test]
+async fn a_vector_stays_with_its_text() {
+    let db = skip_if_no_db!(test_db().await);
+    let entity = format!("test_gate_{}", Uuid::now_v7().simple());
+    let record_id = Uuid::now_v7();
+    let row = |text: &str, key: &str| project("ACME", None, text, vec![key.to_owned()]);
+    let write = async |row| {
+        assert!(
+            upsert_row(&db, &entity, record_id, &row, None, None, None)
+                .await
+                .expect("upsert"),
+            "each of these is a change"
+        );
+        sqlx::query_scalar::<_, bool>(
+            "SELECT embedding IS NOT NULL AND embedding_model IS NOT NULL FROM search_index \
+             WHERE corpus = 'record' AND entity_logicalname = $1 AND record_id = $2",
+        )
+        .bind(&entity)
+        .bind(record_id)
+        .fetch_one(&db)
+        .await
+        .expect("the row")
+    };
+
+    assert!(!write(row("Invoice", "inv-1")).await, "none was made yet");
+    sqlx::query(
+        "UPDATE search_index SET embedding_model = 'test-model', \
+             embedding = (SELECT ('[' || string_agg('0.01', ',') || ']')::halfvec \
+                          FROM generate_series(1, 1024)) \
+         WHERE entity_logicalname = $1",
+    )
+    .bind(&entity)
+    .execute(&db)
+    .await
+    .expect("a vector");
+    assert!(write(row("Invoice", "inv-2")).await, "only a key changed");
+    assert!(!write(row("Invoice paid", "inv-2")).await, "the text did");
+
+    delete_row(&db, &entity, record_id).await.expect("cleanup");
+}
+
 /// The written row is actually searchable — the `tsvector` is built from the
 /// normalized, stemmed body rather than left null.
 ///

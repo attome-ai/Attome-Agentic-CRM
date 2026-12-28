@@ -9,11 +9,11 @@
 //! ## Citations come from executed retrieval, never from text (row A-56)
 //!
 //! [`grounding_for_turns`] reads the **stored outcome** of the turn's executed
-//! `search.knowledge` and `knowledge.answer` calls and nothing else. The
-//! assistant's text is never an input, so a model that writes `[E1]` or
-//! "source: article 0190…" manufactures nothing. `knowledge.answer` itself
-//! already refuses any evidence id that names a passage it did not retrieve,
-//! so every citation in its outcome is a retrieved passage.
+//! `search.records`, `search.knowledge` and `knowledge.answer` calls and
+//! nothing else. The assistant's text is never an input, so a model that writes
+//! `[E1]` or "source: article 0190…" manufactures nothing. `knowledge.answer`
+//! itself already refuses any evidence id that names a passage it did not
+//! retrieve, so every citation in its outcome is a retrieved passage.
 //!
 //! ## Record context is untrusted user content (row A-66, I-19)
 //!
@@ -35,6 +35,7 @@ use uuid::Uuid;
 
 use crate::actions::knowledge::SEARCH_KNOWLEDGE;
 use crate::actions::knowledge_answer::KNOWLEDGE_ANSWER;
+use crate::actions::search_records::SEARCH_RECORDS;
 
 // ---------------------------------------------------------------------------
 // Citations and grounding
@@ -69,7 +70,8 @@ pub enum Grounding {
     Sourced,
     /// A knowledge action executed and produced none, or declined.
     NoSources,
-    /// No knowledge action executed in the turn.
+    /// No knowledge action executed in the turn. A search that found records
+    /// and no article is not one.
     None,
 }
 
@@ -90,12 +92,14 @@ impl Default for TurnGrounding {
 }
 
 /// The citations inside one knowledge action's stored outcome, in result
-/// order. `search.knowledge` stores `{passages: [...]}`; `knowledge.answer`
+/// order. `search.knowledge` stores `{passages: [...]}`; `search.records` its
+/// articles beside the records, `{articles: [...]}`; `knowledge.answer`
 /// stores `{status: "answered", citations: [...]}` or a decline. An entry that
 /// does not deserialize as a citation is not one and is skipped.
 fn citations_in(action_id: &str, outcome: &Value) -> Vec<CitationView> {
     let list = match action_id {
         SEARCH_KNOWLEDGE => outcome.get("passages"),
+        SEARCH_RECORDS => outcome.get("articles"),
         KNOWLEDGE_ANSWER if outcome.get("status").and_then(Value::as_str) == Some("answered") => {
             outcome.get("citations")
         }
@@ -114,15 +118,20 @@ fn citations_in(action_id: &str, outcome: &Value) -> Vec<CitationView> {
 /// A turn's grounding from its executed knowledge actions, given in execution
 /// order. Deterministic: citations keep that order, and a repeat of the same
 /// `(item_id, heading_path)` keeps its first occurrence.
+///
+/// `search.records` counts as one only when it returned an article. Most of its
+/// calls look for a record, and an answer from one is not without sources
+/// because no article speaks of it.
 pub fn grounding_from(executed: &[(String, Value)]) -> TurnGrounding {
     let mut ran_knowledge = false;
     let mut citations: Vec<CitationView> = Vec::new();
     for (action_id, outcome) in executed {
-        if action_id != SEARCH_KNOWLEDGE && action_id != KNOWLEDGE_ANSWER {
-            continue;
-        }
-        ran_knowledge = true;
-        for citation in citations_in(action_id, outcome) {
+        let found = citations_in(action_id, outcome);
+        ran_knowledge |= match action_id.as_str() {
+            SEARCH_KNOWLEDGE | KNOWLEDGE_ANSWER => true,
+            _ => !found.is_empty(),
+        };
+        for citation in found {
             let seen = citations
                 .iter()
                 .any(|c| c.item_id == citation.item_id && c.heading_path == citation.heading_path);
@@ -176,7 +185,7 @@ pub async fn executed_knowledge(
     )
     .bind(conversation_id)
     .bind(turn_ids)
-    .bind([SEARCH_KNOWLEDGE, KNOWLEDGE_ANSWER])
+    .bind([SEARCH_KNOWLEDGE, KNOWLEDGE_ANSWER, SEARCH_RECORDS])
     .fetch_all(db)
     .await
     .map_err(AppError::internal)?;
@@ -341,6 +350,31 @@ mod tests {
             assert_eq!(g.grounding, Grounding::NoSources, "{executed:?}");
             assert!(g.citations.is_empty());
         }
+    }
+
+    /// The articles a search found beside the records are sources like any
+    /// others. One that found records alone is no knowledge action at all: the
+    /// answer comes from them, and is not marked as one without sources.
+    #[test]
+    fn a_search_grounds_an_answer_in_its_articles() {
+        let search = |articles: Value| {
+            (
+                SEARCH_RECORDS.to_string(),
+                json!({"items": [{"title": "Gulf Falcon"}], "articles": articles}),
+            )
+        };
+        let found = grounding_from(&[search(json!([citation(A, &["Exceptions"])]))]);
+        assert_eq!(found.grounding, Grounding::Sourced);
+        assert_eq!(found.citations[0].heading_path, ["Exceptions"]);
+
+        let records_alone = (SEARCH_RECORDS.to_string(), json!({"items": []}));
+        for executed in [search(json!([])), records_alone] {
+            let g = grounding_from(&[executed]);
+            assert_eq!(g, TurnGrounding::default());
+        }
+        let asked_for = (SEARCH_KNOWLEDGE.to_string(), json!({"passages": []}));
+        let g = grounding_from(&[search(json!([])), asked_for]);
+        assert_eq!(g.grounding, Grounding::NoSources);
     }
 
     /// A declined `knowledge.answer` contributes no citation even if its

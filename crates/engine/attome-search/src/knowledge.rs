@@ -485,8 +485,10 @@ struct MatchedItem {
 /// "what is our refund policy" found only a chunk containing *what*, *is*,
 /// *our*, *refund* and *policy* together, which is almost none. Function words
 /// are dropped and the remaining terms are OR-ed (`knowledge_query_terms`,
-/// `push_any_term_tsquery`). The permission fragment and the `ts_rank_cd`
-/// ordering are unchanged — this changes which chunks match, not how they rank.
+/// `push_any_term_tsquery`). The best passage is the one with the most of them
+/// (`ts_rank`, a long one marked down a little), wherever in it they stand.
+/// `ts_rank_cd` rewards words standing close together, which says little when
+/// any one of them is a match, and finds far fewer of the right passages.
 ///
 /// An empty result is a correct answer and is what the caller logs a gap for;
 /// this function does not decide that, it only retrieves.
@@ -569,7 +571,7 @@ type ChunkRow = (
 );
 
 /// The lexical leg: caller-visible chunks matching any content term, best
-/// `ts_rank_cd` first (D-498 step 2).
+/// `ts_rank` first (D-498 step 2; see [`search_knowledge`]).
 async fn lexical_candidates(
     db: &sqlx::PgPool,
     visibility: &KnowledgeVisibility<'_>,
@@ -584,7 +586,7 @@ async fn lexical_candidates(
     push_any_term_tsquery(&mut qb, terms);
     qb.push(" AS query) AS q WHERE k.tsv @@ q.query");
     visibility.push(&mut qb, "k");
-    qb.push(" ORDER BY ts_rank_cd(k.tsv, q.query, 32) DESC, k.source_id, k.ordinal LIMIT ");
+    qb.push(" ORDER BY ts_rank(k.tsv, q.query, 1) DESC, k.source_id, k.ordinal LIMIT ");
     qb.push_bind(limit);
     qb.build_query_as()
         .fetch_all(db)
@@ -976,37 +978,120 @@ pub async fn search_knowledge_recorded(
     let Retrieval {
         hits,
         searched_readable_collections,
-    } = {
-        // N15-T1: fused and reranked when boot installed the clients, else
-        // lexical as before.
-        let ranking = RANKING.get();
-        let embedder = ranking.and_then(|r| r.embedder.as_ref());
-        let reranker = ranking.and_then(|r| r.reranker.as_ref());
-        let mode = if embedder.is_some() {
-            RetrievalMode::Fused
-        } else {
-            RetrievalMode::Lexical
-        };
-        retrieve(db, ctx, query, limit, mode, embedder, scope, reranker).await?
-    };
-
-    let mut chunk_ids: Vec<Uuid> = Vec::new();
-    for hit in &hits {
-        chunk_ids.extend(hit.chunk_ids.iter().copied());
-    }
-    if !chunk_ids.is_empty() {
-        let recorded = crate::telemetry::record_chunk_retrievals(db, &chunk_ids).await;
-        if let Err(e) = recorded {
-            tracing::warn!(error = %e, "failed to record knowledge chunk retrievals");
-        }
+    } = retrieve_ranked(db, ctx, query, limit, scope).await?;
+    if !hits.is_empty() {
+        record_retrievals(db, &hits).await;
     } else if searched_readable_collections {
-        let recorded = crate::telemetry::record_gap_topic(db, query).await;
-        if let Err(e) = recorded {
-            tracing::warn!(error = %e, "failed to record a knowledge gap topic");
-        }
+        record_gap(db, query).await;
     }
-
     Ok(hits)
+}
+
+/// The articles that go with the records a search found.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ArticlesBeside {
+    /// Best first.
+    pub citations: Vec<KnowledgeCitation>,
+    /// There are none, and the caller may read some articles: whether the
+    /// question is one that an article should answer is for the caller to say
+    /// ([`record_gap`]).
+    pub none_says_it: bool,
+}
+
+/// Looks in the articles for what a search looks for in the records, for a
+/// model that is given both.
+///
+/// Under the same permissions and the same `scope` as
+/// [`search_knowledge_recorded`], and counted as retrieved like there, but
+/// stricter about what comes back ([`says_enough_of`]). Who asks for articles
+/// is given the closest there are, though they share one word with the
+/// question. Here most queries are for a record, and an article on warehouses
+/// does not say who has one.
+///
+/// Nothing found is not recorded as a gap: a customer's name is in no article,
+/// and nobody has to write one about it.
+pub async fn articles_beside_records(
+    db: &sqlx::PgPool,
+    ctx: &SecurityContext,
+    query: &str,
+    limit: i64,
+    scope: Option<&[Uuid]>,
+) -> Result<ArticlesBeside, AppError> {
+    let Retrieval {
+        mut hits,
+        searched_readable_collections,
+    } = retrieve_ranked(db, ctx, query, limit, scope).await?;
+    // Found by meaning, an article may have none of the words of a question.
+    let question = crate::ask::is_question(query);
+    if !question || ranking_embedder().is_none() {
+        let terms = knowledge_query_terms(query);
+        hits.retain(|hit| says_enough_of(&terms, question, &text_of(&hit.citation)));
+    }
+    record_retrievals(db, &hits).await;
+    Ok(ArticlesBeside {
+        none_says_it: hits.is_empty() && searched_readable_collections,
+        citations: hits.into_iter().map(|hit| hit.citation).collect(),
+    })
+}
+
+/// Whether the text of an article has enough of the words of a query to be
+/// shown beside the records found for it: two of them, or the only one there
+/// is, and at least half. Of a question, which is in the words of who asks and
+/// not in those of who wrote the article, a third. Pure.
+fn says_enough_of(terms: &[String], question: bool, text: &str) -> bool {
+    let has = match_terms(terms, text).0.len();
+    let share = if question { 3 } else { 2 };
+    has > 0 && has >= terms.len().min(2) && has * share >= terms.len()
+}
+
+/// Everything a citation shows of its article. Pure.
+fn text_of(citation: &KnowledgeCitation) -> String {
+    format!(
+        "{} {} {}",
+        citation.title,
+        citation.heading_path.join(" "),
+        citation.passage
+    )
+}
+
+/// [`retrieve`] as this deployment ranks (N15-T1): fused and reranked when boot
+/// installed the clients, else lexical.
+async fn retrieve_ranked(
+    db: &sqlx::PgPool,
+    ctx: &SecurityContext,
+    query: &str,
+    limit: i64,
+    scope: Option<&[Uuid]>,
+) -> Result<Retrieval, AppError> {
+    let ranking = RANKING.get();
+    let embedder = ranking.and_then(|r| r.embedder.as_ref());
+    let reranker = ranking.and_then(|r| r.reranker.as_ref());
+    let mode = if embedder.is_some() {
+        RetrievalMode::Fused
+    } else {
+        RetrievalMode::Lexical
+    };
+    retrieve(db, ctx, query, limit, mode, embedder, scope, reranker).await
+}
+
+/// Counts the passages of `hits` as retrieved. Best-effort.
+async fn record_retrievals(db: &sqlx::PgPool, hits: &[KnowledgeHit]) {
+    let chunk_ids: Vec<Uuid> = hits
+        .iter()
+        .flat_map(|hit| hit.chunk_ids.iter().copied())
+        .collect();
+    let recorded = crate::telemetry::record_chunk_retrievals(db, &chunk_ids).await;
+    if let Err(e) = recorded {
+        tracing::warn!(error = %e, "failed to record knowledge chunk retrievals");
+    }
+}
+
+/// Records that no article answers `query`, for the authors. Best-effort.
+pub async fn record_gap(db: &sqlx::PgPool, query: &str) {
+    let recorded = crate::telemetry::record_gap_topic(db, query).await;
+    if let Err(e) = recorded {
+        tracing::warn!(error = %e, "failed to record a knowledge gap topic");
+    }
 }
 
 /// Why a retrieval returned what it did, for an administrator (roadmap
@@ -1030,7 +1115,7 @@ pub struct KnowledgeExplanation {
 /// One retrieved passage and the terms that brought it.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ExplainedPassage {
-    /// 1 is the strongest (ranked by `ts_rank_cd`).
+    /// 1 is the strongest (ranked by `ts_rank`).
     pub rank: usize,
     pub item_id: Uuid,
     pub title: String,
@@ -1041,24 +1126,15 @@ pub struct ExplainedPassage {
 }
 
 /// Splits `terms` into those `text` contains (compared as the index compares
-/// them: Arabic-normalised and stemmed) and those it does not.
+/// them: Arabic-normalised and stemmed) and those it does not. A term of
+/// several words (`non-refundable`) needs them all.
 pub fn match_terms(terms: &[String], text: &str) -> (Vec<String>, Vec<String>) {
-    // Letters and digits only: a query term keeps any punctuation it was
-    // typed with (`policy?`), a passage word is split on it.
-    let key = |t: &str| {
-        t.chars()
-            .filter(|c| c.is_alphanumeric())
-            .collect::<String>()
-    };
-    let words: std::collections::HashSet<String> = crate::lang::normalize_ar(text)
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(|w| key(&crate::project::index_text(w)))
-        .collect();
+    let indexed = crate::project::index_text(text);
+    let words: std::collections::HashSet<&str> = indexed.split_whitespace().collect();
     terms
         .iter()
         .cloned()
-        .partition(|term| words.contains(&key(term)))
+        .partition(|term| term.split_whitespace().all(|word| words.contains(word)))
 }
 
 /// See [`KnowledgeExplanation`].
@@ -1071,6 +1147,7 @@ pub async fn explain(
     let terms = knowledge_query_terms(query);
     let dropped: Vec<String> = crate::lang::normalize_ar(query)
         .split_whitespace()
+        .map(|token| token.trim_matches(|c: char| !c.is_alphanumeric()))
         .filter(|token| crate::telemetry::is_function_word(token))
         .map(str::to_owned)
         .collect();
@@ -1101,8 +1178,7 @@ pub async fn explain(
         .enumerate()
         .map(|(i, hit)| {
             let c = hit.citation;
-            let text = format!("{} {} {}", c.title, c.heading_path.join(" "), c.passage);
-            let (matched_terms, unmatched_terms) = match_terms(&terms, &text);
+            let (matched_terms, unmatched_terms) = match_terms(&terms, &text_of(&c));
             ExplainedPassage {
                 rank: i + 1,
                 item_id: c.item_id,
@@ -1197,31 +1273,27 @@ async fn rerank_rows(
 /// GIN lookup.
 const MAX_KNOWLEDGE_QUERY_TERMS: usize = crate::routes::MAX_QUERY_TERMS;
 
-/// The content terms of a knowledge query, each normalized and stemmed by the
-/// same function the producer applied to `text_indexed`.
+/// The content terms of a knowledge query
+/// ([`content_terms`](crate::project::content_terms)), prepared by the same
+/// function the producer applied to `text_indexed`.
 ///
-/// Function words (`telemetry::is_function_word`, D-452's list) are dropped
-/// first, before stemming, because the list holds surface forms. That drop is
-/// what keeps "any term may match" from matching nearly everything: without
-/// it "how do I calibrate the flux capacitor" retrieves any article containing
-/// "the", an empty result stops meaning "not covered", and the gap queue goes
-/// quiet exactly when it should not.
+/// Dropping the function words is what keeps "any term may match" from
+/// matching nearly everything: without it "how do I calibrate the flux
+/// capacitor" retrieves any article containing "the", an empty result stops
+/// meaning "not covered", and the gap queue goes quiet exactly when it should
+/// not.
 fn knowledge_query_terms(query: &str) -> Vec<String> {
-    crate::lang::normalize_ar(query)
-        .split_whitespace()
-        .filter(|token| !crate::telemetry::is_function_word(token))
-        .take(MAX_KNOWLEDGE_QUERY_TERMS)
-        .map(crate::project::index_text)
-        .collect()
+    let mut terms = crate::project::content_terms(query);
+    terms.truncate(MAX_KNOWLEDGE_QUERY_TERMS);
+    terms
 }
 
 /// Pushes `(plainto_tsquery(t1) || plainto_tsquery(t2) || …)` — a match on
 /// **any** term, where one `plainto_tsquery` over the whole query ANDs them.
 ///
 /// Each term is its own `plainto_tsquery` over a bound value, so no query text
-/// is ever parsed as tsquery syntax, and a term the parser splits further
-/// (`non-refundable`) keeps exactly the meaning it had before. A term that is
-/// only punctuation yields an empty tsquery, which `||` ignores.
+/// is ever parsed as tsquery syntax, and a term of several words
+/// (`non-refundable`) still needs all of them.
 ///
 /// Knowledge-only on purpose: `legs::stage1::push_lexical_tsquery` is shared
 /// with record search's lexical leg, whose semantics this does not change.
@@ -1342,6 +1414,85 @@ mod tests {
         let (matched, unmatched) = match_terms(&terms, "Shipping times");
         assert!(matched.is_empty());
         assert_eq!(unmatched.len(), terms.len());
+
+        // A hyphenated word is one term, found where all of it is, and the
+        // question's own punctuation is no part of a word.
+        let terms = knowledge_query_terms("Is it non-refundable?");
+        assert_eq!(terms, vec!["it".to_owned(), "non refundable".to_owned()]);
+        let (matched, _) = match_terms(&terms, "Deposits are non-refundable.");
+        assert_eq!(matched, vec!["non refundable".to_owned()]);
+    }
+
+    /// What decides whether an article is shown beside records: it is, for most
+    /// of the questions that one answers, and it is not for the name of a
+    /// customer or for what a note says of one.
+    #[test]
+    fn an_article_beside_records_says_what_was_asked() {
+        let benchmark = crate::knowledge_eval::KnowledgeBenchmark::parse(include_str!(
+            "../tests/fixtures/knowledge_benchmark.json"
+        ))
+        .expect("the benchmark parses");
+        let mut sections: Vec<(String, String)> = Vec::new();
+        for article in &benchmark.articles {
+            let chunks = crate::corpus::knowledge::chunk_article(&article.title, &article.text);
+            let all: Vec<i32> = chunks.iter().map(|chunk| chunk.ordinal).collect();
+            for passage in expand(&chunks, &all) {
+                sections.push((
+                    crate::knowledge_eval::section_key(&article.key, &passage.heading_path),
+                    format!(
+                        "{} {} {}",
+                        article.title,
+                        passage.heading_path.join(" "),
+                        passage.text
+                    ),
+                ));
+            }
+        }
+        let kept = |query: &str| -> Vec<&str> {
+            let terms = knowledge_query_terms(query);
+            let question = crate::ask::is_question(query);
+            sections
+                .iter()
+                .filter(|(_, text)| says_enough_of(&terms, question, text))
+                .map(|(key, _)| key.as_str())
+                .collect()
+        };
+
+        let (mut answered, mut asked) = (0, 0);
+        for question in &benchmark.questions {
+            let right: Vec<&str> = question
+                .judgments
+                .iter()
+                .filter(|judgment| judgment.grade == 3)
+                .map(|judgment| judgment.doc.as_str())
+                .collect();
+            if right.is_empty() {
+                continue;
+            }
+            asked += 1;
+            if kept(&question.question)
+                .iter()
+                .any(|key| right.contains(key))
+            {
+                answered += 1;
+            }
+        }
+        // Of these 43, five share no word with the article that answers them.
+        assert!(answered >= 29, "{answered} of {asked}");
+
+        for of_a_record in [
+            "Gulf Falcon Logistics",
+            "Al Noor Trading Company refund",
+            "refrigerated warehouse roof leaked",
+            "penalty clause for late shipments",
+            "insurer inspection certificate",
+        ] {
+            assert_eq!(kept(of_a_record), Vec::<&str>::new(), "{of_a_record}");
+        }
+        // One word is enough only when it is all that was asked.
+        assert!(!kept("badge").is_empty());
+        assert!(kept("Falcon badge").is_empty());
+        assert!(kept("the").is_empty());
     }
     use attome_server::security::{AccessLevel, SecurityContext};
     use std::collections::HashSet;

@@ -248,25 +248,13 @@ async fn get(app: &axum::Router, path: &str, cookie: &str) -> (StatusCode, Value
 
 // ── GET /api/v1/search ───────────────────────────────────────────────────────
 
+/// Seeds one row as the drain writes it.
 async fn seed_indexed_row(db: &attome_db::DbPool, entity: &str, title: &str) -> Uuid {
     let record_id = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO search_index \
-            (corpus, entity_logicalname, record_id, title, title_norm, \
-             body_display, body_indexed, exact_keys, tsv) \
-         VALUES ('record', $1, $2, $3, $4, $5, $6, $7, \
-                 to_tsvector('attome_search', $6))",
-    )
-    .bind(entity)
-    .bind(record_id)
-    .bind(title)
-    .bind(attome_search::normalize_ar(title))
-    .bind("Invoice body")
-    .bind(attome_search::index_text("Invoice body"))
-    .bind(vec!["inv-5150".to_string()])
-    .execute(db)
-    .await
-    .expect("seed an index row");
+    let row = attome_search::project(title, None, "Invoice body", vec!["inv5150".into()]);
+    attome_search::upsert_row(db, entity, record_id, &row, None, None, None)
+        .await
+        .expect("seed an index row");
     record_id
 }
 
@@ -427,28 +415,40 @@ async fn a_caller_with_no_privilege_sees_no_results() {
         .await;
 }
 
-/// An aggregation question is routed away from retrieval and returns the tool
-/// hint instead — rule 4, over HTTP. Reaching for semantic retrieval when the
-/// question was arithmetic is where most bad copilot answers come from.
+/// A counting question names the tool that counts — rule 4, over HTTP. Adding
+/// up a page of results is where most bad copilot answers come from. The
+/// results are there all the same, because names hold counting words too.
 #[tokio::test]
-async fn an_aggregation_question_returns_a_route_hint_not_results() {
+async fn a_counting_question_returns_a_route_hint_beside_its_results() {
     let (system, db) = skip_if_no_db!(test_system().await);
     let (_user, cookie) = seed_admin(&db).await;
+    let entity = format!("test_search_{}", Uuid::now_v7().simple());
+    let record_id = seed_indexed_row(&db, &entity, "Average Joe Fitness").await;
     let app = full_app(system);
 
-    let (status, body) = get(
-        &app,
-        "/api/v1/search?q=how%20many%20open%20cases&audience=agent",
-        &cookie,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["route"], "aggregation", "{body}");
-    assert_eq!(body["route_hint"]["tool"], "query_records", "{body}");
-    assert!(
-        body["items"].as_array().expect("items").is_empty(),
-        "an aggregation question must not be answered with retrieved rows: {body}"
-    );
+    for audience in ["human", "agent"] {
+        let (status, body) = get(
+            &app,
+            &format!("/api/v1/search?q=average%20joe%20fitness&audience={audience}"),
+            &cookie,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["route"], "aggregation", "{body}");
+        assert_eq!(body["route_hint"]["tool"], "query.execute", "{body}");
+        let found = body["items"].as_array().expect("items");
+        assert!(
+            found
+                .iter()
+                .any(|hit| hit["record_id"] == record_id.to_string().as_str()),
+            "a record is found by its whole name, whatever words are in it: {body}"
+        );
+    }
+
+    let _ = sqlx::query("DELETE FROM search_index WHERE entity_logicalname = $1")
+        .bind(&entity)
+        .execute(&db)
+        .await;
 }
 
 #[tokio::test]

@@ -616,6 +616,10 @@ pub(super) async fn polymorphic_audit_target(
 /// entity was later renamed/removed) â€” an audit row referencing a target
 /// the caller can't independently read must not be readable just because
 /// the audit entity itself was.
+///
+/// The target may hang off another record itself, as the note does that a file
+/// is attached to. It is then read as it would be when opened: only with that
+/// record, and so on up to one that stands alone.
 pub(super) async fn require_referenced_record_access(
     state: &EngineState,
     ctx: &SecurityContext,
@@ -625,24 +629,42 @@ pub(super) async fn require_referenced_record_access(
     if ctx.is_admin {
         return Ok(());
     }
-    let Ok((target_entity_id, target_entity_name, _, _)) =
-        resolve_entity(state, audited_entity_name).await
-    else {
-        return Err(AppError::NotFound);
-    };
-    if ctx.require(&target_entity_name, "read").is_err() {
-        return Err(AppError::NotFound);
+    let mut target = (audited_entity_name.to_owned(), audited_record_id);
+    for _ in 0..MAX_ATTACHED_DEPTH {
+        let Ok((entity_id, entity_name, _, _)) = resolve_entity(state, &target.0).await else {
+            return Err(AppError::NotFound);
+        };
+        if ctx.require(&entity_name, "read").is_err() {
+            return Err(AppError::NotFound);
+        }
+        // Read by the same rules as `record_read_checks`.
+        let attached_to = match polymorphic_audit_target(state, &entity_name, target.1).await? {
+            Some(audited) => Some(audited),
+            None => {
+                require_record_access(
+                    state,
+                    ctx,
+                    entity_id,
+                    &entity_name,
+                    target.1,
+                    RecordAction::Read,
+                )
+                .await?;
+                child_parent(state, &entity_name, target.1).await?
+            }
+        };
+        match attached_to {
+            Some(next) => target = next,
+            None => return Ok(()),
+        }
     }
-    require_record_access(
-        state,
-        ctx,
-        target_entity_id,
-        &target_entity_name,
-        audited_record_id,
-        RecordAction::Read,
-    )
-    .await
+    // Longer than any real chain: records that hang off each other.
+    Err(AppError::NotFound)
 }
+
+/// How many records a chain of attachments may have: a file, on a note, on a
+/// record is two.
+const MAX_ATTACHED_DEPTH: usize = 5;
 
 /// The whole record-level read decision a single-record read makes, minus the
 /// row fetch: the polymorphic-audit carve-out (an audit/document row is gated
@@ -769,33 +791,50 @@ async fn child_parent_ref(
     .map_err(AppError::internal)
 }
 
-/// Read gate on the record an existing polymorphic child row is attached to.
-/// A no-op for admins and for every entity outside
-/// [`POLYMORPHIC_CHILD_ENTITIES`]. Every call site runs the row's own
-/// `require_record_access` first; this is the second, additional half.
+/// The record an existing polymorphic child row is attached to; `None` for an
+/// entity outside [`POLYMORPHIC_CHILD_ENTITIES`] and for a row that is gone,
+/// which its own check has answered for.
 ///
 /// A parent reference that is missing or not a UUID fails closed to
 /// `NotFound`, the same can't-tell-missing-from-hidden answer
 /// [`require_referenced_record_access`] gives for a hidden parent.
+async fn child_parent(
+    state: &EngineState,
+    entity_name: &str,
+    record_id: Uuid,
+) -> Result<Option<(String, Uuid)>, AppError> {
+    if !POLYMORPHIC_CHILD_ENTITIES.contains(&entity_name) {
+        return Ok(None);
+    }
+    let Some(parent) = child_parent_ref(state, entity_name, record_id).await? else {
+        return Ok(None);
+    };
+    if let (Some(entity), Some(id)) = parent
+        && let Ok(id) = Uuid::parse_str(id.trim())
+    {
+        return Ok(Some((entity, id)));
+    }
+    Err(AppError::NotFound)
+}
+
+/// Read gate on the record an existing polymorphic child row is attached to.
+/// A no-op for admins and for every entity outside
+/// [`POLYMORPHIC_CHILD_ENTITIES`]. Every call site runs the row's own
+/// `require_record_access` first; this is the second, additional half.
 pub(crate) async fn require_child_parent_access(
     state: &EngineState,
     ctx: &SecurityContext,
     entity_name: &str,
     record_id: Uuid,
 ) -> Result<(), AppError> {
-    if ctx.is_admin || !POLYMORPHIC_CHILD_ENTITIES.contains(&entity_name) {
+    if ctx.is_admin {
         return Ok(());
     }
-    match child_parent_ref(state, entity_name, record_id).await? {
-        // No such row: the row's own check has already answered for it.
+    match child_parent(state, entity_name, record_id).await? {
         None => Ok(()),
-        Some((Some(parent_entity), Some(parent_id))) => match Uuid::parse_str(parent_id.trim()) {
-            Ok(parent_id) => {
-                require_referenced_record_access(state, ctx, &parent_entity, parent_id).await
-            }
-            Err(_) => Err(AppError::NotFound),
-        },
-        Some(_) => Err(AppError::NotFound),
+        Some((parent_entity, parent_id)) => {
+            require_referenced_record_access(state, ctx, &parent_entity, parent_id).await
+        }
     }
 }
 

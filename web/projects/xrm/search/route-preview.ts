@@ -98,7 +98,7 @@ const ASCII_DIGIT = /[0-9]/;
  * that is not a digit, or four-plus digits and nothing else.
  *
  * The digit requirement is what keeps a bare word ("acme") out of the exact
- * route, where it would short-circuit ranking and match no `exact_keys` entry.
+ * route, which has no typo tolerance to find a misspelt name with.
  */
 function looksLikeIdentifier(normalized: string): boolean {
   if (normalized.includes(' ')) return false;
@@ -129,6 +129,15 @@ const AGGREGATION_MARKERS = [
 ];
 
 /**
+ * `aggregation_hint`: a marker counts only as whole words. Inside another word
+ * it is somebody's name ("Discount Office Supplies", "مجموعة الفارس").
+ */
+function asksForACount(normalized: string): boolean {
+  const words = normalized.split(/[^\p{Alphabetic}\p{N}]+/u).filter(Boolean).join(' ');
+  return AGGREGATION_MARKERS.some((m) => ` ${words} `.includes(` ${m} `));
+}
+
+/**
  * The route this query *should* take, per the documented rules.
  *
  * Rule order is load-bearing and matches the backend: quoted beats identifier
@@ -147,7 +156,7 @@ export function predictRoute(raw: string, audience: 'human' | 'agent'): Predicte
 
   if (looksLikeIdentifier(normalized)) return 'exact';
 
-  if (AGGREGATION_MARKERS.some((m) => normalized.includes(m))) return 'aggregation';
+  if (asksForACount(normalized)) return 'aggregation';
 
   const tokens = normalized.split(' ').filter(Boolean).length;
   return audience === 'human' && tokens >= 1 && tokens <= 2 ? 'name_lookup' : 'hybrid';

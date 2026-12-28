@@ -150,10 +150,9 @@ async fn cache_put(redis: &attome_cache::Store, prefix_norm: &str, candidates: &
 }
 
 async fn query_candidates(db: &DbPool, prefix_norm: &str) -> Result<Vec<RawCandidate>, AppError> {
-    // Same LIKE-escaping discipline as `legs::stage1::PrefixLeg` — the query
-    // is bound and the wildcard concatenated in SQL, so a prefix containing
-    // `%`/`_` is matched literally rather than becoming a leading-wildcard
-    // scan.
+    // The query is bound, escaped, and the wildcard concatenated in SQL, so a
+    // prefix containing `%`/`_` is matched literally rather than becoming a
+    // leading-wildcard scan.
     sqlx::query_as(
         "SELECT kind, suggestion_text, entity_logicalname, record_id \
            FROM search_suggestion \

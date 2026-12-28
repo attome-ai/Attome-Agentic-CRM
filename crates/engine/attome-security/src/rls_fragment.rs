@@ -7,7 +7,7 @@
 //! at every allow/deny check across [`crate::rls::build_predicate`],
 //! [`crate::rls::polymorphic_audit_predicate`], and
 //! [`crate::visibility::PolymorphicVisibility::push`]/
-//! [`crate::visibility::PolymorphicVisibility::push_share_semi_join`], and
+//! [`crate::visibility::PolymorphicVisibility::push_part`], and
 //! the deny clause that wraps it was hand-copied once per function (4x).
 //! Two of those four functions render into a `String` with hand-numbered
 //! `$N` placeholders; the other two push straight into a
@@ -135,7 +135,7 @@ pub(crate) fn deny_clause_sql(
 // ── QueryBuilder form ────────────────────────────────────────────────────
 //
 // Used by `crate::visibility::PolymorphicVisibility::push`/
-// `push_share_semi_join`. Same clause shape as the string form above, but
+// `push_part`. Same clause shape as the string form above, but
 // every value is freshly `push_bind`ed — `QueryBuilder` has no way to
 // reference an earlier placeholder, so re-binding per occurrence is this
 // backend's native shape, not a second, drifted copy of the string form's
@@ -170,10 +170,7 @@ pub(crate) fn push_principal_disjunction(
 /// `QueryBuilder` form of [`deny_clause_sql`]. `push_entity_ref` renders
 /// whatever the caller's entity-ref expression is — a fresh bind for a
 /// single-entity caller, or a literal array-subscript referencing a
-/// placeholder already pushed for the allow arm in a map-based caller. That
-/// is the one piece that genuinely differs by shape between `push`'s
-/// per-row map lookup and `push_share_semi_join`'s share-table join, so it
-/// stays a caller-supplied closure rather than a fixed literal.
+/// placeholder already pushed for the allow arm in a map-based caller.
 pub(crate) fn push_deny_clause(
     qb: &mut QueryBuilder<'_, Postgres>,
     alias: &str,

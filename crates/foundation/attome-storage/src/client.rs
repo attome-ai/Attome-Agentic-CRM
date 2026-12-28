@@ -14,7 +14,7 @@ use object_store::{
 };
 use tracing::info;
 
-use crate::{StorageError, local::LinkSigner};
+use crate::{StorageError, disk::LocalDisk, local::LinkSigner};
 
 // Timeout and retry policy (guidelines §10: external calls get an explicit
 // bound, not an implicit library default). There is no `StorageSection` knob
@@ -195,7 +195,7 @@ async fn create_local_client(
     );
     info!(path = %settings.path, "local storage ready");
     Ok(StorageClient {
-        inner: Arc::new(store),
+        inner: Arc::new(LocalDisk::new(store)),
         presign: Presign::Local(signer),
         public_store: None,
         bucket: settings.path.clone(),
@@ -455,6 +455,66 @@ mod tests {
             .expect("body");
         assert_eq!(&body[..], b"hello");
         client.store().delete(&key).await.expect("delete");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Finishing an upload writes the scanned file with a content type and a
+    /// download name. A folder can keep neither, and refusing the write lost
+    /// every file uploaded to a deployment with local storage.
+    #[tokio::test]
+    async fn backend_local_takes_a_write_that_names_a_content_type() {
+        use object_store::{Attribute, Attributes, buffered::BufWriter};
+        use tokio::io::AsyncWriteExt;
+
+        let dir = std::env::temp_dir().join(format!(
+            "attome-storage-attributes-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or_default()
+        ));
+        let config = test_config_with_storage(serde_json::json!({
+            "backend": "local",
+            "local": {
+                "path": dir.to_string_lossy(),
+                "url_signing_key": "test-only-local-link-key-32-bytes-min",
+            }
+        }));
+        let client = create_storage_client(&config)
+            .await
+            .expect("the local backend builds over a new folder");
+
+        // One write that fits a single request, and one that becomes a
+        // multipart upload: `BufWriter` switches at its capacity.
+        for (name, size) in [("small.pdf", 5_usize), ("large.pdf", 64 * 1024)] {
+            let key = Path::from(format!("tenants/t1/files/{name}"));
+            let body = vec![b'x'; size];
+            let mut attributes = Attributes::new();
+            attributes.insert(Attribute::ContentType, "application/pdf".into());
+            attributes.insert(
+                Attribute::ContentDisposition,
+                format!("attachment; filename=\"{name}\"").into(),
+            );
+            let mut writer = BufWriter::with_capacity(client.store_arc(), key.clone(), 16 * 1024)
+                .with_attributes(attributes);
+            writer.write_all(&body).await.expect("write the file");
+            writer
+                .shutdown()
+                .await
+                .unwrap_or_else(|e| panic!("{name} must be stored on local disk: {e}"));
+
+            let stored = client
+                .store()
+                .get(&key)
+                .await
+                .expect("read back")
+                .bytes()
+                .await
+                .expect("body");
+            assert_eq!(stored.len(), size, "{name}");
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }

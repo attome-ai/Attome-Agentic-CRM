@@ -72,10 +72,26 @@ describe('predictRoute', () => {
     expect(predictRoute('acme trading', 'agent')).toBe('hybrid');
   });
 
-  it('Rule 4 — arithmetic language routes to a hint rather than retrieval', () => {
+  it('Rule 4 — arithmetic language gets a hint beside its results', () => {
     expect(predictRoute('how many invoices are open', 'agent')).toBe('aggregation');
     expect(predictRoute('total of unpaid invoices', 'human')).toBe('aggregation');
     expect(predictRoute('كم عدد الفواتير المفتوحة', 'agent')).toBe('aggregation');
+  });
+
+  it('Rule 4 — a counting word inside another word is not one', () => {
+    for (const name of [
+      'Discount Office Supplies',
+      'Account Officer Training',
+      'discount offers this month',
+      'مجموعة الفارس للتجارة',
+      'شركة البحر المتوسط للشحن',
+    ]) {
+      expect(predictRoute(name, 'agent')).not.toBe('aggregation');
+    }
+    // Punctuation is no part of a word.
+    for (const question of ['invoices: how many?', '(sum of) invoices', 'كم عدد؟']) {
+      expect(predictRoute(question, 'agent')).toBe('aggregation');
+    }
   });
 
   it('Rule 4 — Arabic markers match after normalization, not before', () => {

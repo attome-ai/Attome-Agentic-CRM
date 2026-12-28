@@ -6,6 +6,8 @@ import type { ApiComponents } from '@attome/base';
 /** `GET /api/v1/search`'s response, straight from the generated contract. */
 export type SearchResponse = ApiComponents['schemas']['SearchResponse'];
 export type SearchHit = ApiComponents['schemas']['SearchHit'];
+/** The text a hit was found by, or a part of it (`SearchPassageComponent` shows it). */
+export type SearchPassage = ApiComponents['schemas']['SearchPassage'];
 
 /** How long typing pauses before a search is sent. */
 export const DEBOUNCE_MS = 200;
@@ -27,14 +29,7 @@ export interface HitGroup {
   bestRank: number;
 }
 
-/**
- * The typed client for the search endpoint (TODO-026).
- *
- * **Nothing here requests highlighting.** `ts_headline` re-parses and re-ranks
- * every returned document server-side, which is affordable on a results page
- * and not on a keystroke. The typeahead shows the stored title and subtitle;
- * highlighting belongs to a full results page if it is ever wanted at all.
- */
+/** The typed client for the search endpoint (TODO-026). */
 @Injectable({ providedIn: 'root' })
 export class SearchService {
   private readonly sdk = inject(SdkService);
@@ -45,14 +40,6 @@ export class SearchService {
     if (opts?.audience) params['audience'] = opts.audience;
     return this.sdk.get<SearchResponse>('/api/v1/search', { query: params });
   }
-}
-
-/**
- * Whether nothing matched as typed: every hit is only spelled alike. The
- * person has to be told, or they take the nearest name for the one they meant.
- */
-export function isRelaxed(hits: readonly SearchHit[]): boolean {
-  return hits.length > 0 && hits.every(({ matched_legs: ways }) => ways.length > 0 && ways.every(way => way.startsWith('R5.')));
 }
 
 /** Groups hits by entity, preserving backend rank order within and between groups. */

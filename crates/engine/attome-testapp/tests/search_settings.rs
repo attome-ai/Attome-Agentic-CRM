@@ -14,8 +14,8 @@ use axum::http::{Method, StatusCode};
 use serde_json::json;
 use uuid::Uuid;
 
-/// A unique tag of letters only: a word with a digit in it is routed as an
-/// identifier, to the exact leg alone, and these tests search as text.
+/// A unique tag of letters only: a word with a digit in it is looked up as an
+/// identifier, and these tests search as text.
 fn word_tag() -> String {
     Uuid::now_v7().simple().to_string()[24..]
         .chars()
@@ -79,7 +79,9 @@ fn synonym_cr_finds_commercial_registration() {
         let title = format!("Commercial registration filed {tag}");
         let (_entity, ids) = indexed(&app, &[&title]).await;
         let admin = app.state.base.security.resolve(app.admin.id).await.unwrap();
-        let short = format!("cr{tag}");
+        // With letters of its own: one that held a word of the title would be
+        // taken for a misspelling of it.
+        let short = format!("cr{}", word_tag());
         let long = format!("commercial registration filed {tag}");
 
         let before = execute_search(&app.state, &admin, &short, 1, 20, Audience::Human)
@@ -161,6 +163,79 @@ fn pin_hidden_from_unauthorized() {
     });
 }
 
+/// What an administrator takes out of search is neither found nor a reason to
+/// find anything, by whoever searches, until it is put back.
+// feature: A25
+#[test]
+fn what_is_switched_off_is_not_searched() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let tag = &word_tag();
+        let (entity, ids) = indexed(&app, &[&format!("Switched {tag}")]).await;
+        let word = format!("mentioned{}", word_tag());
+        let email: Uuid = sqlx::query_scalar(
+            "INSERT INTO communication (entity_name, record_id, channel, direction, body, \
+                                        sent_at) \
+             VALUES ($1, $2, 'email', 'inbound', $3, '2026-03-05T09:30:00Z') RETURNING id",
+        )
+        .bind(&entity)
+        .bind(ids[0].to_string())
+        .bind(format!("Somebody {word} it."))
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        let registry = attome_core::build_registry(app.db()).await.unwrap();
+        attome_search::corpus::record_chunks::reindex_source(
+            app.db(),
+            &registry,
+            "communication",
+            email,
+        )
+        .await
+        .unwrap();
+
+        let admin = app.state.base.security.resolve(app.admin.id).await.unwrap();
+        // The record by its title, and by the email about it.
+        let found = async || {
+            let mut found = Vec::new();
+            for query in [&format!("switched {tag}"), &word] {
+                let answer = execute_search(&app.state, &admin, query, 1, 20, Audience::Human)
+                    .await
+                    .unwrap();
+                found.push(answer.items.iter().any(|hit| hit.record_id == ids[0]));
+            }
+            (found[0], found[1])
+        };
+        let switch = async |entity: &str, on: bool| {
+            let path = format!("/api/v1/admin/search/entities/{entity}");
+            let (status, now) = app.request(Method::GET, &path, None).await;
+            assert_eq!(status, StatusCode::OK, "{now}");
+            let version = format!("\"{}\"", now["row_version"]);
+            let (status, body) = app
+                .request_with(
+                    Method::PUT,
+                    &path,
+                    &[("if-match", &version)],
+                    Some(json!({ "enabled": on })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        };
+
+        assert_eq!(found().await, (true, true));
+        switch("communication", false).await;
+        assert_eq!(found().await, (true, false));
+        switch("communication", true).await;
+        assert_eq!(found().await, (true, true));
+        switch(&entity, false).await;
+        assert_eq!(found().await, (false, false));
+        switch(&entity, true).await;
+        assert_eq!(found().await, (true, true));
+    });
+}
+
 async fn alerts_for(app: &TestApp, owner: Uuid, name: &str) -> i64 {
     sqlx::query_scalar(
         "SELECT COUNT(*) FROM notification_dispatch WHERE recipient_user_ref = $1 AND subject = $2",
@@ -228,6 +303,44 @@ fn alert_sends_once_for_new_match() {
             .await
             .unwrap();
         assert_eq!(alerts_for(&app, app.admin.id, &name).await, 2);
+    });
+}
+
+/// A saved search says what its owner is looking for. A record with only some
+/// of its words is shown to someone who searches and reads the list, and is no
+/// news to someone who does not.
+// feature: A25
+#[test]
+fn no_alert_for_a_record_that_is_only_close() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let tag = &word_tag();
+        let word = format!("closeword{tag}");
+        indexed(&app, &[&format!("{word} first")]).await;
+        let query = format!("{word} unmatched");
+        let admin = app.state.base.security.resolve(app.admin.id).await.unwrap();
+        let found = execute_search(&app.state, &admin, &query, 1, 20, Audience::Human)
+            .await
+            .unwrap();
+        assert!(!found.items.is_empty() && found.relaxed, "{found:?}");
+
+        let name = format!("Close {tag}");
+        sqlx::query(
+            "INSERT INTO saved_search (name, query_text, alert_enabled, owner_ref) \
+             VALUES ($1, $2, true, $3)",
+        )
+        .bind(&name)
+        .bind(&query)
+        .bind(app.admin.id)
+        .execute(app.db())
+        .await
+        .unwrap();
+        attome_search::saved_search::sweep_alerts(&app.state)
+            .await
+            .unwrap();
+        assert_eq!(alerts_for(&app, app.admin.id, &name).await, 0);
     });
 }
 
@@ -327,8 +440,8 @@ fn facet_counts_exclude_hidden_records() {
         let reader = app.state.base.security.resolve(reader.id).await.unwrap();
 
         let options = attome_search::routes::SearchOptions {
-            explain: false,
             facets: true,
+            ..Default::default()
         };
         let answer = attome_search::routes::execute_search_with(
             &app.state,
@@ -337,7 +450,7 @@ fn facet_counts_exclude_hidden_records() {
             1,
             20,
             Audience::Human,
-            options,
+            options.clone(),
         )
         .await
         .unwrap();
@@ -458,9 +571,8 @@ fn attachment_result_requires_parent_access() {
         let tag = &word_tag();
         let (seen, seen_ids) = indexed(&app, &[&format!("Seen parent {tag}")]).await;
         let (hidden, hidden_ids) = indexed(&app, &[&format!("Hidden parent {tag}")]).await;
-        // Three words: a person's one or two are a name lookup, which never reads
-        // the text of a file.
-        let word = format!("attachword{tag} signed copy");
+        // One word, which only the files' text has: a short search reads it too.
+        let word = format!("attachword{tag}");
         let on_seen =
             attached_document(&app, &format!("Contract {tag}"), &word, &seen, seen_ids[0]).await;
         let on_hidden = attached_document(
@@ -548,5 +660,10 @@ fn attachment_result_requires_parent_access() {
             .find(|h| h.record_id == on_seen)
             .expect("the document is still found");
         assert_eq!(hit.page, Some(2), "{:?}", paged.items);
+        let shown = hit.passages.first().expect("the text it was found by");
+        assert!(
+            shown.text.contains(&format!("Late delivery costs {word}")) && shown.page == Some(2),
+            "{shown:?}"
+        );
     });
 }

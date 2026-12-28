@@ -44,6 +44,18 @@ describe('SdkService', () => {
     http.verify();
   });
 
+  it('sends the spaces and signs of a query as they were typed', async () => {
+    const { sdk, http } = setup();
+    const typed = 'gulf falcon + co & 50%';
+    const answer = firstValueFrom(sdk.get('/api/v1/search', { query: { q: typed, page: 1 } }));
+    await tick();
+    const req = http.expectOne(r => r.url === 'http://api.test/api/v1/search');
+    expect(req.request.params.get('q')).toBe(typed);
+    expect(new URL(req.request.urlWithParams).searchParams.get('q')).toBe(typed);
+    req.flush({});
+    await answer;
+  });
+
   it('raises the ApiError shape the app reads', async () => {
     const { sdk, http } = setup();
     const answer = firstValueFrom(sdk.get('/api/v1/thing/2')).catch((e: ApiError) => e);

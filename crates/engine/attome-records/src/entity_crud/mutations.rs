@@ -2073,6 +2073,8 @@ pub async fn hard_delete_record_for(
         mask_sensitive_columns(&attrs, snapshot)
     });
 
+    forget_file_text(state, &mut tx, &file_keys).await?;
+
     // C-10: see `create_record_for`'s comment at its own ring call.
     // `GrantInvalidation::ByUser` (not `ByRow`) because the row is already
     // physically gone — there is nothing left for `ByRow`'s live-table
@@ -2111,6 +2113,49 @@ pub async fn hard_delete_record_for(
         }
     }
 
+    Ok(())
+}
+
+/// Deletes what was read from files that are deleted for good, their text and
+/// that of their scanned pages, and has search take it out of the documents
+/// that still name them. The pages go first, as wherever both are written.
+pub async fn forget_file_text(
+    state: &EngineState,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    file_keys: &[String],
+) -> Result<(), AppError> {
+    if file_keys.is_empty() {
+        return Ok(());
+    }
+    for sql in [
+        "DELETE FROM document_picture_page WHERE file_key = ANY($1)",
+        "DELETE FROM document_text WHERE file_key = ANY($1)",
+    ] {
+        sqlx::query(sql)
+            .bind(file_keys)
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::internal)?;
+    }
+    if state.entities.load().get(FILE_MIRROR_ENTITY).is_none() {
+        return Ok(());
+    }
+    let documents: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM attome_document WHERE file = ANY($1) AND is_active = true",
+    )
+    .bind(file_keys)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    for id in documents {
+        attome_core::change_feed::emit_tx(
+            tx,
+            FILE_MIRROR_ENTITY,
+            id,
+            attome_core::ChangeOperation::Update,
+        )
+        .await?;
+    }
     Ok(())
 }
 

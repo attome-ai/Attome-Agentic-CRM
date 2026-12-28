@@ -94,6 +94,7 @@ const BULK: &[&str] = &[
     "crates/engine/attome-dashboard/src/pages.rs",
     "crates/engine/attome-search/src/aggregate.rs",
     "crates/engine/attome-search/src/graph.rs",
+    "crates/engine/attome-search/src/passages.rs",
     "crates/engine/attome-events/src/payload.rs",
     "crates/engine/attome-docgen/src/merge.rs",
     "crates/engine/attome-ai/src/actions/read.rs",

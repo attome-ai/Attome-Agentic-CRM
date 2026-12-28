@@ -187,10 +187,11 @@ pub enum EngineJob {
     /// either promotes it to `clean` or rejects it — never on the request
     /// thread (guidelines §10).
     ScanUploadedFile { session_id: Uuid },
-    /// K1-T4 — extracts a clean upload's text (plain text, DOCX, PDF) into
-    /// `document_text` for global search and re-announces the documents that
-    /// name the file (`attome_document::text_extract::process`). Enqueued in
-    /// the scan's clean transaction. Pure pointer; idempotent.
+    /// K1-T4: the text of a clean upload (text, CSV, Word, Excel, PDF and
+    /// email files) into `document_text` for search, its scanned pages and
+    /// pictures into the queue of what a model reads, and the documents that
+    /// name the file announced again (`attome_document::text_extract::process`).
+    /// Enqueued in the scan's clean transaction. Pure pointer; idempotent.
     DocumentTextExtract { session_id: Uuid },
     /// Z6-T6 — makes a clean image upload's 320 px thumbnail and stores it
     /// beside the original (`attome_document::thumbnail::process`). Enqueued

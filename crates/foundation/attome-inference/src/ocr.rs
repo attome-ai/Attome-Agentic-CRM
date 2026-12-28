@@ -25,12 +25,20 @@ pub const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 pub const IMAGE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/webp"];
 
 const INSTRUCTION: &str = "Transcribe every piece of text in this image exactly as written, in its \
-own language and script (Arabic stays Arabic). Keep the line breaks and the reading order. Output \
-only the text: no commentary, no translation, no formatting.";
+own language and script (Arabic stays Arabic). Keep the line breaks and the reading order. Write \
+each row of a table on one line, its cells separated by ` | `. Output only the text: no \
+commentary, no translation, no formatting. If the image holds no text, output only NONE.";
+
+/// What the model is told to answer for an image without text.
+const NO_TEXT: &str = "NONE";
+
+/// A page full of small print, or a table, is longer than most answers.
+const MIN_OUTPUT_TOKENS: u32 = 4096;
 
 /// What the model read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OcrText {
+    /// Empty when the image holds no text.
     pub text: String,
     /// The model that read it, for provenance.
     pub model_id: String,
@@ -96,12 +104,19 @@ impl OcrClient {
     pub fn new(section: &InferenceSection) -> Result<Self, InferenceError> {
         Ok(Self {
             transport: Transport::new(section.ocr.clone(), "ocr", false)?,
-            max_output_tokens: section.max_output_tokens.max(1024),
+            max_output_tokens: section.max_output_tokens.max(MIN_OUTPUT_TOKENS),
         })
     }
 
     pub fn model_id(&self) -> &str {
         self.transport.model()
+    }
+
+    /// Whether the model server answers at all. A caller that tries an image
+    /// again and again asks first, so as not to blame the image for a server
+    /// that is down.
+    pub async fn is_up(&self) -> bool {
+        self.transport.is_up().await
     }
 
     /// Reads the text of one image of `media_type` (one of [`IMAGE_TYPES`]).
@@ -168,8 +183,10 @@ impl OcrClient {
                 endpoint: "ocr",
                 reason: "the answer carried no text",
             })?;
+        let text = text.trim();
+        let is_empty = text.trim_end_matches('.') == NO_TEXT;
         Ok(OcrText {
-            text: text.trim().to_owned(),
+            text: if is_empty { "" } else { text }.to_owned(),
             model_id: self.transport.model().to_owned(),
         })
     }

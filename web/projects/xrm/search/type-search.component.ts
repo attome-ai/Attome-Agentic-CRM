@@ -12,13 +12,13 @@ const READ = new Set(['text', 'choice', 'rich_text']);
 const WAYS = ['', 'text', 'key', 'off'] as const;
 
 /** What can be changed here; the way of each field by its API name ('' = as usual). */
-interface Draft { boost: number; days: number | null; files: boolean; pictures: boolean; ways: Readonly<Record<string, string>> }
+interface Draft { found: boolean; boost: number; days: number | null; files: boolean; pictures: boolean; ways: Readonly<Record<string, string>> }
 
 /** In one order, so that two drafts that say the same are the same. */
 const inOrder = (ways: readonly (readonly [string, string])[]): Record<string, string> => Object.fromEntries([...ways].sort(([one], [other]) => (one < other ? -1 : 1)));
 
-const draftOf = ({ boost, max_age_days, document_embedding, image_embedding, attributes }: SearchEntitySettings): Draft => ({
-  boost, days: max_age_days ?? null, files: document_embedding, pictures: image_embedding,
+const draftOf = ({ enabled, boost, max_age_days, document_embedding, image_embedding, attributes }: SearchEntitySettings): Draft => ({
+  found: enabled, boost, days: max_age_days ?? null, files: document_embedding, pictures: image_embedding,
   ways: inOrder(attributes.map(({ attribute, mode }) => [attribute, mode] as const)),
 });
 
@@ -35,6 +35,10 @@ const draftOf = ({ boost, max_age_days, document_embedding, image_embedding, att
         <base-message kind="error" [text]="error" />
       } @else if (draft(); as now) {
         <form id="type-search" class="field-stack" (submit)="$event.preventDefault(); save(now)">
+          <div class="field">
+            <label class="checkbox-row"><input type="checkbox" role="switch" data-testid="type-found" [checked]="now.found" (change)="change({ found: $any($event.target).checked })" />{{ 'searchSettings.found' | translate }}</label>
+            <span class="hint">{{ 'searchSettings.foundHint' | translate }}</span>
+          </div>
           <label class="field"><span>{{ 'searchSettings.boost' | translate }}</span>
             <input type="number" min="0" max="10" step="any" required data-testid="type-boost" [value]="now.boost" (input)="change({ boost: $any($event.target).valueAsNumber })" />
             <span class="hint">{{ 'searchSettings.boostHint' | translate }}</span></label>
@@ -99,7 +103,7 @@ export class TypeSearchComponent {
     const weights = new Map(stored.attributes.map(({ attribute, weight }) => [attribute, weight]));
     const known = new Set(this.schema.value()?.fields.map(({ name }) => name));
     const done = await this.work().run(this.service.saveSettings(this.entity(), {
-      enabled: stored.enabled, boost: now.boost, max_age_days: now.days, document_embedding: now.files, image_embedding: now.pictures,
+      enabled: now.found, boost: now.boost, max_age_days: now.days, document_embedding: now.files, image_embedding: now.pictures,
       attributes: Object.entries(now.ways).filter(([attribute]) => known.has(attribute)).map(([attribute, mode]) => ({ attribute, mode, weight: weights.get(attribute) ?? 1 })),
     }, stored.row_version), this.lang.translate('searchSettings.saved'));
     if (done) this.stored.set(done.answer);

@@ -23,6 +23,7 @@
               <i [class]="item.icon" aria-hidden="true"></i>
               <span class="line-name">{{ item.name }}</span>
               @if (item.note) { <span class="line-note">{{ item.note }}</span> }
+              @if (item.passage; as passage) { <xrm-search-passage class="line-passage" [passage]="passage" /> }
             </div>
           }
         </div>

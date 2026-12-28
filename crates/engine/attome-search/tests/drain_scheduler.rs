@@ -21,8 +21,12 @@
     reason = "integration test sets up or inspects state in a raw pool transaction; production code uses attome_db::tx::begin"
 )]
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use attome_db::DbPool;
 use attome_search::corpus::project_record;
+use attome_search::refresh::{TextRefresh, refresh_text};
 use attome_testkit::skip_if_no_db;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
@@ -272,4 +276,131 @@ async fn lag_reported_after_bulk_insert() {
         attome_search::drain::batch_for(attome_search::drain::HEAVY_BACKLOG),
         attome_search::drain::HEAVY_BATCH
     );
+}
+
+/// The rules that cut text into words change now and then, and nobody edits
+/// every record for it. So what was prepared under earlier rules is prepared
+/// again in the background, and nothing else about it changes: when its record
+/// was changed stays, and so does the vector of a text that is still the same.
+/// A record that is gone leaves the index, and one this process knows nothing
+/// about is left as it is.
+#[tokio::test]
+async fn what_earlier_word_rules_left_is_prepared_again() {
+    let db = skip_if_no_db!(test_db().await);
+    let entity = format!("test_corpus_{}", Uuid::now_v7().simple());
+    let stranger = format!("test_stranger_{}", Uuid::now_v7().simple());
+    create_entity_table(&db, &entity).await;
+    let registry = Arc::new(registry_for(&entity));
+    let (live, gone, stray) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let changed = chrono::DateTime::from_timestamp(1_750_000_000, 0).expect("a time");
+
+    for id in [live, gone] {
+        sqlx::query(&format!(
+            r#"INSERT INTO "{entity}" (id, company_name, notes) VALUES ($1, 'Depot BH-204 Hidd', $2)"#
+        ))
+        .bind(id)
+        .bind("The compressor trips after ten minutes. ".repeat(20))
+        .execute(&db)
+        .await
+        .expect("insert record");
+        let (row, ..) = project_record(&db, &registry, &entity, id)
+            .await
+            .expect("project")
+            .expect("indexable");
+        attome_search::upsert_row(&db, &entity, id, &row, None, None, Some(changed))
+            .await
+            .expect("index the record");
+        attome_search::corpus::record_chunks::reindex_source(&db, &registry, &entity, id)
+            .await
+            .expect("index its passages");
+    }
+    let row = attome_search::project("Stray", None, "", Vec::new());
+    attome_search::upsert_row(&db, &stranger, stray, &row, None, None, None)
+        .await
+        .expect("index the stray");
+    sqlx::query(&format!(
+        r#"UPDATE "{entity}" SET is_active = false WHERE id = $1"#
+    ))
+    .bind(gone)
+    .execute(&db)
+    .await
+    .expect("delete a record");
+
+    // As rows of an earlier version are: prepared so that `bh 204`, which is
+    // what `BH-204` is looked up as now, finds none of them.
+    for table in ["search_index", "record_chunk"] {
+        sqlx::query(&format!(
+            "UPDATE {table} SET text_version = 0, tsv = to_tsvector('attome_search', 'bh-204'), \
+                 embedding_model = 'test-model', \
+                 embedding = (SELECT ('[' || string_agg('0.01', ',') || ']')::halfvec \
+                              FROM generate_series(1, 1024)) \
+              WHERE entity_logicalname = ANY($1)"
+        ))
+        .bind(vec![entity.clone(), stranger.clone()])
+        .execute(&db)
+        .await
+        .expect("make them old rows");
+    }
+
+    let project = |entity: &str, id: Uuid| {
+        let (db, registry, entity) = (db.clone(), Arc::clone(&registry), entity.to_owned());
+        Box::pin(async move { project_record(&db, &registry, &entity, id).await })
+            as std::pin::Pin<Box<dyn std::future::Future<Output = _> + Send>>
+    };
+    let nothing = TextRefresh::default();
+    let pass = refresh_text(&db, &registry, &project, Duration::ZERO)
+        .await
+        .expect("a pass with no time");
+    assert_eq!(pass, nothing, "it stops when its time is up");
+    let pass = refresh_text(&db, &registry, &project, Duration::from_secs(60))
+        .await
+        .expect("refresh");
+    assert_eq!((pass.skipped, pass.finished), (1, true), "{pass:?}");
+
+    for (table, phrase) in [
+        ("search_index", "bh 204"),
+        ("record_chunk", "compressor trip"),
+    ] {
+        let rows: Vec<(String, Uuid, bool, bool)> = sqlx::query_as(&format!(
+            "SELECT entity_logicalname, record_id, \
+                    tsv @@ phraseto_tsquery('attome_search', $2), embedding IS NOT NULL \
+               FROM {table} WHERE entity_logicalname = ANY($1) AND text_version = $3 \
+              ORDER BY entity_logicalname = $4"
+        ))
+        .bind(vec![entity.clone(), stranger.clone()])
+        .bind(phrase)
+        .bind(attome_search::TEXT_VERSION)
+        .bind(&stranger)
+        .fetch_all(&db)
+        .await
+        .expect("the rows");
+        let mut expected = vec![(entity.clone(), live, true, true)];
+        if table == "search_index" {
+            expected.push((stranger.clone(), stray, false, true));
+        }
+        assert_eq!(rows, expected, "{table}");
+    }
+    let kept: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT source_modifiedon FROM search_index \
+          WHERE entity_logicalname = $1 AND record_id = $2",
+    )
+    .bind(&entity)
+    .bind(live)
+    .fetch_one(&db)
+    .await
+    .expect("the time");
+    assert_eq!(kept, Some(changed));
+
+    let pass = refresh_text(&db, &registry, &project, Duration::from_secs(60))
+        .await
+        .expect("a second pass");
+    let done = TextRefresh {
+        finished: true,
+        ..nothing
+    };
+    assert_eq!(pass, done, "nothing is left to do");
+
+    let _ = sqlx::query(&format!(r#"DROP TABLE "{entity}""#))
+        .execute(&db)
+        .await;
 }

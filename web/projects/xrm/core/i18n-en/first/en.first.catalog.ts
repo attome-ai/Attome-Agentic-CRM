@@ -674,9 +674,14 @@ export const xrmEnFirst = {
     restored: 'Version {version} is now the current file.', purged: 'Version {version} was deleted.',
   },
   omniSearch: {
-    relaxed: 'Nothing is written exactly like this. These are the closest spellings.',
+    relaxed: 'Nothing has every word you typed. These are the closest results.',
     degraded: 'Part of the search did not answer, so some results may be missing.',
     searching: 'Searching…', untitled: 'No name',
+    // What the text shown under a result is from.
+    source: {
+      note: 'Note', reply: 'Reply', email: 'Email', call: 'Call', message: 'Message',
+      task: 'Task', meeting: 'Meeting', visit: 'Visit', activity: 'Activity', page: 'Page {page}',
+    },
   },
   leadConvert: {
     loading: 'Loading the conversion…', loadFailed: 'The conversion could not be loaded.',

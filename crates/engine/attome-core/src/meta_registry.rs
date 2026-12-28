@@ -272,6 +272,14 @@ impl AttrInfo {
         self.is_sensitive || (self.sensitivity_confirmed && self.sensitivity.is_gated())
     }
 
+    /// A25-T6: whether what a file kept in this field says may be searched, and
+    /// a picture in it given to a model: not when reading the field needs a
+    /// grant, nor when it asks for encryption.
+    pub fn allows_file_text(&self) -> bool {
+        let encryption = self.options.as_ref().and_then(|o| o.get("encryption"));
+        !self.is_read_gated() && encryption.is_none()
+    }
+
     /// The declared [`FieldType`](crate::FieldType) (`field_type_int`
     /// decoded through the one codec).
     pub fn field_type(&self) -> crate::FieldType {

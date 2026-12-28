@@ -86,6 +86,16 @@ that makes it; the release gate's contract step refuses a release that breaks th
   editor and of the old search topics page from `@attome/xrm/content`.
 - The agent designer's component is exported from `@attome/xrm/ai` (was `@attome/xrm/model`). The parts of the old
   AI pages are no longer exported from `@attome/xrm/ai`.
+- A search that asks for a number (`how many open tickets`) returns the records it matches beside
+  `route_hint`; it returned an empty page. `route_hint.tool` is now `query.execute`: `query_records`,
+  the name it gave, was never a tool.
+- An agent has one search tool. The tool list, the assistant's and that of `/api/v1/mcp`, has
+  `search.records` and no longer `search.knowledge`, `search.parse_filter` and `search.answer_records`
+  beside it; they still run when they are called by name. A result of `search.records` for an agent has
+  the passages that matched in place of `score`, `matched_legs` and `impression_id`, and published
+  articles in `articles` (`docs/agents.md`).
+- `@attome/xrm/search` and `@attome/xrm/search/omni` no longer export `isRelaxed`. The search answer
+  says it itself: `relaxed` is `true` when no record has the whole query and the results are the closest.
 - Configuration has one way in, the changeset engine; the bundle apply path is gone. Removed: `POST /api/v1/admin/metadata/import`, `/api/v1/admin/metadata/bundles*` (ledger, rollback) and the Bundles screen, `attome config diff|rollback`, and `attome promote`'s two-step bundle and draft import. Use `POST /api/v1/admin/metadata/changesets/from-configuration`, `/changesets/apply` and `/changesets/undo`, or `attome promote`, `attome promote undo` and `attome config push`. Packages install through `POST /api/v1/admin/packages/install`; `packages/{id}/uninstall` takes a `backup_ref`. `ChangeKind` `bundle` is now `changeset`.
 - On the production profile a changeset apply names a backup the server knows (`POST /api/v1/admin/metadata/backups`): `backup_ref` is its id, and it is checked, not only present. Blocking customer tests always run there, and a plan is refused once the configuration changed after it.
 - `platform-bundles/` is gone: `changesets/platform/*.json` is the one place the platform's own metadata is written.
@@ -223,6 +233,17 @@ that makes it; the release gate's contract step refuses a release that breaks th
   as they are, five ready designs to start from, and a designer that draws the email as its reader gets it,
   puts in the reader's values by name and lists what is left to do before it can be sent. A button block takes
   `"plain": true`: an underlined link, for example the one to unsubscribe. See `docs/marketing-journeys.md`.
+- Search finds a record by what is written about it: its notes and their replies, its emails, calls and
+  messages, its tasks and meetings (`docs/search-builder.md`). Only somebody who may open both the item
+  and the record finds it that way. Items written before are indexed in the background (migration 0422).
+- Every search result shows the text it was found by, with the words to highlight and whether it is from
+  a note, an email or a page of a file (`passages` in `GET /api/v1/search`). The search box and the
+  results page have it under the title.
+- The assistant is given that text with its results, and with them the published knowledge articles that
+  speak of the question, from one search.
+- A scanned page and a photo of a paper are found by what is written on them, in Arabic and English, once
+  a model that reads images runs inside the deployment (`inference.ocr`; `docs/model-servers.md`,
+  "Reading text from images"). Files stored before are read too (migration 0424).
 - Arabic for what the product ships with: lists, queries, rules, state models, limits, menu entries and about 600 choice values (`GET /api/v1/schema/{entity}?locale=ar-SA` now returns `options.option_labels` for them). A name or label someone wrote always wins.
 - An applied changeset can be undone: `attome promote undo`, `POST /api/v1/admin/metadata/changesets/undo` and `GET .../changesets/undo/{changeset_id}`. Every apply keeps what it replaced (migration 0420); the undo is a changeset of its own that returns each object member by member, puts back record values that data steps, type changes and field deletes replaced where nobody edited them since, and names what was changed again, what holds data and what stays. Plans show `undo_leaves` for the operations that cannot be taken back whole.
 - A promotion carries forms, pages, flows, workflows, case definitions, data domains, permission sets and role bulk fields, backs up a production target first, and checks the target after the apply (ready, nothing left to change, changed entities readable, customer tests). `docs/promotion.md`.
@@ -1249,6 +1270,55 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Data quality problems were listed twice, and stayed open after the data had been corrected.
 - A page that could not be loaded because the server did not answer said "Page not found". Customers with an
   Arabic browser saw English first.
+- Search finds what people type, and the assistant finds the same records as they do
+  (`docs/search-builder.md`, "How a query is matched"):
+  - The assistant's record search threw away every record that only one part of the search had found,
+    which was most of them.
+  - A word inside a record finds it, for a search of one or two words too. When no record has every word,
+    the ones closest to it come back, marked `relaxed`, so a question (`which customer uses Zebra
+    scanners`) or a name with a typo has an answer.
+  - A typo is corrected word by word, beside a common word too (`Falcn customers`), and only for a word
+    nobody uses; half a word finds the title it is in (`Logis`). Comparing the whole query with every title
+    took longer the more records there were.
+  - A title is found by its own words when they are plurals or end in "-ing" (`Northwind Traders`,
+    `Manama Trading`), and the same in Arabic.
+  - A word like `average` or `total` in a name, or inside another word (`discount`, `مجموعة`), no longer
+    turns the search off.
+  - A record is found by its own number (`CS-2026-00001`), with or without hyphens and spaces: numbers a
+    numbering rule gives, and attributes named `number`, `*_number` or `*_no`, are keys now.
+  - Quoted words are looked for in a record's text and not only in its title, and `-word` leaves out that
+    word, not every word it is part of.
+  - `type:` and the entities an outside agent is limited to apply before the search is cut to size, so
+    other records no longer take their places.
+  - An index made by an earlier version is prepared again in the background (migration 0421).
+- The web app sends a space in what somebody types as a space. It sent a `+`, so a search of more than
+  one word found less there than the same search did through the API.
+- A saved search alerts only for a record that has the whole query.
+- An entity's search setting `enabled` takes it out of search. It was kept and never looked at.
+- Somebody who may open only some records of an entity gets their results as fast as anybody else. In a
+  large database their search took seconds, or failed with a `500` (migration 0423, an index). A search
+  for the word that very many titles begin with is faster for everybody, and so is a question.
+- The same search finds the same records each time. With a word that very many records have it found
+  others on every run, so the second page was not the rest of the first.
+- A search that runs out of time answers `504 query_timeout` and no longer `500`, and the search box says
+  that a search failed. It said that there were no matches.
+- A file on a note, or on a reply to one, is read only by somebody who may open the record at the end of
+  that chain. The check stopped at the note.
+- The search index follows a record that only changes its organization or its owner. It kept the old ones
+  until the record's text changed, and search checks access by the organization.
+- Uploads work when files are kept on local disk (`storage.backend` `local`, what `attome init` sets up).
+  Every one failed at its last step, after the virus scan.
+- A PDF is found by its text whatever made it, in Arabic too: a browser, an office program, LaTeX. Many
+  were found by their name only, others by a part of their words. Columns are read one after the other,
+  and stored files are read again in the background after the upgrade.
+- A row of a table in a PDF, a Word file, a spreadsheet or an article stays whole in search, and a result
+  shows it under the first row of its table. `text` of a passage has a line for each such row.
+- A long file is found by every word in it, and by quoted words and part numbers on any page. Of a
+  contract or a price list, quotes and numbers were found on the first pages only. A very long file or a
+  damaged one no longer holds up the search index or the reading of the others.
+- A Word or Excel file made by another program than Microsoft's can be uploaded, and so can a CSV file
+  that the browser calls an Excel file. They were refused as `not an allowed file type`.
+- Deleting a document for good deletes the text that was read in its file as well.
 - `attome init --pack` also installs the packs that pack needs, in the right order, and names them;
   before, the first start stopped at the first missing one. The sales and field-service packs install
   again, and a command that stops on an internal error prints the reason.

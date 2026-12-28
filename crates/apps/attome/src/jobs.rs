@@ -3466,6 +3466,8 @@ const DEDUP_KEY_DIGITAL_WORKER_TICK: &str = "digital-worker-tick";
 const DEDUP_KEY_RECORD_HOOK_OUTBOX: &str = "record-hook-outbox";
 const DEDUP_KEY_ENRICH_REFRESH: &str = "enrich-refresh";
 const DEDUP_KEY_TIME_FORMULA_RECOMPUTE: &str = "time-formula-recompute";
+const DEDUP_KEY_DOCUMENT_TEXT_READ_AGAIN: &str = "document-text-read-again";
+const DEDUP_KEY_DOCUMENT_PICTURE_TEXT: &str = "document-picture-text";
 
 /// Z1-T8: reminds administrators of secrets older than
 /// `security.secret_max_age_days`. A registered type (Z7-T1), not an
@@ -4125,6 +4127,20 @@ pub const TIME_FORMULA_RECOMPUTE: attome_jobs::JobType = attome_jobs::JobType {
     ..attome_jobs::JobType::new("time_formula_recompute", 1)
 };
 
+/// Every minute, stored files that no current reader has read are read
+/// (`attome_document::text_extract::read_again`).
+pub const DOCUMENT_TEXT_READ_AGAIN: attome_jobs::JobType = attome_jobs::JobType {
+    lane: attome_jobs::Lane::Batch,
+    ..attome_jobs::JobType::new("document_text_read_again", 1)
+};
+
+/// Every minute, scanned pages and photos of papers are read by the
+/// deployment's own model (`attome_document::picture_text::process`).
+pub const DOCUMENT_PICTURE_TEXT: attome_jobs::JobType = attome_jobs::JobType {
+    lane: attome_jobs::Lane::Batch,
+    ..attome_jobs::JobType::new("document_picture_text", 1)
+};
+
 /// O13-T1: every minute, digital workers accept and work their offers.
 pub const DIGITAL_WORKER_TICK: attome_jobs::JobType =
     attome_jobs::JobType::new(attome_ai::digital_worker::TICK_JOB, 1);
@@ -4395,6 +4411,31 @@ pub fn register_job_types() {
                 if changed > 0 {
                     tracing::info!(changed, "time-based formulas recomputed");
                 }
+                Ok(())
+            },
+        ) {
+            tracing::error!(%error, "job type registration failed");
+        }
+        if let Err(error) = attome_core::jobs::JOB_TYPES.register(
+            DOCUMENT_TEXT_READ_AGAIN,
+            |state: EngineState, _job: attome_jobs::RegisteredJob| async move {
+                let read = attome_document::text_extract::read_again(&state)
+                    .await
+                    .map_err(|e| Box::new(e) as attome_jobs::registry::BoxError)?;
+                if read > 0 {
+                    tracing::info!(read, "stored files read again");
+                }
+                Ok(())
+            },
+        ) {
+            tracing::error!(%error, "job type registration failed");
+        }
+        if let Err(error) = attome_core::jobs::JOB_TYPES.register(
+            DOCUMENT_PICTURE_TEXT,
+            |state: EngineState, _job: attome_jobs::RegisteredJob| async move {
+                attome_document::picture_text::process(&state)
+                    .await
+                    .map_err(|e| Box::new(e) as attome_jobs::registry::BoxError)?;
                 Ok(())
             },
         ) {
@@ -7160,6 +7201,12 @@ fn schedule_name_for(job: &EngineJob) -> Option<&'static str> {
         EngineJob::Registered(job) if job.name == TIME_FORMULA_RECOMPUTE.name => {
             DEDUP_KEY_TIME_FORMULA_RECOMPUTE
         }
+        EngineJob::Registered(job) if job.name == DOCUMENT_TEXT_READ_AGAIN.name => {
+            DEDUP_KEY_DOCUMENT_TEXT_READ_AGAIN
+        }
+        EngineJob::Registered(job) if job.name == DOCUMENT_PICTURE_TEXT.name => {
+            DEDUP_KEY_DOCUMENT_PICTURE_TEXT
+        }
         EngineJob::Registered(job) if job.name == CALENDAR_SYNC.name => DEDUP_KEY_CALENDAR_SYNC,
         EngineJob::Registered(job) if job.name == OAUTH_REFRESH.name => DEDUP_KEY_OAUTH_REFRESH,
         EngineJob::Registered(job) if job.name == NOTIFICATION_QUEUE_SWEEP.name => {
@@ -8072,6 +8119,35 @@ pub fn spawn_time_formula_recompute_scheduler(db: DbPool, interval: std::time::D
         DEDUP_KEY_TIME_FORMULA_RECOMPUTE,
         "time-based formula recompute",
     );
+}
+
+/// The text of stored files: what a better reader finds in files read before
+/// it, and the pages that only a model can read.
+pub fn spawn_document_text_schedulers(db: DbPool, interval: std::time::Duration) {
+    register_job_types();
+    for (job_type, dedup_key, what) in [
+        (
+            DOCUMENT_TEXT_READ_AGAIN,
+            DEDUP_KEY_DOCUMENT_TEXT_READ_AGAIN,
+            "reading stored files again",
+        ),
+        (
+            DOCUMENT_PICTURE_TEXT,
+            DEDUP_KEY_DOCUMENT_PICTURE_TEXT,
+            "reading scanned pages",
+        ),
+    ] {
+        match attome_core::jobs::JOB_TYPES.job(job_type.name, &()) {
+            Ok(job) => spawn_dedup_scheduler(
+                db.clone(),
+                interval,
+                EngineJob::Registered(job),
+                dedup_key,
+                what,
+            ),
+            Err(error) => tracing::error!(%error, what, "not scheduled"),
+        }
+    }
 }
 
 /// Z1-T8: daily, the reminder about secrets past their age limit.

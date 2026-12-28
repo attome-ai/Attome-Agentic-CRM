@@ -27,26 +27,29 @@
 //! id. Both belong to a later, deliberate design, not to a default that
 //! silently degrades relevance for everyone.
 //!
-//! ## Exact keys are the record id, and nothing else, for now
+//! ## Exact keys: what a record is called by
 //!
-//! `AttrInfo` carries no uniqueness flag, so there is no metadata-driven way to
-//! know which attribute is an identifier. The alternative — guessing from names
-//! that end in `code`/`number`/`ref` — produces a different index per
-//! deployment and mis-keys silently, which is worse than a narrow one. The
-//! record id is the one identifier the platform actually guarantees. When
-//! uniqueness reaches the metadata, this is the single place to widen.
+//! A key finds its record whole, however it is spaced or hyphenated. A record
+//! has its id, the number the platform gave it (a field with a numbering
+//! rule, `CS-2026-00001`), and the fields an administrator's search setting
+//! or, without one, the field's name says are a phone, an email or an
+//! identifier ([`default_mode`]). A key is kept as well as the text, never
+//! instead of it, so a wrong guess from a name costs nothing but a key.
 
 pub mod knowledge;
 pub mod memory;
 pub mod record_chunks;
+pub(crate) mod tables;
+pub mod timeline;
 
 /// Polymorphic child entities (basic-units plan B-R1, U1): a note,
 /// communication, tag or follow is readable only by someone who can also read
 /// the record it is attached to. The search index checks a hit against the
 /// indexed row's *own* entity and id, which cannot express that, so these are
-/// never indexed ([`project_record`]) and never matched (`routes`, which drops
-/// them from the caller's access map so rows indexed before this change stay
-/// unreachable too).
+/// never results of their own: not indexed as records ([`project_record`]) and
+/// not matched as records (`routes`, which drops them from the caller's access
+/// map so rows indexed before this change stay unreachable too). What a note,
+/// an email or a task says finds the record it is about ([`timeline`]).
 ///
 /// A copy of `attome_records::entity_crud::POLYMORPHIC_CHILD_ENTITIES`:
 /// this crate cannot depend on the entity engine. Change both together.
@@ -94,6 +97,15 @@ pub fn indexable_attributes(attrs: &[AttrInfo]) -> Vec<&AttrInfo> {
                 || a.field_type_int == FIELD_TYPE_CHOICE
                 || a.field_type_int == FIELD_TYPE_RICH_TEXT
         })
+        .collect()
+}
+
+/// Those of [`indexable_attributes`] that somebody writes in: all but the
+/// choices, whose values are a few fixed words.
+pub(crate) fn written_attributes(attrs: &[AttrInfo]) -> Vec<&AttrInfo> {
+    indexable_attributes(attrs)
+        .into_iter()
+        .filter(|a| a.field_type_int != FIELD_TYPE_CHOICE)
         .collect()
 }
 
@@ -149,7 +161,9 @@ fn key_kind(name: &str) -> Option<KeyKind> {
         || n.contains("id_number")
         || n.contains("iqama")
         || n.contains("commercial_registration")
-        || n == "cr_number"
+        || n == "number"
+        || n.ends_with("_number")
+        || n.ends_with("_no")
         || n == "code"
         || n.ends_with("_code")
         || n.contains("reference")
@@ -160,9 +174,9 @@ fn key_kind(name: &str) -> Option<KeyKind> {
     }
 }
 
-/// A25-T2: an attribute's mode when no setting names it: a phone, email,
-/// identity number, code or reference is a key; every other indexable
-/// attribute is text. Pure.
+/// A25-T2: an attribute's mode when neither a setting nor a numbering rule
+/// names it: a phone, email, identity or other number, code or reference is a
+/// key; every other indexable attribute is text. Pure.
 pub fn default_mode(attr: &AttrInfo) -> SearchMode {
     if attr.field_type_int == FIELD_TYPE_TEXT && key_kind(&attr.logicalname).is_some() {
         SearchMode::Key
@@ -171,16 +185,31 @@ pub fn default_mode(attr: &AttrInfo) -> SearchMode {
     }
 }
 
+/// The longest exact key kept. A key is typed or pasted whole into a search
+/// box; anything longer is text, and the index refuses a very long key
+/// outright, which would leave the record unindexed.
+const MAX_KEY_CHARS: usize = 200;
+
 /// A25-T2: the exact keys a key attribute's value gives: a phone in its
 /// international form (`default_country` places a local number), an email
-/// lowercased, anything else as an identifier. Pure.
+/// lowercased, anything else as an identifier ([`identifier_key`]). Pure.
 pub fn exact_keys_for(attr_name: &str, value: &str, default_country: &str) -> Vec<String> {
     let key = match key_kind(attr_name) {
         Some(KeyKind::Phone) => attome_core::match_normalize::phone_key(value, default_country),
         Some(KeyKind::Email) => attome_core::match_normalize::email_key(value),
-        _ => Some(attome_core::match_normalize::id_key(value)),
+        _ => Some(identifier_key(value)),
     };
-    key.filter(|k| !k.is_empty()).into_iter().collect()
+    key.filter(|k| !k.is_empty() && k.chars().count() <= MAX_KEY_CHARS)
+        .into_iter()
+        .collect()
+}
+
+/// The form an identifier is kept and looked up in: folded, lowercase, and
+/// without the spaces, hyphens and dots people write differently, so
+/// `CR-90017-3`, `cr 90017 3` and `CR900173` are one key. Both the index and
+/// the query use this one function. Pure.
+pub fn identifier_key(raw: &str) -> String {
+    crate::normalize_ar(&attome_core::match_normalize::id_key(raw))
 }
 
 /// A25-T12: the prefix of a transliteration key among a row's exact keys.
@@ -315,18 +344,11 @@ pub struct DocumentAttachment {
     pub text_allowed: bool,
 }
 
-/// A25-T6: whether a file held in `field` may have its text indexed: not when
-/// the field is read-gated (sensitive, or a confirmed Personal, Financial,
-/// Health or Secret label) or asks for encryption. A file with no labelled
-/// field is allowed. Pure.
+/// A25-T6: whether a file held in `field` may have its text indexed
+/// ([`AttrInfo::allows_file_text`]). A file with no labelled field is allowed.
+/// Pure.
 pub fn file_text_allowed(field: Option<&AttrInfo>) -> bool {
-    field.is_none_or(|a| {
-        !a.is_read_gated()
-            && a.options
-                .as_ref()
-                .and_then(|o| o.get("encryption"))
-                .is_none()
-    })
+    field.is_none_or(AttrInfo::allows_file_text)
 }
 
 /// A25-T6: a live document's parent record and text permission; `Ok(None)`
@@ -422,11 +444,17 @@ pub async fn project_record_in(
     // A25-T2: each attribute's mode, from its setting or the default; an
     // `off` attribute is not read at all.
     let settings = attribute_modes(db, entity_logicalname).await?;
+    // The field the platform numbers is how people name the record, whatever
+    // the field is called.
+    let numbered = attome_metadata::autovalue::numbered_fields(db, entity_logicalname).await?;
     let mode_of = |a: &AttrInfo| {
-        settings
-            .get(&a.logicalname)
-            .copied()
-            .unwrap_or_else(|| default_mode(a))
+        settings.get(&a.logicalname).copied().unwrap_or_else(|| {
+            if numbered.contains(&a.logicalname) {
+                SearchMode::Key
+            } else {
+                default_mode(a)
+            }
+        })
     };
     let indexable: Vec<&AttrInfo> = indexable_attributes(&meta.attrs)
         .into_iter()
@@ -490,13 +518,11 @@ pub async fn project_record_in(
         let allowed = document_attachment(db, registry, record_id)
             .await?
             .is_some_and(|d| d.text_allowed);
-        // Cut to the index ceiling here too: the body is also stored verbatim
-        // for snippets, and a whole book there helps no one. Page breaks
-        // become spaces: the index has no pages.
+        // Page breaks become spaces: the index has no pages.
         let text = if allowed {
             document_text(db, record_id)
                 .await?
-                .map(|t| crate::project::truncate_for_index(&t).replace(PAGE_BREAK, " "))
+                .map(|t| t.replace(PAGE_BREAK, " "))
         } else {
             None
         };
@@ -623,6 +649,49 @@ mod tests {
         // can make it a key or text.
         let attrs = vec![attr("national_id", FIELD_TYPE_TEXT, true)];
         assert!(indexable_attributes(&attrs).is_empty());
+    }
+
+    /// A number finds its record however it is written, and a field named
+    /// for a number holds one.
+    #[test]
+    fn an_identifier_is_one_key_however_it_is_written() {
+        for field in [
+            "cr_number",
+            "serial_number",
+            "policy_no",
+            "number",
+            "item_code",
+            "customer_reference",
+        ] {
+            let field = attr(field, FIELD_TYPE_TEXT, false);
+            assert_eq!(
+                default_mode(&field),
+                SearchMode::Key,
+                "{}",
+                field.logicalname
+            );
+        }
+        for field in ["number_of_sites", "annotation", "description"] {
+            let field = attr(field, FIELD_TYPE_TEXT, false);
+            assert_eq!(
+                default_mode(&field),
+                SearchMode::Text,
+                "{}",
+                field.logicalname
+            );
+        }
+        let stored = exact_keys_for("cr_number", "CR-90017-3", "");
+        for typed in [
+            "CR-90017-3",
+            "cr 90017 3",
+            "CR900173",
+            "CR.90017.3",
+            "cr-٩٠٠١٧-٣",
+        ] {
+            assert_eq!(stored, vec![identifier_key(typed)], "{typed}");
+        }
+        // What the index would refuse is left to the text.
+        assert!(exact_keys_for("customer_reference", &"x".repeat(5_000), "").is_empty());
     }
 
     /// U9: a rich-text field is indexed by its text content, never its

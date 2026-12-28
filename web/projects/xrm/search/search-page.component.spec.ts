@@ -117,11 +117,21 @@ describe('the search page', () => {
     expect(read[2]).toBe('searchPage.readMore');
   });
 
-  it('says so when a question could not be read, or only something alike was found', async () => {
-    setUp(() => ({ ...FOUND, items: [hit('account', 'a1', 'Zenith', { matched_legs: ['R5.fuzzy'] })], ask: { status: 'declined', filter: null, answer: null } }));
+  it('says so when a question could not be read, or no record has every word', async () => {
+    setUp(() => ({ ...FOUND, relaxed: true, items: [hit('account', 'a1', 'Zenith', { matched_legs: ['R5.word1'] })], ask: { status: 'declined', filter: null, answer: null } }));
     const page = await openInTest(SearchPageComponent, { q: 'zenth', ask: '1' });
     expect(page.text('[data-testid="search-answer"]')).toBe('searchPage.askDeclined');
     expect(page.has('[data-testid="search-closest"]')).toBe(true);
+  });
+
+  it('shows the text a record was found by under its name', async () => {
+    const passages = [{ text: 'The roof leaked.', marks: [{ start: 4, length: 4 }], source_entity: 'note' }];
+    setUp(() => ({ ...FOUND, items: [hit('account', 'a1', 'Gulf Falcon Logistics', { passages }), hit('account', 'a2', 'Roof Repairs')] }));
+    const page = await openInTest(SearchPageComponent, { q: 'roof' });
+    expect(page.text('[data-hit="a1"] xrm-search-passage')).toContain('The roof leaked.');
+    expect(page.text('[data-hit="a1"] mark')).toBe('roof');
+    // Its name has the word already, so the server sent nothing more.
+    expect(page.has('[data-hit="a2"] xrm-search-passage')).toBe(false);
   });
 
   it('says in words that nothing was found, and that it failed', async () => {

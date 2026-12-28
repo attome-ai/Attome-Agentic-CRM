@@ -396,10 +396,14 @@ fn describe(id: &str) -> Option<&'static str> {
              plausible rows and you will add them up wrong."
         }
         "search.records" => {
-            "Find records by name, keyword, or partial text when you do not \
-             know the id. Returns matches ranked by relevance. Do NOT use this \
-             to count or total anything — it returns a page of results, not the \
-             whole set, so any arithmetic over it is wrong."
+            "Search everything at once: records by name, number, keyword or \
+             partial text, the notes, emails, calls, tasks and files on them, \
+             and published knowledge articles for 'how do I' and 'what is our \
+             policy on'. Returns the best records, each with the passages that \
+             match, and the articles. The passages often are the answer; use \
+             record.get for the rest of a record. Do NOT use this to count or \
+             total anything — it returns a page of results, not the whole set, \
+             so any arithmetic over it is wrong."
         }
         "search.knowledge" => {
             "Find passages in published knowledge articles that explain policy \
@@ -954,7 +958,10 @@ pub async fn run(
                 .collect();
             let ids: std::collections::HashSet<String> =
                 visible.iter().map(|d| d.id.as_str().to_owned()).collect();
-            (ids, tool_definitions(visible.iter().copied()))
+            // One search to choose. A call of a narrower one, as an earlier
+            // turn of this conversation made it, is still accepted.
+            let offered = crate::actions::search_records::offered(visible);
+            (ids, tool_definitions(offered.into_iter()))
         };
         // 4a. Model input is the projection, never the raw ledger (I-15).
         let history = conversation::context_messages(db, conversation_id, &CONTEXT_LIMITS).await?;
@@ -1428,11 +1435,11 @@ fn question_text(user_text: &str) -> &str {
 
 /// Whether knowledge retrieval is the right path for this question (A-62).
 ///
-/// Decided by the search router's own classification — the rule that already
-/// sends "how many …" and its Arabic equivalents away from retrieval for
-/// `search.records` — not by any hint text: a counting question is answered by
-/// a stored query (`query.execute`), and retrieving passages for it only
-/// produces plausible rows to add up wrongly.
+/// Decided by the search router's own classification — the rule that tells
+/// `search.records` that "how many …" and its Arabic equivalents ask for a
+/// number — not by any hint text: a counting question is answered by a stored
+/// query (`query.execute`), and retrieving passages for it only produces
+/// plausible rows to add up wrongly.
 pub(crate) fn is_knowledge_question(text: &str) -> bool {
     !text.trim().is_empty()
         && !matches!(

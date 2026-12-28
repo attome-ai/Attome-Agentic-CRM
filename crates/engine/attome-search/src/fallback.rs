@@ -109,9 +109,11 @@ pub async fn fallback_search(
         .into_iter()
         .collect()
     };
+    let controls = crate::routes::controls_or_none(state).await;
     entities.retain(|(entity, (_, level))| {
         *level != AccessLevel::None
             && !crate::corpus::POLYMORPHIC_CHILD_ENTITIES.contains(&entity.as_str())
+            && !controls.off().contains(entity)
     });
     entities.sort_by(|a, b| a.0.cmp(&b.0));
 
@@ -170,6 +172,7 @@ pub async fn fallback_search(
                     matched_legs: vec![ROUTE.to_owned()],
                     explain: None,
                     page: None,
+                    passages: Vec::new(),
                 })),
                 // One table that cannot be read (a timeout, a dropped column)
                 // must not lose the others' rows; it is logged, not hidden.
@@ -205,6 +208,7 @@ pub async fn fallback_search(
         has_more,
         route: ROUTE.to_owned(),
         degraded: vec!["search_index".to_owned()],
+        relaxed: false,
         route_hint: None,
         impression_id: None,
         limited: true,

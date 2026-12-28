@@ -63,9 +63,15 @@ pub mod import_stage;
 pub mod integrity;
 /// Z6-T2: resumable multipart uploads.
 pub mod multipart_routes;
+/// The text of Word and Excel files and of CSV files.
+mod office_text;
 pub mod pades;
+/// The text of a PDF, and its scanned pages as pictures.
+mod pdf;
+/// The text in scanned pages and photos, read by a model.
+pub mod picture_text;
 pub mod share;
-/// K1-T4: document text for global search.
+/// K1-T4: the text of a stored file, for search.
 pub mod text_extract;
 /// Z6-T6: thumbnails of clean images, made in the background.
 pub mod thumbnail;

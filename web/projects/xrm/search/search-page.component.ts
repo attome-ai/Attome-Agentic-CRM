@@ -10,7 +10,7 @@ import { ConditionWords } from '@attome/xrm/core/entity/list';
 import { viewConditions } from '@attome/xrm/core/entity/shared';
 import { answerTo } from '@attome/xrm/core/query/data';
 import { EntityNames } from '@attome/xrm/core/shipped-names';
-import { groupHits, isRelaxed } from '@attome/xrm/search/omni';
+import { SearchPassageComponent, groupHits } from '@attome/xrm/search/omni';
 import { map } from 'rxjs';
 
 import { forgetSearches, recentSearches, rememberSearch } from './recent-searches';
@@ -40,7 +40,7 @@ export function inType(words: string, type: string): string {
   selector: 'xrm-search-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MessageComponent, ModalComponent, OutcomeComponent, PageHeaderComponent, PagerComponent, PickListComponent, RouterLink, TranslatePipe],
+  imports: [MessageComponent, ModalComponent, OutcomeComponent, PageHeaderComponent, PagerComponent, PickListComponent, RouterLink, SearchPassageComponent, TranslatePipe],
   templateUrl: './search-page.component.html',
 })
 export class SearchPageComponent {
@@ -106,7 +106,8 @@ export class SearchPageComponent {
       return { ...group, name: this.typeName(group.entity), icon: this.typeIcon(group.entity), count, written: this.format.number(count) };
     });
   });
-  protected readonly closest = computed(() => isRelaxed(this.found.value()?.answer.items ?? []));
+  /** No record has every word, so these are only the closest ones. */
+  protected readonly closest = computed(() => !!this.found.value()?.answer.relaxed);
   protected readonly incomplete = computed(() => !!this.found.value()?.answer.degraded.length);
 
   protected readonly asked = computed(() => this.found.value()?.answer.ask ?? null);

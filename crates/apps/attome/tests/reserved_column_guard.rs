@@ -236,6 +236,18 @@ const ATTRIBUTE_SQL_SITES: &[(&str, &str, Classification, &str)] = &[
         "Reads the record's indexable fields as text to rebuild its chunks: a read.",
     ),
     (
+        "crates/engine/attome-search/src/corpus/timeline.rs",
+        "read",
+        Projection,
+        "Reads the text fields of notes, emails and activities to index them under their record: a read.",
+    ),
+    (
+        "crates/engine/attome-search/src/passages.rs",
+        "live_text",
+        Projection,
+        "Reads the text fields of the results of a search to show the part that matched: a read.",
+    ),
+    (
         "crates/engine/attome-api/src/data_profile_admin.rs",
         "one_scan",
         Projection,

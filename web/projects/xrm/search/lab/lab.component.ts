@@ -14,7 +14,7 @@ type Hit = SearchHit & { why: string };
 
 /** The kinds of search and the ways of finding a record there are words for. */
 const ROUTES = new Set(['exact', 'phrase', 'name_lookup', 'aggregation', 'hybrid', 'fallback']);
-const LEGS = new Set(['exact', 'phone', 'translit', 'prefix', 'lexical', 'synonym', 'vector', 'fuzzy', 'pin', 'fallback', 'search_index']);
+const LEGS = new Set(['exact', 'phone', 'translit', 'prefix', 'lexical', 'synonym', 'word', 'vector', 'alike', 'fuzzy', 'pin', 'fallback', 'search_index']);
 
 /**
  * The search as it really runs, taken apart: what a search is taken for, how
@@ -61,7 +61,7 @@ export class SearchLabComponent {
   protected readonly hits = computed<Hit[]>(() => this.own()?.answer?.items.map(hit => ({ ...hit, why: this.reasons(hit) })) ?? []);
   protected readonly hitColumns = computed<DataColumn<Hit>[]>(() => [
     { key: 'title', label: this.say('result'), value: hit => hit.title || this.lang.translate('names.unnamed'), note: hit => this.types.label(hit.entity_logicalname), link: hit => `/xrm/entity/${hit.entity_logicalname}/form?id=${hit.record_id}` },
-    { key: 'matched_legs', label: this.say('foundBy'), value: hit => this.format.list(hit.matched_legs.map(leg => this.leg(leg))) },
+    { key: 'matched_legs', label: this.say('foundBy'), value: hit => this.parts(hit.matched_legs) },
     { key: 'why', label: this.say('movedBy') },
     { key: 'score', label: this.say('score'), kind: 'number', written: hit => this.format.number(hit.score, { minimumFractionDigits: 4, maximumFractionDigits: 4 }) },
   ]);
@@ -87,7 +87,7 @@ export class SearchLabComponent {
   protected route(route: string): string { return ROUTES.has(route) ? this.say(`route.${route}`) : route; }
   protected time(ms: number): string { return this.format.number(Math.round(ms), { style: 'unit', unit: 'millisecond', unitDisplay: 'short' }); }
   protected foundText({ total }: SearchAnswer): string { return this.say(total.kind === 'at_least' ? 'atLeast' : 'exactly', { count: total.value, n: this.format.number(total.value) }); }
-  protected parts(legs: readonly string[]): string { return this.format.list(legs.map(leg => this.leg(leg))); }
+  protected parts(legs: readonly string[]): string { return this.format.list([...new Set(legs.map(leg => this.leg(leg)))]); }
 
   private async ask(query: string, audience: Check['audience'], refused?: number): Promise<Result> {
     const expected = predictRoute(query, audience);
@@ -120,8 +120,14 @@ export class SearchLabComponent {
     ]);
   }
 
-  /** `R3.lexical` in words. */
-  private leg(leg: string): string { const way = leg.split('.').at(-1) ?? leg; return LEGS.has(way) ? this.say(`leg.${way}`) : leg; }
+  /** `R3.lexical` in words. `R4.word2.timeline` is one of the words, found in a note or an email about the record. */
+  private leg(leg: string): string {
+    const [step, name = step, from] = leg.split('.');
+    const way = /^word\d+$/.test(name) ? (step === 'R5' ? 'alike' : 'word') : name;
+    if (!LEGS.has(way)) return leg;
+    const said = this.say(`leg.${way}`);
+    return from === 'timeline' ? this.say('leg.timeline', { way: said }) : said;
+  }
   private say(key: string, values?: Record<string, string | number>): string { return this.lang.translate(`searchLab.${key}`, values); }
 }
 

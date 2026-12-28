@@ -22,7 +22,9 @@
 //!
 //! Within a section, splitting is by paragraph and then by sentence, never
 //! mid-sentence. A chunk ending mid-clause embeds badly (the vector describes a
-//! fragment) and reads worse when returned.
+//! fragment) and reads worse when returned. A heading stays with what is under
+//! it, and a table is cut between its rows, with its first row, which names the
+//! columns, in every part ([`super::tables`]).
 //!
 //! ## The heading path is captured here
 //!
@@ -30,8 +32,12 @@
 //! edited after an answer was generated would otherwise produce a citation
 //! pointing at a heading that no longer exists.
 
+use std::borrow::Cow;
+use std::ops::Range;
+
 use sha2::{Digest, Sha256};
 
+use super::tables::tables;
 use crate::project::index_text;
 
 /// Target chunk size in characters.
@@ -44,12 +50,20 @@ use crate::project::index_text;
 /// every Arabic chunk overflow the window it was meant to fit.
 pub const TARGET_CHUNK_CHARS: usize = 1_200;
 
-/// A chunk shorter than this is merged forward rather than emitted.
+/// A chunk shorter than this is merged with its neighbour rather than emitted.
 ///
 /// A three-word chunk matches almost nothing and pollutes the candidate set
 /// when it does — it is high-similarity noise, because a short text is
 /// trivially similar to a short query.
 pub const MIN_CHUNK_CHARS: usize = 200;
+
+/// A paragraph no longer than this that does not end like a statement is the
+/// heading of what follows it.
+const MAX_HEADING_CHARS: usize = 120;
+
+/// The most headings that go to the next chunk with what is under them. In a
+/// text of nothing but short lines every one of them looks like a heading.
+const MAX_HEADINGS: usize = 3;
 
 /// The ceiling on an expanded passage.
 ///
@@ -91,6 +105,8 @@ fn split_sections(body: &str) -> Vec<Section> {
     let mut sections: Vec<Section> = Vec::new();
     let mut path: Vec<String> = Vec::new();
     let mut current = String::new();
+    let tables = tables(body);
+    let mut at = 0;
 
     let flush = |sections: &mut Vec<Section>, path: &[String], current: &mut String| {
         if !current.trim().is_empty() {
@@ -103,12 +119,17 @@ fn split_sections(body: &str) -> Vec<Section> {
         }
     };
 
-    for line in body.lines() {
+    for line in body.split_inclusive('\n') {
+        let start = at;
+        at += line.len();
+        let line = line.trim_end_matches(['\r', '\n']);
         let trimmed = line.trim_start();
         let level = trimmed.chars().take_while(|c| *c == '#').count();
         let is_heading = (1..=6).contains(&level)
             && trimmed.chars().nth(level) == Some(' ')
-            && !trimmed[level + 1..].trim().is_empty();
+            && !trimmed[level + 1..].trim().is_empty()
+            // The first column of many a table is called `#`.
+            && !tables.iter().any(|t| t.start() < at && start < t.end());
 
         if is_heading {
             flush(&mut sections, &path, &mut current);
@@ -137,70 +158,188 @@ pub fn section_heading_paths(body: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// Splits one section's body into size-bounded pieces on paragraph, then
-/// sentence, boundaries — never mid-sentence.
-#[expect(
-    clippy::expect_used,
-    reason = "each expect() here guards an invariant its message states"
-)]
-fn split_body(body: &str) -> Vec<String> {
+/// A part of a text that is not cut, in bytes.
+struct Unit {
+    at: Range<usize>,
+    /// What stands between it and the unit before it in one piece. `None` for
+    /// what stands there in the text.
+    gap: Option<&'static str>,
+    /// The first row of its table, with which a piece that begins here begins.
+    header: Option<Range<usize>>,
+    /// It is the heading of the unit after it and goes where that goes.
+    is_heading: bool,
+}
+
+/// Splits one section's body into size-bounded pieces between paragraphs, rows
+/// of a table or, in a long paragraph, sentences.
+pub(super) fn split_body(body: &str) -> Vec<String> {
+    let units = units(body);
+    let mut left: usize = units
+        .iter()
+        .map(|unit| length(&body[unit.at.clone()]))
+        .sum();
     let mut pieces: Vec<String> = Vec::new();
-    let mut current = String::new();
-
-    let push_unit = |unit: &str, pieces: &mut Vec<String>, current: &mut String| {
-        if current.chars().count() + unit.chars().count() > TARGET_CHUNK_CHARS
-            && !current.trim().is_empty()
-        {
-            pieces.push(std::mem::take(current).trim().to_owned());
+    let mut piece: Vec<Unit> = Vec::new();
+    let mut chars = 0;
+    for unit in units {
+        let more = length(&body[unit.at.clone()]);
+        // Neither the piece nor all that is left may be a runt.
+        if chars + 1 + more > TARGET_CHUNK_CHARS && chars.min(left) >= MIN_CHUNK_CHARS {
+            let last = piece.iter().rev().take(MAX_HEADINGS);
+            let headings = last.take_while(|unit| unit.is_heading).count();
+            let next = piece.split_off(piece.len() - headings);
+            pieces.push(join(body, &piece));
+            chars = length(&join(body, &next));
+            piece = next;
         }
-        current.push_str(unit);
-        current.push(' ');
-    };
-
-    for paragraph in body.split("\n\n").filter(|p| !p.trim().is_empty()) {
-        if paragraph.chars().count() <= TARGET_CHUNK_CHARS {
-            push_unit(paragraph.trim(), &mut pieces, &mut current);
-            continue;
-        }
-        // A paragraph over the target is split by sentence. `. ` / `؟ ` / `۔ `
-        // rather than a full sentence tokenizer: the Arabic question mark and
-        // full stop are the two that a naive `split('.')` misses entirely, and
-        // missing them turns every Arabic paragraph into one oversized chunk.
-        for sentence in split_sentences(paragraph) {
-            push_unit(sentence.trim(), &mut pieces, &mut current);
-        }
+        chars += length(&opening(body, piece.last(), &unit)) + more;
+        left -= more;
+        piece.push(unit);
     }
-    if !current.trim().is_empty() {
-        pieces.push(current.trim().to_owned());
-    }
-
-    // Merge a runt forward. A short trailing chunk is high-similarity noise.
-    if pieces.len() >= 2 {
-        let last_len = pieces[pieces.len() - 1].chars().count();
-        if last_len < MIN_CHUNK_CHARS {
-            let runt = pieces.pop().expect("len >= 2");
-            let prev = pieces.last_mut().expect("len >= 1");
-            prev.push(' ');
-            prev.push_str(&runt);
-        }
-    }
+    pieces.push(join(body, &piece));
+    pieces.retain(|piece| !piece.is_empty());
     pieces
 }
 
-/// Sentence boundaries, including the Arabic full stop and question mark.
-fn split_sentences(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    for ch in text.chars() {
-        current.push(ch);
-        if matches!(ch, '.' | '!' | '?' | '\u{061F}' | '\u{06D4}') {
-            out.push(std::mem::take(&mut current));
+fn length(text: &str) -> usize {
+    text.chars().count()
+}
+
+/// The units of one piece put together.
+fn join(body: &str, units: &[Unit]) -> String {
+    let mut text = String::new();
+    let mut before = None;
+    for unit in units {
+        text.push_str(&opening(body, before, unit));
+        text.push_str(&body[unit.at.clone()]);
+        before = Some(unit);
+    }
+    text
+}
+
+/// What a piece has in front of a unit that comes after the unit `before`, or
+/// first.
+fn opening<'a>(body: &'a str, before: Option<&Unit>, unit: &Unit) -> Cow<'a, str> {
+    match (before, unit.gap, &unit.header) {
+        (Some(_), Some(gap), _) => Cow::Borrowed(gap),
+        (Some(before), None, _) => Cow::Borrowed(&body[before.at.end..unit.at.start]),
+        (None, _, Some(header)) => Cow::Owned(format!("{}\n", &body[header.clone()])),
+        (None, _, None) => Cow::Borrowed(""),
+    }
+}
+
+/// What a text is cut into at the finest, in order.
+fn units(body: &str) -> Vec<Unit> {
+    let mut units = Vec::new();
+    let mut start = 0;
+    for table in tables(body) {
+        push_paragraphs(body, start..table.start(), &mut units);
+        let header = table.header.clone();
+        let header = Some(header).filter(|h| length(&body[h.clone()]) <= TARGET_CHUNK_CHARS / 2);
+        for (nth, row) in table.rows.iter().enumerate() {
+            // The first row is nothing without the second.
+            let (at, gap, header) = match nth {
+                0 => (table.start()..row.end, "\n\n", None),
+                _ => (row.clone(), "\n", header.clone()),
+            };
+            push_bounded(body, at, gap, header, &mut units);
         }
+        start = table.end();
     }
-    if !current.trim().is_empty() {
-        out.push(current);
+    push_paragraphs(body, start..body.len(), &mut units);
+    units
+}
+
+/// Adds the paragraphs in the part `within` of a text.
+fn push_paragraphs(body: &str, within: Range<usize>, units: &mut Vec<Unit>) {
+    let mut start = within.start;
+    let mut gap = if start == 0 { " " } else { "\n\n" };
+    for paragraph in body[within].split("\n\n") {
+        let at = trimmed(body, start..start + paragraph.len());
+        start += paragraph.len() + 2;
+        if at.is_empty() {
+            continue;
+        }
+        let text = &body[at.clone()];
+        // A question is one too: its answer comes after it.
+        let is_heading =
+            !text.ends_with(['.', '!', '\u{06D4}']) && length(text) <= MAX_HEADING_CHARS;
+        push_bounded(body, at, gap, None, units);
+        if let Some(unit) = units.last_mut() {
+            unit.is_heading = is_heading;
+        }
+        gap = " ";
     }
-    out
+}
+
+/// Adds one unit, or the sentences of it when it is longer than a piece.
+fn push_bounded(
+    body: &str,
+    at: Range<usize>,
+    gap: &'static str,
+    header: Option<Range<usize>>,
+    units: &mut Vec<Unit>,
+) {
+    let parts = if length(&body[at.clone()]) > TARGET_CHUNK_CHARS {
+        split_sentences(body, at)
+    } else {
+        vec![at]
+    };
+    for (nth, at) in parts.into_iter().enumerate() {
+        units.push(Unit {
+            at,
+            gap: (nth == 0).then_some(gap),
+            header: header.clone().filter(|_| nth == 0),
+            is_heading: false,
+        });
+    }
+}
+
+/// `at` without the space around the text.
+fn trimmed(body: &str, at: Range<usize>) -> Range<usize> {
+    let text = &body[at.clone()];
+    let start = at.start + text.len() - text.trim_start().len();
+    start..(at.start + text.trim_end().len()).max(start)
+}
+
+/// A character that ends a sentence, the Arabic question mark and full stop
+/// among them. With those two missed, every Arabic paragraph is one sentence.
+fn ends_sentence(ch: char) -> bool {
+    matches!(ch, '.' | '!' | '?' | '\u{061F}' | '\u{06D4}')
+}
+
+/// The sentences of a long paragraph. The point in `4.5` ends none. One longer
+/// than a piece is cut where a line of it ends, or else a word.
+fn split_sentences(body: &str, at: Range<usize>) -> Vec<Range<usize>> {
+    let mut sentences = Vec::new();
+    let mut start = at.start;
+    let mut long = 0;
+    let (mut line, mut word) = (None, None);
+    let mut chars = body[at.clone()].char_indices().peekable();
+    while let Some((offset, ch)) = chars.next() {
+        let here = at.start + offset + ch.len_utf8();
+        long += 1;
+        if ch.is_whitespace() {
+            word = Some(here);
+            line = if ch == '\n' { word } else { line };
+        }
+        let is_last = chars.peek().is_none_or(|(_, next)| next.is_whitespace());
+        let end = if ends_sentence(ch) && is_last {
+            here
+        } else if long >= TARGET_CHUNK_CHARS {
+            line.or(word).unwrap_or(here)
+        } else {
+            continue;
+        };
+        sentences.push(trimmed(body, start..end));
+        start = end;
+        long = length(&body[start..here]);
+        line = None;
+        word = word.filter(|word| *word > start);
+    }
+    sentences.push(trimmed(body, start..at.end));
+    sentences.retain(|sentence| !sentence.is_empty());
+    sentences
 }
 
 /// Chunks an article.
@@ -527,6 +666,136 @@ Standard delivery is five working days.
                 "emitted a runt: {:?}",
                 c.text_display
             );
+        }
+    }
+
+    fn pieces(body: &str) -> Vec<String> {
+        let pieces = split_body(body);
+        for piece in &pieces {
+            let chars = piece.chars().count();
+            let longest = TARGET_CHUNK_CHARS + 2 * MAX_HEADINGS * MAX_HEADING_CHARS;
+            assert!(chars <= longest, "{chars}: {piece:?}");
+        }
+        pieces
+    }
+
+    /// Rows are kept whole, each once and in order, and every piece says what
+    /// the columns are.
+    #[test]
+    fn a_table_is_cut_between_its_rows_with_the_first_one_in_every_piece() {
+        for (header, prefix) in [("Item | Price", ""), ("|Item|Price|\n|---|---|", "|")] {
+            let row = |nth: usize| format!("{prefix}Article number {nth} | {nth}.50 SAR{prefix}");
+            let rows: Vec<String> = (0..200).map(row).collect();
+            let rows: Vec<String> = rows
+                .into_iter()
+                .map(|row| {
+                    if prefix.is_empty() {
+                        row
+                    } else {
+                        row.replace(" | ", "|")
+                    }
+                })
+                .collect();
+            let table = format!("{header}\n{}", rows.join("\n"));
+            let pieces = pieces(&format!(
+                "All prices are net.\n\nPrices\n\n{table}\n\nThank you."
+            ));
+            assert!(pieces.len() > 3, "{}", pieces.len());
+            assert!(pieces[0].starts_with(&format!("All prices are net. Prices\n\n{header}\n")));
+            assert!(
+                pieces[1..]
+                    .iter()
+                    .all(|p| p.starts_with(&format!("{header}\n")))
+            );
+            assert!(pieces[pieces.len() - 1].ends_with("\n\nThank you."));
+            let kept: Vec<&str> = pieces
+                .iter()
+                .flat_map(|piece| piece.lines())
+                .filter(|line| line.contains("SAR"))
+                .collect();
+            assert_eq!(kept, rows);
+        }
+    }
+
+    /// A row longer than a piece is cut like a paragraph, and a first row that
+    /// would fill the piece is not said again.
+    #[test]
+    fn a_table_of_long_rows_is_cut_too() {
+        let clause = "The seller repairs what is broken. ".repeat(60);
+        let long = format!("Duty | Text\nRepair | {clause}\nPayment | in 30 days\n");
+        let cut = pieces(&long);
+        assert!(
+            cut[0].starts_with("Duty | Text\nRepair | The seller"),
+            "{cut:?}"
+        );
+        assert!(cut.concat().contains("Payment | in 30 days"));
+        let names = (0..60)
+            .map(|n| format!("Name of column {n}"))
+            .collect::<Vec<_>>();
+        let wide = format!("{}\n{}", names.join(" | "), "1 | 2 | 3\n".repeat(500));
+        let cut = pieces(&wide);
+        assert!(cut.len() > 2);
+        assert!(
+            cut[1..].iter().all(|p| p.starts_with("1 | 2 | 3")),
+            "{cut:?}"
+        );
+    }
+
+    /// The first column of a table is often called `#`, which is not the sign of
+    /// a heading there.
+    #[test]
+    fn a_column_called_by_a_number_sign_is_no_heading() {
+        let chunks = chunk_article(
+            "t",
+            "# Fees\n\n# | Fee | SAR\n1 | Setup | 500\n2 | Visit | 90",
+        );
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0].heading_path, ["Fees"]);
+        assert_eq!(
+            chunks[0].text_display,
+            "# | Fee | SAR\n1 | Setup | 500\n2 | Visit | 90"
+        );
+    }
+
+    /// A heading is of no use at the end of the piece before its paragraph.
+    #[test]
+    fn a_heading_goes_with_what_is_under_it() {
+        let first = "The parties agree on this. ".repeat(38);
+        let second = "Late delivery costs two per cent a week. ".repeat(20);
+        let cut = pieces(&format!(
+            "{first}\n\n4 Penalties\n\n4.2 Who pays?\n\n{second}"
+        ));
+        assert_eq!(cut.len(), 2);
+        assert!(
+            cut[1].starts_with("4 Penalties 4.2 Who pays? Late delivery"),
+            "{cut:?}"
+        );
+        // A text of short lines is cut all the same.
+        let lines = (0..300).map(|n| format!("Line {n}")).collect::<Vec<_>>();
+        let cut = pieces(&lines.join("\n\n"));
+        assert_eq!(cut.join(" "), lines.join(" "));
+        assert!(cut.len() > 1);
+    }
+
+    /// A long paragraph is cut between sentences and stays as it is written.
+    #[test]
+    fn a_long_paragraph_is_cut_and_not_changed() {
+        let text = "Pay 4.5 per cent to a.b@example.com.\nSee www.example.com! ".repeat(60);
+        let cut = pieces(&text);
+        assert!(cut.len() > 1);
+        assert_eq!(
+            cut.join(" ").replace('\n', " "),
+            text.trim().replace('\n', " ")
+        );
+        assert!(cut.iter().all(|p| p.ends_with(['.', '!'])), "{cut:?}");
+        // Without a sentence in it, between lines, or words, or anywhere.
+        for unit in ["a line of a list\n", "word ", "ب"] {
+            let text = unit.repeat(2_000);
+            let cut = pieces(&text);
+            assert!(cut.len() > 1);
+            let bare = |text: &str| text.split_whitespace().collect::<String>();
+            assert_eq!(bare(&cut.concat()), bare(&text));
+            assert!(cut.iter().all(|p| p.ends_with(unit.trim())), "{unit:?}");
         }
     }
 

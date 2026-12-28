@@ -312,7 +312,8 @@ pub async fn retrieval_counts_by_source(
 /// A small, fixed stopword list — English and Arabic function words that
 /// carry no topic signal. Not exhaustive by design (D-452): the digit/shape
 /// rules in [`normalize_gap_phrase`] carry the actual privacy weight, not
-/// this list.
+/// this list. Written as [`normalize_ar`] leaves them (`متى` is `متي`), or
+/// they match nothing. `على` stays out: it normalizes to the name `علي`.
 const GAP_STOPWORDS: &[&str] = &[
     "the",
     "a",
@@ -342,6 +343,25 @@ const GAP_STOPWORDS: &[&str] = &[
     "can",
     "you",
     "please",
+    "who",
+    "whose",
+    "which",
+    "with",
+    "from",
+    "by",
+    "we",
+    "this",
+    "that",
+    "these",
+    "those",
+    "there",
+    "has",
+    "have",
+    "had",
+    "was",
+    "were",
+    "be",
+    "been",
     "می",
     "في",
     "من",
@@ -349,17 +369,27 @@ const GAP_STOPWORDS: &[&str] = &[
     "كيف",
     "ما",
     "لماذا",
-    "متى",
-    "أين",
+    "متي",
+    "اين",
+    "الي",
+    "عن",
+    "مع",
+    "كم",
+    "اي",
+    "او",
+    "هذا",
+    "هذه",
+    "الذي",
+    "التي",
 ];
 
 /// Whether `token`, already passed through [`normalize_ar`], is one of the
 /// function words above.
 ///
-/// Shared with knowledge retrieval (`knowledge::knowledge_query_terms`), which
-/// drops the same words before OR-ing a question's remaining terms: one list
-/// of "words that carry no topic signal" for this crate, so a word the gap
-/// queue discards as noise is never the only thing a retrieval matched on.
+/// Shared with retrieval (`project::content_terms`), which drops the same
+/// words before looking up a question's remaining ones: one list of "words
+/// that carry no topic signal" for this crate, so a word the gap queue
+/// discards as noise is never the only thing a retrieval matched on.
 pub(crate) fn is_function_word(token: &str) -> bool {
     GAP_STOPWORDS.contains(&token)
 }
@@ -415,9 +445,9 @@ pub fn normalize_gap_phrase(raw_query: &str) -> Option<String> {
 /// Logs one occurrence of a gap topic, or no-ops if [`normalize_gap_phrase`]
 /// scrubbed it down to nothing.
 ///
-/// **Call only when a search returned nothing or nothing above the score
-/// floor** — never on a degraded search (an incomplete search is not evidence
-/// of a content gap, D-452) and never on an answered turn.
+/// **Call only when a search returned nothing** — never on a degraded search
+/// (an incomplete search is not evidence of a content gap, D-452) and never on
+/// an answered turn.
 pub async fn record_gap_topic(db: &PgPool, raw_query: &str) -> Result<(), AppError> {
     let Some(phrase) = normalize_gap_phrase(raw_query) else {
         return Ok(());
@@ -634,6 +664,17 @@ mod tests {
         assert_ne!(a, derive_fingerprint_key("another-secret"));
         // And it is not the secret itself, however it is encoded.
         assert!(!a.starts_with(b"deployment-secret"));
+    }
+
+    /// A listed word is looked up after normalization, so one written any
+    /// other way is in the list and never matches.
+    #[test]
+    fn function_words_are_listed_in_normalized_form() {
+        for word in GAP_STOPWORDS {
+            assert_eq!(normalize_ar(word), *word);
+        }
+        assert!(is_function_word(&normalize_ar("متى")));
+        assert!(!is_function_word(&normalize_ar("علي")), "a name");
     }
 
     // ── normalize_gap_phrase (D-452) ────────────────────────────────────

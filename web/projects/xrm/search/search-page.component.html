@@ -86,9 +86,9 @@
       </section>
     }
     @if (incomplete()) {
-      <p class="notice" data-tone="warning"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'searchPage.incomplete' | translate }}</p>
+      <p class="notice" data-tone="warning"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'omniSearch.degraded' | translate }}</p>
     } @else if (closest()) {
-      <p class="notice" data-tone="info" data-testid="search-closest"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'searchPage.closest' | translate }}</p>
+      <p class="notice" data-tone="info" data-testid="search-closest"><i class="las la-info-circle" aria-hidden="true"></i>{{ 'omniSearch.relaxed' | translate }}</p>
     }
 
     <div [class.with-list]="choices().length" [attr.aria-busy]="found.loading()">
@@ -110,6 +110,7 @@
                   <div class="row-text">
                     <a [routerLink]="addressOf(group)" [queryParams]="{ id: hit.record_id }" dir="auto">{{ hit.title || ('names.unnamed' | translate) }}</a>
                     @if (hit.subtitle) { <span class="row-note" dir="auto">{{ hit.subtitle }}</span> }
+                    @if (hit.passages?.[0]; as passage) { <xrm-search-passage class="row-note" [passage]="passage" /> }
                   </div>
                   @if (hasPage(hit)) {
                     <button type="button" class="btn btn-sm" [disabled]="work.busy()" (click)="open(hit)">{{ 'searchPage.openAtPage' | translate: { page: hit.page } }}</button>

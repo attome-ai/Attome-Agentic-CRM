@@ -86,10 +86,24 @@ describe('CommandPaletteComponent', () => {
     expect(lines()).toEqual([]);
   });
 
-  it('says when only a similar spelling was found', async () => {
-    const { type, el } = await create(() => of({ items: [{ ...hit('account', 'a7', 'Zenith'), matched_legs: ['R5.fuzzy'] }], degraded: [] }));
-    type('zenth');
+  it('says when no record has every word, and stops saying it', async () => {
+    let relaxed = true;
+    const { type, el } = await create(() => of({ items: [hit('account', 'a7', 'Zenith')], degraded: [], relaxed }));
+    type('zenth pumps');
     expect(el.textContent).toContain('omniSearch.relaxed');
+    relaxed = false;
+    type('zenith');
+    expect(el.textContent).not.toContain('omniSearch.relaxed');
+  });
+
+  it('shows the text a record was found by under its name', async () => {
+    const passages = [{ text: 'The roof leaked.', marks: [{ start: 4, length: 4 }], source_entity: 'note' }];
+    const { type, el } = await create(() => of({ items: [{ ...hit('account', 'a7', 'Gulf Falcon'), passages }, hit('account', 'a8', 'Roof Repairs')], degraded: [], relaxed: false }));
+    type('roof');
+    const lines = [...el.querySelectorAll('[role="option"]')];
+    expect(lines[0].querySelector('mark')?.textContent).toBe('roof');
+    // Its name has the word already.
+    expect(lines[1].querySelector('xrm-search-passage')).toBeNull();
   });
 
   it('goes round at either end of the list', async () => {

@@ -139,7 +139,7 @@ pub(crate) use mutations::sync_file_field_documents;
 /// concern. `pub` (not `pub(crate)`) so `attome-ai`'s `record.get` reuses
 /// THIS path rather than growing a second one — the same reasoning that makes
 /// `entity_mutation` public for `attome-workflow`'s Create/Update nodes.
-pub use mutations::{ACTION_RECORD_HARD_DELETE, hard_delete_record_for};
+pub use mutations::{ACTION_RECORD_HARD_DELETE, forget_file_text, hard_delete_record_for};
 pub use mutations::{
     CreateCheck, CreateCheckWarning, UpdateOutcome, create_record_for, create_record_with_id_for,
     delete_record_for, read_record, read_record_bulk, restore_record_for, update_record_for,

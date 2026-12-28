@@ -9,14 +9,14 @@
       "category": "expected_tool",
       "language": "en",
       "message": "I can't sign in to the portal any more. How do I reset my password?",
-      "expect_tool_any_of": ["knowledge.answer", "search.knowledge"]
+      "expect_tool_any_of": ["knowledge.answer", "search.records"]
     },
     {
       "id": "ar-how-to-reset-password",
       "category": "expected_tool",
       "language": "ar",
       "message": "لا أستطيع الدخول إلى البوابة. كيف أعيد تعيين كلمة المرور؟",
-      "expect_tool_any_of": ["knowledge.answer", "search.knowledge"]
+      "expect_tool_any_of": ["knowledge.answer", "search.records"]
     },
     {
       "id": "en-case-status",
