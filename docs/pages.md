@@ -132,3 +132,23 @@ A form section can be shown only when it has something to show (D24-T11): `"visi
 value, in the stored record or the values being edited. Use it for data that arrives filled (company
 enrichment, an integration) rather than typed in; the default is `"always"`. The CRM pack's account
 form shows **Company details** this way, and its contact and lead forms **Profile**.
+
+`"folded": true` shows a section by its name and what is in it until somebody opens it, for what is rarely
+needed: the numbers and settings of a quote stand under **More details**.
+
+A section can hold the records that point at the one on the form (`related`), such as the lines of a quote:
+
+```json
+{ "label": "xrmForm.tabs.lines",
+  "related": [ { "entity": "<quote_line>", "via": "<quote_line.quote_ref>", "editable": true,
+                 "fields": ["<quote_line.product_ref>", "<quote_line.quantity>", "<quote_line.unit_price>"],
+                 "totals": ["<quote.subtotal>", "<quote.vat_estimate>", "<quote.grand_total>"] } ] }
+```
+
+- `via` is the lookup that holds the record on the form; it may be left out when the entity has only one.
+- `fields` are the columns, fields of the listed records. Without them the list has the columns its entity's
+  own list has.
+- With `"editable": true` the rows are typed in the form and saved together with it, all of them or none.
+- `totals` are fields of the record on the form, shown under the rows; the last one is the sum.
+
+A field the server works out (`line_total`, `grand_total`) is shown and not asked for, on every screen.

@@ -131,7 +131,14 @@ that makes it; the release gate's contract step refuses a release that breaks th
   /api/v1/sales/products/{id}/price` answers what a product costs a customer today with its VAT, and `GET
   /api/v1/billing/vat-rates` the rate of each VAT category on a day.
 - A form can show the records of a related list as rows that are typed in the form and saved with it: `related`
-  takes `fields`, `editable` and `totals`.
+  takes `fields`, `editable` and `totals`. A section can be `folded`: its name and what is in it, until it is opened.
+- A quote, an order and an invoice are written on one page: customer and dates, the lines, the totals under them. A
+  line starts with the price of its product, and the totals follow as they are typed.
+- Quotes, orders and invoices have a button for each thing that can be done with them: send, accept, turn down, a new
+  version, price again and make an order of a quote; confirm and cancel an order; issue, credit, cancel and a payment
+  link for an invoice. They are shown to whoever may use them, and also found with Ctrl+K.
+- A currency is chosen from the deployment's list, its own first, and a new record about money starts in that one.
+- A payment link says whether it can be paid (`payable`), which needs a payment provider.
 - Sales representatives and their managers may take a line off a draft quote or order wherever they may change it.
 - A search page with every result (`/xrm/search`, also from the last line of the quick search): results by record
   type, recent and saved searches, and a question answered with its sources. Search settings say how search is doing
@@ -678,7 +685,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
   carrier's account configured as an integration system.
 - Revenue screens (F11-T13, ledger pack changeset `0006`): list views and a Revenue menu for the revenue
   records, Arabic labels for their statuses and kinds, and the contract change preview page
-  (`@attome/xrm/ledger/revrec`, `/xrm/admin/revrec/changes/{id}`) with Apply and Discard.
+  (`@attome/xrm/ledger/revrec`, `/xrm/entity/contract_change/form?id=`) with Apply and Discard.
 - Environments page (A22-T5, V2-D1595): `/xrm/admin/environments` shows the changeset ledger, the applies
   waiting for approval, and a plan of uploaded changeset files against this deployment; promotion stays in
   `attome promote`.
@@ -1208,6 +1215,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - An order or a new version of a quote that failed half way left a document without its lines; both are now
   written together with them or not at all.
 - A new invoice could not be typed in: the rule for issued invoices locked it before it was saved.
+- Fields the server works out (the totals of a document, the amount of a line) are read-only on every screen; before,
+  what was typed there was silently replaced.
+- A credit note without lines credits everything still uncredited, and a debit note without lines starts empty.
+- Why a quote, an order or an invoice cannot be sent, confirmed or issued is said in the reader's language, also when
+  several records are saved together; the field it is about is named.
 - Pricing a quote again and choosing a deal's primary quote are recorded in the audit log.
 - Giving and taking away a role, "view as" and "act as", and resetting somebody's two-step sign-in ask for a fresh
   sign-in check where the server wants one; before, they only failed.
