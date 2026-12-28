@@ -14,7 +14,8 @@ xrm-list-cell { display: block; overflow: hidden; max-inline-size: 22rem; text-o
 :is(.tick, .lead) { position: sticky; inset-inline-start: 0; z-index: 1; }
 td:is(.tick, .lead) { background: var(--color-bg-alt); }
 th:is(.tick, .lead) { z-index: 3; }
-.tick { inline-size: 2.75rem; padding-inline-end: 0; }
+/* A wide table shrinks every column to its content, so the padding makes this one 2.75rem wide, not a width. */
+.tick { inline-size: 2.75rem; padding-inline: .75rem 1rem; }
 .tick + .lead { inset-inline-start: 2.75rem; }
 tr:hover > td:is(.tick, .lead) { background: color-mix(in srgb, var(--color-text-primary) 3%, var(--color-bg-alt)); }
 tr[aria-selected='true'] > td { background: var(--color-accent-soft); }

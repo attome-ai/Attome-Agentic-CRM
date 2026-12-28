@@ -30,6 +30,18 @@ describe('the columns of a list', () => {
     expect(listColumns([testColumn('lead_score')], null, lang())[0].label).toBe('Lead score');
   });
 
+  it('lets an amount say its currency instead of a column of its own', () => {
+    const fields = schema(testField('grand_total', 'currency'), testField('amount', 'number'), testField('currency', 'text'), testField('quantity', 'number'));
+    const shown = (...names: string[]) => listColumns(names.map(name => testColumn(name)), fields, lang()).filter(column => column.shown).map(column => column.name);
+    expect(shown('grand_total', 'grand_total_currency', 'currency')).toEqual(['grand_total']);
+    expect(shown('amount', 'currency')).toEqual(['amount']);
+    expect(shown('quantity', 'currency')).toEqual(['quantity', 'currency']);
+  });
+
+  it('knows a person by the column\'s name when no field describes it', () => {
+    expect(listColumns([testColumn('owner_ref'), testColumn('created_at')], null, lang()).map(column => column.face)).toEqual(['person', 'words']);
+  });
+
   it('leaves the technical ones out', () => {
     expect(['id', 'row_version', '__lookups', 'name'].map(isTechnical)).toEqual([true, true, true, false]);
   });

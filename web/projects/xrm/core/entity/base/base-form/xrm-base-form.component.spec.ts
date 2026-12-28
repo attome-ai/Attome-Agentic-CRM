@@ -4,7 +4,7 @@ import { ReactiveFormsModule } from '@angular/forms';
 import type { EntitySchema } from '@attome/xrm';
 import { Observable, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { testChoice, testField } from '../../../../testing/list';
+import { testChoice, testField, testLink } from '../../../../testing/list';
 import { recordProviders } from '../../../../testing/record';
 import { XrmFieldVisibleDirective } from '../../business-rules/field-visible.directive';
 import { EngineFormBase, type XrmFormTabDef } from '../xrm-form.base';
@@ -133,6 +133,13 @@ describe('XrmBaseFormComponent (D-773)', () => {
       press('try-again');
       expect(asked.length).toBeGreaterThan(reads);
     });
+  });
+
+  it('asks what stands above a record only of a type whose records can stand above each other', () => {
+    const path = '/api/v1/widget/r1/ancestors';
+    expect(render('r1').asked).not.toContain(path);
+    TestBed.resetTestingModule();
+    expect(render('r1', { fields: [...FIELDS, testLink('parent_ref', 'widget')] }).asked).toContain(path);
   });
 
   it('puts the form\'s own parts where they belong', () => {

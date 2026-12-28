@@ -17,7 +17,7 @@ export interface SentThing {
 /**
  * The buttons of a record type, tried without a page around them, on record
  * `r1` in its version 4. `answers` are the server's, by path (an Observable is
- * given as it is). `says` is what the person does when asked: `sure` for a
+ * given as it is); a changed record has the next version. `says` is what the person does when asked: `sure` for a
  * yes-or-no question, `words` for one with a box, null for "Cancel".
  */
 export function tryActions(make: RecordActionsFactory, answers: Record<string, unknown> = {}, says: { sure?: boolean; words?: string | null } = {}) {
@@ -29,7 +29,7 @@ export function tryActions(make: RecordActionsFactory, answers: Record<string, u
   };
   const update = (entity: string, id: string, body: unknown, version: number): Observable<unknown> => {
     sent.push({ to: `${entity}/${id}`, body, version });
-    return of({});
+    return of({ row_version: version + 1 });
   };
   const confirm = vi.fn(() => Promise.resolve(says.sure ?? true));
   const prompt = vi.fn((_question: PromptOptions) => Promise.resolve(says.words === undefined ? 'Sara' : says.words));

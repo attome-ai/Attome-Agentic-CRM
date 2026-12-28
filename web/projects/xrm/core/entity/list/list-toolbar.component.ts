@@ -27,14 +27,15 @@ const HAS_COLUMNS: ReadonlySet<ViewKind> = new Set<ViewKind>(['list', 'kanban'])
   providers: [OwnViews],
   template: `
     @let entity = query().entity();
+    @let plural = query().schema()?.plural_name;
     <div class="filter-bar">
       @if (query().view(); as view) {
-        <base-menu class="views" align="start" testId="view-picker" [label]="view.name | shippedName: entity" [icon]="view.icon || 'las la-list'">
+        <base-menu class="views" align="start" testId="view-picker" [label]="view.name | shippedName: entity : plural" [icon]="view.icon || 'las la-list'">
           @for (group of groups(); track group.key) {
             @if (groups().length > 1) { <p class="menu-title">{{ 'recordList.view.' + group.key | translate }}</p> }
             @for (each of group.views; track each.id) {
               <button type="button" role="menuitemradio" [attr.aria-checked]="each.id === view.id" [attr.data-view]="each.id" (click)="query().choose(each.id)">
-                <i [class]="each.icon || 'las la-list'" aria-hidden="true"></i><span dir="auto">{{ each.name | shippedName: entity }}</span>
+                <i [class]="each.icon || 'las la-list'" aria-hidden="true"></i><span dir="auto">{{ each.name | shippedName: entity : plural }}</span>
               </button>
             }
           }

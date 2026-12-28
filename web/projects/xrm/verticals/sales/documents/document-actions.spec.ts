@@ -43,11 +43,13 @@ describe('the buttons of a quote', () => {
     expect(await run('send')).toEqual({ text: 'quoteActions.sent', link: undefined });
   });
 
-  it('ask who agreed before a sent quote becomes an order', async () => {
+  // regression: the server refused both at once, because a decided quote is locked.
+  it('ask who agreed before a sent quote becomes an order, and note that before it is accepted', async () => {
     const { run, sent, prompt } = tryActions(quoteActions, { [`${QUOTE}/order`]: { order_id: 'o7' } }, { words: ' Sara ' });
     expect(await run('order', { status: 'sent' })).toEqual({ open: { entity: 'order', id: 'o7' } });
     expect(sent).toEqual([
-      { to: 'quote/r1', body: { status: 'accepted', accepted_by_name: 'Sara', decided_at: expect.any(String) }, version: 4 },
+      { to: 'quote/r1', body: { accepted_by_name: 'Sara', decided_at: expect.any(String) }, version: 4 },
+      { to: 'quote/r1', body: { status: 'accepted' }, version: 5 },
       { to: `${QUOTE}/order`, body: undefined, version: undefined },
     ]);
     const { validator } = prompt.mock.calls[0][0];
@@ -71,7 +73,10 @@ describe('the buttons of a quote', () => {
   it('note a refusal, with its reason or without one', async () => {
     const said = tryActions(quoteActions, {}, { words: ' Too dear ' });
     expect(await said.run('declined', { status: 'sent' })).toEqual({ text: 'quoteActions.declined' });
-    expect(said.sent[0]).toEqual({ to: 'quote/r1', body: { status: 'rejected', decision_note: 'Too dear', decided_at: expect.any(String) }, version: 4 });
+    expect(said.sent).toEqual([
+      { to: 'quote/r1', body: { decision_note: 'Too dear', decided_at: expect.any(String) }, version: 4 },
+      { to: 'quote/r1', body: { status: 'rejected' }, version: 5 },
+    ]);
   });
 
   it('open the next version, and price or choose only the version on the screen', async () => {

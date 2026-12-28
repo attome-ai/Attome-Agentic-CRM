@@ -1,6 +1,7 @@
-import type { FieldSchema } from '@attome/xrm';
-import { holdsState, targetOf } from '@attome/xrm/core/entity/data';
+import { choiceText, type FieldSchema } from '@attome/xrm';
+import { type RecordStep, holdsState, targetOf } from '@attome/xrm/core/entity/data';
 import { isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
+import type { BarStep } from '../../stage-bar/step-bar.component';
 
 /** One thing to know about a record at a glance. */
 export interface HeadFact {
@@ -31,7 +32,7 @@ const AMOUNTS: readonly string[] = ['currency', 'number', 'formula', 'rollup'];
 const DAYS: readonly string[] = ['date', 'date_time'];
 
 /**
- * What stands under a record's name (`title`): its number, who it is for, how
+ * What stands under a record's name (`title`): its number, unless the name says it, who it is for, how
  * much, by when and whose it is. Only what the record holds and this person may
  * see; at most one field answers each question.
  */
@@ -51,7 +52,7 @@ export function headFacts(
     ?? filled.find(field => field.is_required && field.field_type === 'lookup' && linked(field) && !WHOSE.includes(field.name))
     ?? null;
   const facts: (HeadFact | null)[] = [
-    fact(first(WHICH, field => field.field_type === 'text' && String(values[field.name]).trim() !== title), false),
+    fact(first(WHICH, field => field.field_type === 'text' && !title.includes(String(values[field.name]).trim())), false),
     forWhom && { field: forWhom, named: false },
     fact(first(HOW_MUCH, field => AMOUNTS.includes(field.field_type)), false),
     fact(first(BY_WHEN, field => DAYS.includes(field.field_type)), true),
@@ -70,4 +71,25 @@ export function headState(fields: readonly FieldSchema[], values: Values, shown:
     field.field_type === 'choice' && holdsState(field) && shown(field.name) && !isEmptyFieldValue(values[field.name]));
   const rank = ({ name }: FieldSchema) => ['status', 'state'].includes(name) ? 0 : name.endsWith('_status') ? 1 : 2;
   return [...states].sort((a, b) => rank(a) - rank(b))[0] ?? null;
+}
+
+/**
+ * How far a record is on the way its type declares (`recordSteps`), each step
+ * in the words of its field. Null for one that is not on it, and for somebody
+ * who may not see where it is.
+ */
+export function headSteps(
+  way: readonly RecordStep[], fields: readonly FieldSchema[], values: Values, lang: string, shown: (field: string) => boolean = () => true,
+): BarStep[] | null {
+  const holds = ({ field, states }: RecordStep) => states.includes(String(values[field] ?? ''));
+  const at = way.map(holds).lastIndexOf(true);
+  if (at < 0) return null;
+  const steps = way.map(({ field, states }, index): BarStep | null => {
+    const of = fields.find(one => one.name === field);
+    if (!of || !shown(field)) return null;
+    const labels = (of.options as { option_labels?: Record<string, string> } | null)?.option_labels;
+    const code = index === at ? String(values[field]) : states[0];
+    return { code: states[0], label: choiceText(code, labels, lang), state: index === at ? 'now' : index < at ? 'done' : 'ahead' };
+  });
+  return steps.every(step => step !== null) ? steps : null;
 }

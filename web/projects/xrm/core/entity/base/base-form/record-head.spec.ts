@@ -1,6 +1,6 @@
 import type { FieldSchema } from '@attome/xrm';
 import { describe, expect, it } from 'vitest';
-import { headFacts, headState } from './record-head';
+import { headFacts, headState, headSteps } from './record-head';
 
 const field = (name: string, field_type: FieldSchema['field_type'], more: Partial<FieldSchema> = {}): FieldSchema => ({
   id: name, entity_id: 'e', name, display_name: name, field_type, options: null, sort_order: 0, is_required: false, ...more,
@@ -23,11 +23,11 @@ describe('what stands under a record\'s name', () => {
     ]);
   });
 
-  it('starts with the record\'s number, unless that is its name', () => {
+  it('starts with the record\'s number, unless its name says it', () => {
     const fields = [field('ticket_number', 'text'), lookup('requester_id', 'user_account', { is_required: true })];
     const values = { ticket_number: 'CS-2027-00012', requester_id: 'u1' };
     expect(headFacts(fields, values, () => true, 'The unit on the roof stopped').map(fact => fact.field.name)).toEqual(['ticket_number', 'requester_id']);
-    expect(headFacts(fields, values, () => true, 'CS-2027-00012').map(fact => fact.field.name)).toEqual(['requester_id']);
+    for (const title of ['CS-2027-00012', 'Case CS-2027-00012']) expect(headFacts(fields, values, () => true, title).map(fact => fact.field.name)).toEqual(['requester_id']);
   });
 
   it('leaves out what is empty and what this person may not see', () => {
@@ -50,5 +50,26 @@ describe('what stands under a record\'s name', () => {
     expect(headState(fields, { stage: 'proposal', payment_status: 'open' })?.name).toBe('payment_status');
     expect(headState(fields, { stage: 'proposal' })?.name).toBe('stage');
     expect(headState(fields, {})).toBeNull();
+  });
+});
+
+describe('how far a record is', () => {
+  const FIELDS = [field('status', 'choice'), field('payment_status', 'choice')];
+  const WAY = [{ field: 'status', states: ['draft'] }, { field: 'status', states: ['issued', 'sent'] }, { field: 'payment_status', states: ['paid'] }];
+  const steps = (values: Record<string, unknown>, lang = 'en', shown?: (name: string) => boolean) =>
+    headSteps(WAY, FIELDS, values, lang, shown)?.map(step => `${step.state} ${step.label}`) ?? null;
+
+  it('is told by the last step it has reached, in the words of the state it is in', () => {
+    expect(steps({ status: 'draft' })).toEqual(['now Draft', 'ahead Issued', 'ahead Paid']);
+    expect(steps({ status: 'sent', payment_status: 'overdue' })).toEqual(['done Draft', 'now Sent', 'ahead Paid']);
+    expect(steps({ status: 'sent', payment_status: 'paid' })).toEqual(['done Draft', 'done Issued', 'now Paid']);
+    expect(steps({ status: 'draft' }, 'ar')?.[0]).toBe('now مسودة');
+  });
+
+  it('is not told of one that left the way, nor to somebody who may not see it', () => {
+    expect(steps({ status: 'void' })).toBeNull();
+    expect(steps({})).toBeNull();
+    expect(steps({ status: 'draft' }, 'en', name => name !== 'payment_status')).toBeNull();
+    expect(headSteps(WAY, [FIELDS[0]], { status: 'draft' }, 'en')).toBeNull();
   });
 });

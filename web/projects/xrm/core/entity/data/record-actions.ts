@@ -21,6 +21,21 @@ export interface RecordActionResult {
 }
 
 /**
+ * One step on the way of a record of its type, for the bar under its name:
+ * reached while the field holds one of the states. The first of them is what
+ * the step is called before that.
+ */
+export interface RecordStep {
+  field: string;
+  states: readonly string[];
+}
+
+/** The steps of a record whose way is told by one field. */
+export function stepsOf(field: string, ...states: string[]): RecordStep[] {
+  return states.map(state => ({ field, states: [state] }));
+}
+
+/**
  * Something done with one record that is not changing its fields: a quote is
  * sent, an invoice issued.
  */

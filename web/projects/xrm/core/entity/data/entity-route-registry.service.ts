@@ -2,7 +2,8 @@ import { Injectable, Type, signal, untracked } from '@angular/core';
 import type { Observable } from 'rxjs';
 
 import type { LineRulesFactory } from './line-rules';
-import type { RecordActionsFactory } from './record-actions';
+import type { RecordActionsFactory, RecordStep } from './record-actions';
+import type { RecordValues } from './record-page';
 
 /**
  * Something the records of one type can do that no other can, offered once
@@ -59,6 +60,8 @@ export interface EntityRouteOverride {
   lines?: LineRulesFactory;
   /** What can be done with one record beside changing its fields, imported when a record opens. */
   recordActions?: () => Promise<RecordActionsFactory>;
+  /** The way of a record when all goes well, from the first step to the last. One that left it (cancelled) shows no bar. */
+  recordSteps?(values: RecordValues): readonly RecordStep[];
   /** Extra bulk actions for this entity's selection toolbar. */
   selectionActions?: SelectionAction[];
   /**

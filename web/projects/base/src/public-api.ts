@@ -76,7 +76,7 @@ export { prefetchWhenIdle, IDLE_PRELOAD_TIMEOUT_MS, preloadAllowed } from './lib
 export { FNC1, isValidGtinCheckDigit, parseGs1 } from './lib/scan/gs1';
 export type { Gs1Fields } from './lib/scan/gs1';
 export { TranslatePipe }                   from './lib/translate.pipe';
-export { LocalDatePipe, dateText, localeTag, localDay } from './lib/local-date.pipe';
+export { LocalDatePipe, dateText, inOneCalendar, localeTag, localDay } from './lib/local-date.pipe';
 export type { DateReader }                 from './lib/local-date.pipe';
 // Calendar days as plain text, and the instant a clock shows on one.
 export { addDays, atMinute, daysBetween, weekStart } from './lib/days';

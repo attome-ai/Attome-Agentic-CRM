@@ -1,7 +1,7 @@
 import { Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { ScreenService } from '@attome/base';
+import { ScreenService, UserPreferencesService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { EntityRouteOverride, EntityRouteRegistry } from '@attome/xrm/core/entity/data';
 import { of } from 'rxjs';
@@ -65,6 +65,27 @@ describe('RecordTableComponent', () => {
     // A day that has passed stands out while the record is still open.
     expect(cells[4].querySelector('.late')).not.toBeNull();
     expect(row('r2').querySelector('.late')).toBeNull();
+  });
+
+  it('writes a day in one calendar and says it in both on hovering', () => {
+    const cell = (due_date: string) => {
+      TestBed.resetTestingModule();
+      TestBed.overrideProvider(UserPreferencesService, { useValue: { timezone: () => 'UTC', calendar: () => 'both', digits: () => null } });
+      return create({ ...LIST, rows: [{ id: 'r1', name: 'Fit-out', stage: 'open', due_date }] }).row('r1').querySelectorAll('td')[5].querySelector('span')!;
+    };
+    expect(cell('2060-01-02').textContent).toBe('2 Jan 2060');
+    expect(cell('2060-01-02').title).toMatch(/^2 Jan 2060 \(.+\d{4}\)$/);
+    // One that has passed says that as well.
+    expect(cell('2020-01-02').textContent?.trim()).toBe('2 Jan 2020');
+    expect(cell('2020-01-02').title).toMatch(/· 2 Jan 2020 \(.+\)$/);
+  });
+
+  // regression: a draft invoice has no number yet, and its only way in read "—".
+  it('goes by the name of its type while its first column says nothing', () => {
+    const { row } = create({ ...LIST, rows: [{ id: 'r1', name: null, amount: 5 }] });
+    const link = row('r1').querySelector('.cell-link');
+    expect(link?.textContent).not.toContain('—');
+    expect(link?.textContent?.trim()).toBeTruthy();
   });
 
   it('sorts by its headings and says so', () => {

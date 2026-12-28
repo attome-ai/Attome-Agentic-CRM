@@ -106,6 +106,11 @@ export function dateText(
   }
 }
 
+/** A written date without the second calendar's day in brackets: for a list, where many stand under one another. */
+export function inOneCalendar(text: string): string {
+  return text.replace(/ \([^()]*\)$/, '');
+}
+
 /**
  * The one spelling of a date: the month in letters ("1 Apr 2027"), because
  * 01/04 and 04/01 read differently in different countries. `dateStyle`

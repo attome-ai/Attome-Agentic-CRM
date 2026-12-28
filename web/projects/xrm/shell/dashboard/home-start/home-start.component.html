@@ -57,7 +57,7 @@
               @for (bar of chart.bars; track bar.stage) {
                 <div [title]="barText(bar, chart.currency)">
                   <dt>{{ chart.names[bar.stage] }}</dt>
-                  <dd><span class="bar" [style.inline-size.%]="bar.length * 0.8" aria-hidden="true"></span>{{ short(bar.total) }}</dd>
+                  <dd><span class="bar" [style.inline-size.%]="bar.length" aria-hidden="true"></span>{{ short(bar.total) }}</dd>
                 </div>
               }
             </dl>

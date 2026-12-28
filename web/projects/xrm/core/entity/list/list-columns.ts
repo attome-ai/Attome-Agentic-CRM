@@ -1,6 +1,6 @@
 import type { LangService } from '@attome/base';
 import { EntityRecord, EntitySchema, LookupMeta, choiceText } from '@attome/xrm';
-import { FieldShape, fieldShape, holdsState, targetOf } from '@attome/xrm/core/entity/data';
+import { FieldShape, fieldShape, holdsAmount, holdsState, targetOf } from '@attome/xrm/core/entity/data';
 import type { ChoicePillStyle } from '@attome/xrm/core/generic/components';
 import type { QueryColumnDef } from '@attome/xrm/core/query/data';
 import { PERSON } from '@attome/xrm/core/shipped-names';
@@ -34,15 +34,19 @@ const ARABIC = /[\u0600-\u06ff]/;
 /** The query names a type only when somebody declared it; until then a column is `text`. */
 const UNDECLARED: ReadonlySet<string> = new Set(['', 'text', 'formula', 'rollup']);
 
-/** The columns a query returned, as a list draws them. Pure. */
+/**
+ * The columns a query returned, as a list draws them. A column that only says
+ * which currency the amounts beside it are in steps back: they say it
+ * themselves. Pure.
+ */
 export function listColumns(returned: readonly QueryColumnDef[], schema: EntitySchema | null, lang: LangService): ListColumn[] {
   const fields = new Map((schema?.fields ?? []).map(field => [field.name, field]));
-  return returned.map(column => {
+  const columns = returned.map(column => {
     const { name, data_type } = column;
     const field = fields.get(name);
     const known = field ? fieldShape(field) : { name };
-    const type = UNDECLARED.has(data_type) ? known.type ?? data_type : data_type;
-    const target = column.lookup_target_entity ?? (field ? targetOf(field) : null);
+    const target = column.lookup_target_entity ?? targetOf(field ?? { name, field_type: 'lookup', options: null });
+    const type = UNDECLARED.has(data_type) ? known.type ?? (target ? 'lookup' : data_type) : data_type;
     const shape: FieldShape = { ...known, type, target };
     return {
       name,
@@ -56,6 +60,9 @@ export function listColumns(returned: readonly QueryColumnDef[], schema: EntityS
       styles: (column.choice_styles ?? {}) as Record<string, ChoicePillStyle>,
     };
   });
+  const amounts = columns.filter(({ shape }) => shape.type === 'currency' || (shape.type === 'number' && holdsAmount(shape))).map(({ name }) => name);
+  const said = new Set(amounts.length ? ['currency', ...amounts.map(name => `${name}_currency`)] : []);
+  return columns.map(column => (said.has(column.name) ? { ...column, shown: false } : column));
 }
 
 /** Whether a column's heading is only its name in words, so a list shows the field's own label. */

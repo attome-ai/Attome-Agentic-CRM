@@ -1,0 +1,44 @@
+{
+  "author": "packs",
+  "checksum": "sha256:34fc129779c64ab1278fe3b1484ee81948058b385abccf92fdca0ec07b9dd336",
+  "closed_at": "2026-12-28T00:00:00Z",
+  "description": "The list of campaigns opens with its end, its budget and whose it is as well.",
+  "format": "attome-changeset/v1",
+  "id": "01a2bbd0-6b3e-7da0-aaef-e37c8617a7a8",
+  "layer": "product",
+  "name": "marketing-list-columns",
+  "opened_at": "2026-12-28T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "campaign",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Campaign",
+          "required_privilege": "campaign.read",
+          "sql": "SELECT id, name, campaign_type, status, start_date, end_date, budget, owner_ref FROM \"campaign\" WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "campaign",
+        "query": "Active Campaign"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "marketing",
+  "seq": 24,
+  "title": "Pack: the columns of the marketing lists"
+}

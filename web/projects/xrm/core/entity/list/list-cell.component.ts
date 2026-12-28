@@ -6,7 +6,7 @@ import type { EntityRecord } from '@attome/xrm';
 import { entityFormRoute } from '@attome/xrm/core/entity/data';
 import { ChoicePillComponent } from '@attome/xrm/core/generic/components';
 import { resolveRouteTemplate } from '@attome/xrm/core/query/data';
-import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
+import { EntityNamePipe, RecordNameComponent } from '@attome/xrm/core/shipped-names';
 import { CellText } from './cell-text';
 import { ImageThumbComponent } from './field/image-thumb/image-thumb.component';
 import { ListColumn, isLate } from './list-columns';
@@ -16,11 +16,11 @@ import { ListColumn, isLate } from './list-columns';
   selector: 'xrm-list-cell',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChoicePillComponent, ImageThumbComponent, RecordNameComponent, RouterLink, StatusComponent, TranslatePipe],
+  imports: [ChoicePillComponent, EntityNamePipe, ImageThumbComponent, RecordNameComponent, RouterLink, StatusComponent, TranslatePipe],
   template: `
     @if (leads(); as address) {
       <a class="cell-link" dir="auto" [routerLink]="address.to" [queryParams]="address.id ? { id: address.id } : undefined"
-         [title]="text()">{{ text() || '—' }}</a>
+         [title]="text()">{{ text() || (opens() ? (entity() | entityName) : '—') }}</a>
     } @else if (!text() && column().face !== 'picture') {
       <span class="muted" aria-hidden="true">—</span>
     } @else {
@@ -40,8 +40,8 @@ import { ListColumn, isLate } from './list-columns';
         @case ('colour') { <span class="swatch" [style.background]="text()" aria-hidden="true"></span> {{ text() }} }
         @default {
           @if (late()) {
-            <span class="late" [title]="'states.overdue' | translate"><i class="las la-exclamation-circle" role="img" [attr.aria-label]="'states.overdue' | translate"></i> {{ text() }}</span>
-          } @else { <span dir="auto" [title]="text()">{{ text() }}</span> }
+            <span class="late" [title]="('states.overdue' | translate) + ' · ' + text()"><i class="las la-exclamation-circle" role="img" [attr.aria-label]="'states.overdue' | translate"></i> {{ brief() }}</span>
+          } @else { <span dir="auto" [title]="text()">{{ brief() }}</span> }
         }
       }
     }
@@ -59,10 +59,11 @@ export class ListCellComponent {
   readonly entity = input.required<string>();
   readonly record = input.required<EntityRecord>();
   readonly column = input.required<ListColumn>();
-  /** Whether it opens the record it stands in: the first column does. */
+  /** Whether it opens the record it stands in: the first column does. One without a value there goes by its type's name. */
   readonly opens = input(false);
 
   protected readonly text = computed(() => this.words.of(this.record(), this.column()));
+  protected readonly brief = computed(() => this.words.brief(this.record(), this.column()));
   protected readonly values = computed(() => {
     const value = this.record().data[this.column().name];
     return (Array.isArray(value) ? value : value === null || value === undefined || value === '' ? [] : [value]).map(String);

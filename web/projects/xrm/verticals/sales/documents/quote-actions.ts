@@ -26,6 +26,12 @@ export function quoteActions(): RecordAction[] {
     return { text: words('link', { until: format.day(expires_at) }), link: url };
   };
 
+  /** Notes what the customer decided. First who and why, while the quote is open: once it is decided, both are locked. */
+  const decide = async ({ id, version }: ActedRecord, status: 'accepted' | 'rejected', details: Record<string, unknown>): Promise<void> => {
+    const noted = await firstValueFrom(records.update('quote', id, { ...details, decided_at: new Date().toISOString() }, version));
+    await firstValueFrom(records.update('quote', id, { status }, noted.row_version));
+  };
+
   /** Notes that the customer agreed, and who said so. False when the person thought better of it. */
   const accept = async (quote: ActedRecord, message: string, confirmText: string): Promise<boolean> => {
     const name = await dialogs.prompt({
@@ -33,8 +39,7 @@ export function quoteActions(): RecordAction[] {
       validator: value => value.trim() ? null : words('acceptedByNeeded'),
     });
     if (!name?.trim()) return false;
-    const answer = { status: 'accepted', accepted_by_name: name.trim(), decided_at: new Date().toISOString() };
-    await firstValueFrom(records.update('quote', quote.id, answer, quote.version));
+    await decide(quote, 'accepted', { accepted_by_name: name.trim() });
     return true;
   };
 
@@ -80,8 +85,7 @@ export function quoteActions(): RecordAction[] {
       run: async quote => {
         const why = await dialogs.prompt({ title: words('declineAsk'), message: words('declineText'), label: words('declineWhy'), confirmText: words('declineGo') });
         if (why === null) return null;
-        const answer = { status: 'rejected', decision_note: why.trim() || null, decided_at: new Date().toISOString() };
-        await firstValueFrom(records.update('quote', quote.id, answer, quote.version));
+        await decide(quote, 'rejected', { decision_note: why.trim() || null });
         return { text: words('declined') };
       },
     },

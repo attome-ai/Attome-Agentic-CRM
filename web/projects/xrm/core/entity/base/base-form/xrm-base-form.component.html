@@ -18,7 +18,7 @@
         <p class="page-crumb">
           <a [routerLink]="f.listLink()">{{ schema.plural_name || schema.name }}</a>
           <!-- A17-T5: where the record sits in its entity's tree. -->
-          @if (f.id(); as id) { <xrm-record-ancestors [entity]="f.name()" [recordId]="id" /> }
+          @if (inTree() && f.id(); as id) { <xrm-record-ancestors [entity]="f.name()" [recordId]="id" /> }
         </p>
         <div class="record-name">
           <h1 class="page-title" dir="auto" data-testid="record-title">
@@ -95,6 +95,8 @@
     <!-- M7-T2: the record's stage process; choosing the next stage moves it. -->
     @if (hasStage()) {
       <xrm-stage-bar [entityName]="f.name()" [values]="f.recordValue()" [labelOf]="labelOf" [disabled]="!changeable()" (choose)="f.change('stage', $event)" />
+    } @else if (steps(); as way) {
+      <xrm-step-bar data-testid="record-steps" [steps]="way" />
     }
 
     @if (outcome(); as result) {

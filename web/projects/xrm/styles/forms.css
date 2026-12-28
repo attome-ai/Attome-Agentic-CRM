@@ -74,7 +74,11 @@
 .xf-tab-panel > .xf-section:only-child > .xf-section-header:not(summary, :has(.xf-section-header-action, .xf-section-desc, button, a)),
 .xf-tab-panel > :only-child > .xf-section > .xf-section-header:not(summary, :has(.xf-section-header-action, .xf-section-desc, button, a)) { display: none; }
 .xf-section-header + .xf-section-body { padding-block-start: .75rem; }
-summary.xf-section-header { display: list-item; overflow: hidden; padding-block-end: .875rem; text-overflow: ellipsis; white-space: nowrap; }
+summary.xf-section-header { display: block; overflow: hidden; padding-block-end: .875rem; list-style: none; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+summary.xf-section-header::-webkit-details-marker { display: none; }
+summary.xf-section-header::before { content: '\f105'; display: inline-block; inline-size: 1.25rem; color: var(--color-text-secondary); font: 900 .875rem/1 'Line Awesome Free'; }
+[dir='rtl'] summary.xf-section-header::before { content: '\f104'; }
+[open] > summary.xf-section-header::before { content: '\f107'; }
 summary.xf-section-header > .xf-section-title { display: inline; }
 summary.xf-section-header > .hint { margin-inline-start: .375rem; }
 [open] > summary.xf-section-header > .hint { display: none; }

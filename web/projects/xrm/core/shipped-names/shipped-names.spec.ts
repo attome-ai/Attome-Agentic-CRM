@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shippedArabic } from './shipped-names';
+import { shippedArabic, shippedList } from './shipped-names';
 
 const invoice = { english: 'Invoice', label: 'فاتورة' };
 
@@ -20,5 +20,19 @@ describe('shippedArabic', () => {
     expect(shippedArabic('Riyadh invoices', invoice)).toBeNull();
     expect(shippedArabic('Active Riyadh invoices', invoice)).toBeNull();
     expect(shippedArabic('constructor')).toBeNull();
+  });
+});
+
+describe('shippedList', () => {
+  it('names a default list after what is in it', () => {
+    expect(shippedList('Active Invoice', invoice, 'Invoices')).toBe('Active invoices');
+    expect(shippedList('Inactive Company', { english: 'Company' }, 'Companies')).toBe('Inactive companies');
+    expect(shippedList('All SLA Policy', { english: 'SLA Policy' }, 'SLA Policies')).toBe('All SLA policies');
+  });
+
+  it('leaves every other name, and one whose type is not known yet', () => {
+    expect(shippedList('Riyadh invoices', invoice, 'Invoices')).toBe('Riyadh invoices');
+    expect(shippedList('Active Riyadh invoices', invoice, 'Invoices')).toBe('Active Riyadh invoices');
+    expect(shippedList('Active Invoice', null, 'Invoices')).toBe('Active Invoice');
   });
 });

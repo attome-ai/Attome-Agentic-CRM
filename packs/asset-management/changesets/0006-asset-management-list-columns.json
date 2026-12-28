@@ -1,0 +1,44 @@
+{
+  "author": "packs",
+  "checksum": "sha256:213f3316f5c4af42bee1cfe93e8095ecdee1f1fb5a54ded68dd44799769a6de7",
+  "closed_at": "2026-12-28T00:00:00Z",
+  "description": "The list of assets opens with the serial number, the customer, the site and the end of the warranty.",
+  "format": "attome-changeset/v1",
+  "id": "01a2bbd0-6b94-7d1d-8ade-2030dd0473fe",
+  "layer": "product",
+  "name": "asset-management-list-columns",
+  "opened_at": "2026-12-28T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "asset",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Asset",
+          "required_privilege": "asset.read",
+          "sql": "SELECT id, name, serial_number, account_ref, site_address, lifecycle_status, warranty_expires_on FROM \"asset\" WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "asset",
+        "query": "Active Asset"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "asset-management",
+  "seq": 6,
+  "title": "Pack: the columns of the asset management lists"
+}

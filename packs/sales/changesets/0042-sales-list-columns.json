@@ -1,0 +1,107 @@
+{
+  "author": "packs",
+  "checksum": "sha256:2b7fe222ea687a58791e2b136ebfdc648ba78e61acb28f72028fe62fb0b3c4a6",
+  "closed_at": "2026-12-28T00:00:00Z",
+  "description": "The lists of deals, quotes, orders and products open with the columns people look for: the customer, the amount in its currency, the day that counts and whose it is.",
+  "format": "attome-changeset/v1",
+  "id": "01a2bbd0-69d9-74bd-b2fa-a52e0872e82e",
+  "layer": "product",
+  "name": "sales-list-columns",
+  "opened_at": "2026-12-28T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "opportunity",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Opportunity",
+          "required_privilege": "opportunity.read",
+          "sql": "SELECT id, name, account_ref, amount, currency, stage, close_date, owner_ref FROM \"opportunity\" WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "opportunity",
+        "query": "Active Opportunity"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "quote",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Quote",
+          "required_privilege": "quote.read",
+          "sql": "SELECT id, name, quote_number, account_ref, grand_total, currency, status, expires_on, owner_ref FROM \"quote\" WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "quote",
+        "query": "Active Quote"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "order",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Order",
+          "required_privilege": "order.read",
+          "sql": "SELECT id, name, order_number, account_ref, grand_total, currency, ordered_on, status, payment_status FROM \"order\" WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "entity": "order",
+        "query": "Active Order"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "product",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Product",
+          "required_privilege": "product.read",
+          "sql": "SELECT id, name, sku, family_ref, default_unit_ref, is_orderable FROM \"product\" WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "entity": "product",
+        "query": "Active Product"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "sales",
+  "seq": 42,
+  "title": "Pack: the columns of the sales lists"
+}

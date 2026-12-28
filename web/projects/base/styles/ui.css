@@ -915,6 +915,9 @@ td.actions > * + * { margin-inline-start: .375rem; }
 /* ── Shared parts of @attome/base/ui ──────────────────────────────────────── */
 .message-host, .data-table-host { display: block; }
 .menu-host { display: inline-flex; }
+/* In a narrow place the button gives way with its words, not over its neighbour. */
+.menu-host > .btn { min-inline-size: 0; }
+.menu-host > .btn > span { overflow: hidden; text-overflow: ellipsis; }
 .menu-caret { font-size: .75em !important; }
 .menu[popover] { position: fixed; inset: auto; }
 .menu.popover { inline-size: 22rem; padding: 1rem; }

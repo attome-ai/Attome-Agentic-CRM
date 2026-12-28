@@ -8,7 +8,7 @@
         "label": "xrmForm.tabs.details",
         "sections": [
           {
-            "columns": 2,
+            "columns": 4,
             "fields": [
               "@attribute:quote.name",
               "@attribute:quote.account_ref",

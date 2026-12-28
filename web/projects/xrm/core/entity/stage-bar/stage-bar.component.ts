@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
 import { isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
+import { type BarStep, StepBarComponent } from './step-bar.component';
 
 /** One stage of a stage process (`attome_model::kinds::stage_process`). */
 export interface ProcessStage {
@@ -36,24 +37,10 @@ export function missingFor(stage: ProcessStage, values: Readonly<Record<string, 
   selector: 'xrm-stage-bar',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [StepBarComponent, TranslatePipe],
   template: `
     @if (process()) {
-      <nav [attr.aria-label]="'stageBar.label' | translate">
-        <ol>
-          @for (step of steps(); track step.code) {
-            <li [attr.data-stage]="step.code" [attr.data-step]="step.state" [attr.aria-current]="step.state === 'now' ? 'step' : null">
-              @if (step.open) {
-                <button type="button" [attr.data-next]="step.code" [disabled]="disabled() || step.missing.length > 0"
-                        [title]="'stageBar.moveTo' | translate: { stage: step.label }"
-                        [attr.aria-label]="'stageBar.moveTo' | translate: { stage: step.label }" (click)="choose.emit(step.code)">{{ step.label }}</button>
-              } @else {
-                <span>@if (step.state === 'done') { <i class="las la-check" aria-hidden="true"></i> }{{ step.label }}</span>
-              }
-            </li>
-          }
-        </ol>
-      </nav>
+      <xrm-step-bar [steps]="steps()" [disabled]="disabled()" (choose)="choose.emit($event)" />
       @if (!disabled()) {
         @for (step of blocked(); track step.code) {
           <p class="hint" [attr.data-missing]="step.code">{{ 'stageBar.missing' | translate: { stage: step.label, fields: step.missing.join(', ') } }}</p>
@@ -70,30 +57,8 @@ export function missingFor(stage: ProcessStage, values: Readonly<Record<string, 
   styles: `
     :host { display: flex; flex-direction: column; gap: .5rem; }
     :host(:empty) { display: none; }
-    ol { display: flex; margin: 0; padding: 0; overflow-x: auto; list-style: none; }
-    ol > li { --point: .625rem; flex: 1 0 auto; margin-inline-end: calc(.1875rem - var(--point)); }
-    ol > li:last-child { margin-inline-end: 0; }
-    ol > li > * {
-      display: flex; align-items: center; justify-content: center; gap: .375rem;
-      inline-size: 100%; min-block-size: 2rem; padding: 0 1.375rem; border: 0; border-radius: 0;
-      background: var(--color-line); color: var(--color-text-secondary);
-      font-family: inherit; font-size: var(--text-label); font-weight: 600; white-space: nowrap;
-      clip-path: polygon(0 0, calc(100% - var(--point)) 0, 100% 50%, calc(100% - var(--point)) 100%, 0 100%, var(--point) 50%);
-    }
-    ol > li:first-child > * { clip-path: polygon(0 0, calc(100% - var(--point)) 0, 100% 50%, calc(100% - var(--point)) 100%, 0 100%); }
-    ol > li:last-child > * { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, var(--point) 50%); }
-    :host-context([dir='rtl']) ol > li > * { clip-path: polygon(100% 0, var(--point) 0, 0 50%, var(--point) 100%, 100% 100%, calc(100% - var(--point)) 50%); }
-    :host-context([dir='rtl']) ol > li:first-child > * { clip-path: polygon(100% 0, var(--point) 0, 0 50%, var(--point) 100%, 100% 100%); }
-    :host-context([dir='rtl']) ol > li:last-child > * { clip-path: polygon(100% 0, 0 0, 0 100%, 100% 100%, calc(100% - var(--point)) 50%); }
-    [data-step='done'] > * { background: var(--color-accent-soft); color: var(--color-accent-hover); }
-    [data-step='now'] > * { background: var(--color-accent); color: var(--color-on-accent); }
-    button { cursor: pointer; }
-    button:hover:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 22%, var(--color-bg-alt)); color: var(--color-accent-hover); }
-    button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -4px; }
-    button:disabled { cursor: not-allowed; opacity: 1; }
     p, div { margin: 0; }
     div > ul { margin: 0; padding-inline-start: 1.25rem; }
-    @media (max-width: 720px) { ol > li > * { min-block-size: 2.5rem; } }
   `,
 })
 export class StageBarComponent {
@@ -122,7 +87,7 @@ export class StageBarComponent {
     const arabic = this.lang.current() === 'ar';
     const at = stages.findIndex(stage => stage.code === this.current());
     const next = stages[at]?.next ?? [];
-    return stages.map((stage, index) => ({
+    return stages.map((stage, index): BarStep & { missing: string[] } => ({
       code: stage.code,
       label: arabic && stage.label_ar ? stage.label_ar : stage.label_en,
       state: index === at ? 'now' : index < at ? 'done' : 'ahead',

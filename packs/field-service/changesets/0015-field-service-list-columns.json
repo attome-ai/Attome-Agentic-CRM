@@ -1,0 +1,44 @@
+{
+  "author": "packs",
+  "checksum": "sha256:76122180beb9e9d1c63e6558227c8366e97c6f81e0854764c4c859a5001ae4ae",
+  "closed_at": "2026-12-28T00:00:00Z",
+  "description": "The list of work orders opens with the number, the customer, the technician and the start.",
+  "format": "attome-changeset/v1",
+  "id": "01a2bbd0-6bed-765a-88b5-9a1d61c5d18e",
+  "layer": "product",
+  "name": "field-service-list-columns",
+  "opened_at": "2026-12-28T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "work_order",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Work Order",
+          "required_privilege": "work_order.read",
+          "sql": "SELECT id, title, work_order_number, account_ref, assigned_to, scheduled_start, priority, status FROM \"work_order\" WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "work_order",
+        "query": "Active Work Order"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "field-service",
+  "seq": 15,
+  "title": "Pack: the columns of the field service lists"
+}

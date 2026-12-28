@@ -111,6 +111,13 @@ export function shippedArabic(name: string, type?: { english: string; label: str
   return `${type.label}: ${list[1] === 'Active' ? 'السجلات النشطة' : list[1] === 'Inactive' ? 'السجلات غير النشطة' : 'كل السجلات'}`;
 }
 
+/** A default list in English by what is in it: "Active Invoice" with "Invoices" is "Active invoices". Any other name stays. */
+export function shippedList(name: string, type: { english: string } | null, plural: string): string {
+  const list = DEFAULT_LIST.exec(name);
+  if (!list || !type || !namesType(list[2], type.english)) return name;
+  return `${list[1]} ${plural.replace(/\b[A-Z][a-z]+\b/g, word => word.toLowerCase())}`;
+}
+
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** Names of the record types: by API name for everyone, and by id for the administration screens. */
@@ -145,10 +152,13 @@ export class EntityNames {
     return this.of(ref)?.label ?? (ID.test(ref) ? '' : humanise(ref));
   }
 
-  /** The name of a view, a query or a rule that came with an app, in the reader's language; any other name as it was written. */
-  shipped(name: string | null | undefined, entity?: string | null): string {
-    if (!name || this.lang.current() !== 'ar') return name ?? '';
-    return shippedArabic(name, entity && DEFAULT_LIST.test(name) ? this.of(entity) : null) ?? name;
+  /** The name of a view, a query or a rule that came with an app, in the reader's language; any other name as it was written.
+   * `plural` is what many records of the type are called, where the screen knows it. */
+  shipped(name: string | null | undefined, entity?: string | null, plural?: string | null): string {
+    if (!name) return '';
+    const type = entity && DEFAULT_LIST.test(name) ? this.of(entity) : null;
+    if (this.lang.current() === 'ar') return shippedArabic(name, type) ?? name;
+    return plural ? shippedList(name, type, plural) : name;
   }
 }
 
@@ -157,8 +167,8 @@ export class EntityNames {
 export class ShippedNamePipe implements PipeTransform {
   private readonly entities = inject(EntityNames);
 
-  transform(name: string | null | undefined, entity?: string | null): string {
-    return this.entities.shipped(name, entity);
+  transform(name: string | null | undefined, entity?: string | null, plural?: string | null): string {
+    return this.entities.shipped(name, entity, plural);
   }
 }
 

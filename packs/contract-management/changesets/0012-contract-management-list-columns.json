@@ -1,0 +1,44 @@
+{
+  "author": "packs",
+  "checksum": "sha256:1ed1b52d54c3fb3f10ebf6b16053790bce445b9b63057ea97527c295af2ad750",
+  "closed_at": "2026-12-28T00:00:00Z",
+  "description": "The list of contracts opens with the other party and the days.",
+  "format": "attome-changeset/v1",
+  "id": "01a2bbd0-6add-7215-ba59-6d4c9aa966f1",
+  "layer": "product",
+  "name": "contract-management-list-columns",
+  "opened_at": "2026-12-28T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "contract",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Contract",
+          "required_privilege": "contract.read",
+          "sql": "SELECT id, title, counterparty, start_date, end_date, renewal_date, status FROM \"contract\" WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "contract",
+        "query": "Active Contract"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "contract-management",
+  "seq": 12,
+  "title": "Pack: the columns of the contract management lists"
+}

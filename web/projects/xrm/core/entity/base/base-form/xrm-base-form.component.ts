@@ -6,7 +6,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { LangService, TranslatePipe, UnsavedWork } from '@attome/base';
 import { CopyComponent, MessageComponent } from '@attome/base/ui';
-import { RECORD_PAGE, isRecordTab, type RecordPage } from '@attome/xrm/core/entity/data';
+import { EntityRouteRegistry, RECORD_PAGE, isRecordTab, targetOf, type RecordPage } from '@attome/xrm/core/entity/data';
 import { FieldInputComponent, FieldValueComponent } from '@attome/xrm/core/entity/fields';
 import {
   ConflictDialogComponent, RecordTagsComponent, XRM_FIELD_POLICY, actionAllowed, type Outcome, type XrmFieldPolicy,
@@ -17,10 +17,11 @@ import { RecordChangedBannerComponent } from '../../record-changed-banner/record
 import { RecordTabPanelsComponent } from '../../record-tabs/record-tab-panels.component';
 import { RecordAncestorsComponent } from '../../record-tree/record-ancestors.component';
 import { StageBarComponent } from '../../stage-bar/stage-bar.component';
+import { StepBarComponent } from '../../stage-bar/step-bar.component';
 import { EngineFormBase } from '../xrm-form.base';
 import { DuplicateBannerSlotComponent } from './duplicate-banner-slot.component';
 import { PageActions } from './page-actions';
-import { headFacts, headState } from './record-head';
+import { headFacts, headState, headSteps } from './record-head';
 import { RecordToolsComponent } from './record-tools.component';
 import { TabStripComponent } from './tab-strip.component';
 import { XrmTabDirective } from './xrm-tab.directive';
@@ -78,7 +79,7 @@ import { XrmTabDirective } from './xrm-tab.directive';
   imports: [
     ConflictDialogComponent, CopyComponent, DuplicateBannerSlotComponent, FieldInputComponent, FieldValueComponent, MessageComponent, NgTemplateOutlet, PendingTimersComponent,
     PredictionBannerComponent, RecordAncestorsComponent, RecordChangedBannerComponent, RecordTabPanelsComponent, RecordTagsComponent, RecordToolsComponent, RouterLink,
-    StageBarComponent, TabStripComponent, TranslatePipe,
+    StageBarComponent, StepBarComponent, TabStripComponent, TranslatePipe,
   ],
   styleUrl: './xrm-base-form.component.css',
   templateUrl: './xrm-base-form.component.html',
@@ -87,6 +88,7 @@ import { XrmTabDirective } from './xrm-tab.directive';
 export class XrmBaseFormComponent {
   protected readonly lang = inject(LangService);
   private readonly injector = inject(Injector);
+  private readonly registry = inject(EntityRouteRegistry);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   /** The host form (`[form]="this"`). */
@@ -141,6 +143,17 @@ export class XrmBaseFormComponent {
   protected readonly state = computed(() => headState(this.form().schema()?.fields ?? [], this.form().savedValues(), this.shown));
   /** M7-T2: the entity holds a stage (it may have a published stage process). */
   protected readonly hasStage = computed(() => (this.form().schema()?.fields ?? []).some(field => field.name === 'stage'));
+
+  /** A17-T5: records of this type can stand above each other, as a lookup of the type leads to the type itself. */
+  protected readonly inTree = computed(() => (this.form().schema()?.fields ?? []).some(field => targetOf(field) === this.form().name()));
+
+  /** How far it is on the way its type declares. */
+  protected readonly steps = computed(() => {
+    const form = this.form();
+    const values = form.savedValues();
+    const way = form.isEdit() ? this.registry.get(form.name())?.recordSteps?.(values) : null;
+    return way ? headSteps(way, form.schema()?.fields ?? [], values, this.lang.current(), this.shown) : null;
+  });
 
   /** A field's name on the form. */
   readonly labelOf = (name: string): string => this.form().label(name);

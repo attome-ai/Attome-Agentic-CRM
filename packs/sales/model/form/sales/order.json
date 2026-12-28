@@ -8,15 +8,15 @@
         "label": "xrmForm.tabs.details",
         "sections": [
           {
-            "columns": 2,
+            "columns": 4,
             "fields": [
               "@attribute:order.name",
               "@attribute:order.account_ref",
               "@attribute:order.ordered_on",
               "@attribute:order.currency",
               "@attribute:order.payment_terms",
-              "@attribute:order.delivery_address",
-              "@attribute:order.shipping_total"
+              "@attribute:order.shipping_total",
+              "@attribute:order.delivery_address"
             ],
             "label": "xrmForm.formSections.customerDelivery"
           },

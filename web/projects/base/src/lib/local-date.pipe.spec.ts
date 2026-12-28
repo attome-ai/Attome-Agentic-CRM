@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LocalDatePipe, localeTag } from './local-date.pipe';
+import { LocalDatePipe, inOneCalendar, localeTag } from './local-date.pipe';
 import { UserPreferencesService } from './user-preferences.service';
 import { ATTOME_CONFIG } from './config';
 import { provideAttomeI18n } from './provide';
@@ -88,6 +88,9 @@ describe('LocalDatePipe', () => {
     const both = pipe.transform(ramadan, opts);
     expect(both).toContain('2026');
     expect(both).toContain('1447');
+    // A list keeps the first of the two.
+    expect(inOneCalendar(both)).toBe(pipe.transform(ramadan, opts, 'gregorian'));
+    expect(inOneCalendar('1 Apr 2027')).toBe('1 Apr 2027');
     // An attribute's own display calendar wins over the viewer's.
     expect(pipe.transform(ramadan, opts, 'gregorian')).not.toContain('1447');
   });

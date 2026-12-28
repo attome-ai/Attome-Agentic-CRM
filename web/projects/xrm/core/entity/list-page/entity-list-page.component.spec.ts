@@ -25,7 +25,7 @@ describe('EntityListPageComponent', () => {
       imports: [EntityListPageComponent],
       providers: [
         ...listProviders({ views: VIEWS, fields: [testField('name'), testField('status')], rows: [{ id: 'r1', name: 'Sara' }], ...list }).providers,
-        { provide: MenuService, useValue: { listName: () => 'Contacts' } }, { provide: CHART_VIEW_LOADER, useValue: loadChart },
+        { provide: MenuService, useValue: { listName: () => 'Contacts', offers: () => true } }, { provide: CHART_VIEW_LOADER, useValue: loadChart },
         { provide: EntityRouteRegistry, useValue: { get: () => special } },
       ],
     });

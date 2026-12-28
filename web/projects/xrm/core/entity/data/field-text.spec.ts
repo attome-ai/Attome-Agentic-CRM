@@ -35,6 +35,14 @@ describe('FieldText', () => {
     expect(says(1200, amount, { total_currency: 'KWD', currency: 'SAR' })).toBe('KWD 1,200');
   });
 
+  // regression: a deal's amount is a plain number beside a currency, and lists showed "814,000".
+  it('writes a plain number as money when it is an amount and the record names its currency', () => {
+    expect(says(814000, testField('amount', 'number'), { currency: 'SAR' })).toBe('SAR 814,000');
+    expect(says(814000, testField('contract_value', 'number'), { currency: 'SAR' })).toBe('SAR 814,000');
+    expect(says(814000, testField('amount', 'number'))).toBe('814,000');
+    expect(says(12, testField('quantity', 'number'), { currency: 'SAR' })).toBe('12');
+  });
+
   // regression: a day the server stores as midnight in UTC was shown with a time.
   it('reads a plain day from an instant', () => {
     expect(says('2027-04-01T00:00:00Z', testField('due_date'))).toBe('1 Apr 2027');

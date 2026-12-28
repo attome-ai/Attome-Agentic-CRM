@@ -61,6 +61,11 @@ export function holdsPercent(field: Pick<FieldShape, 'name'>): boolean {
   return /(?:^|_)(?:percent|pct|percentage)$/.test(field.name);
 }
 
+/** Whether a plain number is an amount of money, when its record says in which currency: `amount`, `contract_value`. */
+export function holdsAmount(field: Pick<FieldShape, 'name'>): boolean {
+  return /(?:^|_)(?:amount|value|price|cost|budget|fee|balance|revenue)$/.test(field.name);
+}
+
 /**
  * The record type an id in this field belongs to: the lookup's own, the one
  * named by the field it is paired with (`regarding_id` and
@@ -76,6 +81,11 @@ export function targetOf(field: Pick<FieldSchema, 'name' | 'field_type' | 'optio
 
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?)?$/;
+/** Whether a stored value is a day or a moment. */
+export function isDate(value: unknown): value is string {
+  return typeof value === 'string' && DATE.test(value);
+}
+
 /** Fields that name a person on every record type. */
 const PERSON_FIELD = /^(?:created|updated|modified|deleted|assigned|approved|requested|decided)_by$|^(?:owner|assignee|assigned_to|user|manager)(?:_ref|_id|_user_ref)?$/;
 const LONGEST = 80;
@@ -115,7 +125,7 @@ export class FieldText {
       case 'lookup': return ID.test(text) ? this.name(text, field) : text;
       case 'currency': return this.format.money(text, this.currency(field.name, row)) || text;
       case 'number':
-      case 'rollup': return this.number(text, field);
+      case 'rollup': return this.number(text, field, row);
       case 'rich_text': return shorten(richTextToPlainText(text));
       case 'date': return this.format.day(dayOf(text) ?? text) || text;
       case 'time': return /^\d{2}:\d{2}/.test(text) ? text.slice(0, 5) : text;
@@ -144,10 +154,12 @@ export class FieldText {
     return yes || no ? this.lang.translate(yes ? 'ui.yes' : 'ui.no') : text;
   }
 
-  private number(text: string, field: FieldShape): string {
+  private number(text: string, field: FieldShape, row?: Readonly<Record<string, unknown>> | null): string {
     const amount = Number(text);
     if (!Number.isFinite(amount)) return text;
-    return holdsPercent(field) ? this.format.percent(amount / 100, 2) : this.format.number(amount);
+    if (holdsPercent(field)) return this.format.percent(amount / 100, 2);
+    const currency = holdsAmount(field) ? this.currency(field.name, row) : null;
+    return (currency && this.format.money(text, currency)) || this.format.number(amount);
   }
 
   private currency(name: string, row?: Readonly<Record<string, unknown>> | null): string | null {

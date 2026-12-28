@@ -1,0 +1,86 @@
+{
+  "author": "packs",
+  "checksum": "sha256:be71a931d408431d42e6c1f556cdfcc91bcbceb041bdf3336044b60b888b9f8d",
+  "closed_at": "2026-12-28T00:00:00Z",
+  "description": "The lists of accounts, contacts and leads say whose they are, which company a contact works for and since when a lead waits.",
+  "format": "attome-changeset/v1",
+  "id": "01a2bbd0-6a2f-7e77-8d1e-c6437e81a02f",
+  "layer": "product",
+  "name": "crm-list-columns",
+  "opened_at": "2026-12-28T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "account",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Account",
+          "required_privilege": "account.read",
+          "sql": "SELECT id, name, industry, billing_city, phone, annual_revenue, owner_ref FROM \"account\" WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "account",
+        "query": "Active Account"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "contact",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Contact",
+          "required_privilege": "contact.read",
+          "sql": "SELECT id, full_name, account_ref, job_title, phone, email FROM \"contact\" WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "contact",
+        "query": "Active Contact"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "lead",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Lead",
+          "required_privilege": "lead.read",
+          "sql": "SELECT id, name, company_name, lead_status, source, city, budget, owner_ref, created_at FROM \"lead\" WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "entity": "lead",
+        "query": "Active Lead"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "crm",
+  "seq": 17,
+  "title": "Pack: the columns of the crm lists"
+}
