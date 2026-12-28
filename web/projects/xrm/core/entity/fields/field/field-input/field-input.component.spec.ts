@@ -142,6 +142,26 @@ describe('the other fields', () => {
     expect(form.value['budget']).toBe(1500.5);
   });
 
+  // regression: eighteen record types had people type the three letters of a currency.
+  it('choose a currency from the list of them, the company\'s own first', () => {
+    const sar = CURRENCY.currencies();
+    CURRENCY.currencies.set([{ ...sar[0], code: 'AED', is_base: false }, { ...sar[0], code: 'KWD', is_base: false }, ...sar]);
+    const { fixture, el, form } = draw(field('currency', 'text'), 'KWD');
+    const box = el.querySelector<HTMLInputElement>('base-combo input')!;
+    expect(box.value).toBe('KWD, Kuwaiti Dinar');
+    box.click();
+    fixture.detectChanges();
+    expect([...document.querySelectorAll<HTMLElement>('[role="option"]')].map(option => option.dataset['value'])).toEqual(['SAR', 'AED', 'KWD']);
+    document.querySelector<HTMLElement>('[role="option"][data-value="SAR"]')!.click();
+    expect(form.value['currency']).toBe('SAR');
+    CURRENCY.currencies.set(sar);
+  });
+
+  it('show an amount in the record\'s currency when it has none of its own', () => {
+    const { el } = draw(field('unit_price', 'currency'), 10, { currency: 'KWD' });
+    expect(el.querySelector('.money-code')?.textContent).toBe('KWD');
+  });
+
   it('look a long list of choices through, and show a short one', () => {
     const choices = (n: number) => ({ options: { choices: Array.from({ length: n }, (_, i) => `c${i}`), multi: false } as never });
     expect(draw(field('kind', 'choice', choices(4))).el.querySelectorAll('select option')).toHaveLength(5);

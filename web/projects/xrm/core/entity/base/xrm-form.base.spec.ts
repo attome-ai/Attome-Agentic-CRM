@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { Subject, defer, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityRecord, EntitySchema } from '@attome/xrm';
-import { Announcer, LangService } from '@attome/base';
+import { Announcer, CurrencyService, LangService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { EntityService, entityListRoute } from '@attome/xrm/core/entity/data';
 import { pageProviders } from '../../../testing/page-providers';
@@ -112,6 +112,49 @@ describe('EngineFormBase — submit button state', () => {
 
     expect(c.label(field)).toBe('اسم');
     expect(c.form().get(field)!.value).toBe('typed');
+  });
+
+  describe('a new record about money', () => {
+    const CURRENCY = { ...SCHEMA.fields[0], id: 'f-currency', name: 'currency', display_name: 'Currency', field_type: 'text' };
+
+    function newForm(defaults: Record<string, unknown> = {}) {
+      const company = { known: signal(false), baseCurrency: signal('USD') };
+      TestBed.overrideProvider(CurrencyService, { useValue: company });
+      svc.getSchema.mockReturnValue(of({ ...SCHEMA, fields: [...SCHEMA.fields, CURRENCY] }));
+      Object.assign(svc, { newDefaults: vi.fn().mockReturnValue(of(defaults)) });
+      const fixture = TestBed.createComponent(TestFormComponent);
+      fixture.componentRef.setInput('name', 'user_account');
+      fixture.detectChanges();
+      const answer = () => {
+        company.baseCurrency.set('SAR');
+        company.known.set(true);
+        fixture.detectChanges();
+      };
+      return { page: fixture.componentInstance, control: fixture.componentInstance.form().get('currency')!, answer };
+    }
+
+    it('starts in the company\'s own currency, once that is known', () => {
+      const { page, control, answer } = newForm();
+      // Not in the built-in list's guess.
+      expect(control.value).toBeFalsy();
+      answer();
+      expect(control.value).toBe('SAR');
+      expect(page.dirty()).toBe(false);
+    });
+
+    it('starts in the one its type sets', () => {
+      const set = newForm({ currency: 'EUR' });
+      set.answer();
+      expect(set.control.value).toBe('EUR');
+    });
+
+    it('does not take back what somebody chose before the answer came', () => {
+      const { control, answer } = newForm();
+      control.markAsDirty();
+      control.setValue('');
+      answer();
+      expect(control.value).toBe('');
+    });
   });
 
   it('disables update on a freshly loaded record and enables it once edited', () => {
