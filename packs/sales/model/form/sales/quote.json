@@ -10,15 +10,63 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:quote.account_ref",
-              "@attribute:quote.currency",
-              "@attribute:quote.discount_percent",
-              "@attribute:quote.expires_on",
               "@attribute:quote.name",
+              "@attribute:quote.account_ref",
               "@attribute:quote.opportunity_ref",
-              "@attribute:quote.status"
+              "@attribute:quote.currency",
+              "@attribute:quote.valid_from",
+              "@attribute:quote.expires_on",
+              "@attribute:quote.discount_percent",
+              "@attribute:quote.payment_terms"
             ],
-            "label": "xrmForm.tabs.details"
+            "label": "xrmForm.formSections.customerTerms"
+          },
+          {
+            "fields": [],
+            "label": "xrmForm.tabs.lines",
+            "related": [
+              {
+                "editable": true,
+                "entity": "@entity:quote_line",
+                "fields": [
+                  "@attribute:quote_line.product_ref",
+                  "@attribute:quote_line.quantity",
+                  "@attribute:quote_line.unit_price",
+                  "@attribute:quote_line.discount_amount",
+                  "@attribute:quote_line.vat_category",
+                  "@attribute:quote_line.line_total"
+                ],
+                "totals": [
+                  "@attribute:quote.subtotal",
+                  "@attribute:quote.discount_total",
+                  "@attribute:quote.vat_estimate",
+                  "@attribute:quote.grand_total"
+                ],
+                "via": "@attribute:quote_line.quote_ref"
+              }
+            ]
+          },
+          {
+            "columns": 2,
+            "fields": [
+              "@attribute:quote.accepted_by_name",
+              "@attribute:quote.decided_at",
+              "@attribute:quote.decision_note"
+            ],
+            "label": "xrmForm.formSections.answer",
+            "visible_when": "any_filled"
+          },
+          {
+            "columns": 2,
+            "fields": [
+              "@attribute:quote.quote_number",
+              "@attribute:quote.version",
+              "@attribute:quote.status",
+              "@attribute:quote.is_primary",
+              "@attribute:quote.terms"
+            ],
+            "folded": true,
+            "label": "xrmForm.moreDetails"
           }
         ]
       }

@@ -155,7 +155,7 @@ pub fn format_of(content_type: &str, filename: &str) -> Option<TextFormat> {
 pub fn read(format: TextFormat, bytes: Vec<u8>) -> FileText {
     let mut pictures = Vec::new();
     let text = match format {
-        TextFormat::Plain => decode_text(&bytes),
+        TextFormat::Plain => decode_text(&bytes, None),
         TextFormat::Csv => csv_text(&bytes),
         TextFormat::Docx => docx_text(&bytes).unwrap_or_default(),
         TextFormat::Xlsx => xlsx_text(&bytes).unwrap_or_default(),

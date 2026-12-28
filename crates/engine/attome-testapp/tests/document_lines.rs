@@ -811,3 +811,31 @@ fn a_page_can_ask_for_a_price_and_the_vat_rates() {
         assert_eq!(rates("?day=2019-01-01").await, None, "no rate on that day");
     });
 }
+
+// feature: D8
+// regression: lists and forms offered a box for a line's total, and the save
+// replaced what was typed in it.
+#[test]
+fn what_the_server_works_out_is_read_only() {
+    attome_testkit::run_shared(async {
+        let Some(w) = World::start().await else {
+            return;
+        };
+        for (entity, worked_out, typed) in [
+            ("quote_line", "line_total", "quantity"),
+            ("order", "grand_total", "shipping_total"),
+            ("invoice", "vat_total", "amount"),
+        ] {
+            let schema = w
+                .asked(Method::GET, &format!("/api/v1/schema/{entity}"))
+                .await;
+            let fields = schema["fields"].as_array().expect("the fields");
+            let read_only = |name: &str| {
+                let field = fields.iter().find(|field| field["name"] == name);
+                field.expect(name)["is_read_only"] == true
+            };
+            assert!(read_only(worked_out), "{entity}.{worked_out}");
+            assert!(!read_only(typed), "{entity}.{typed}");
+        }
+    });
+}

@@ -60,12 +60,16 @@ pub struct DebitLine {
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct CreditNoteRequest {
+    /// The lines to credit; without any, everything still uncredited.
+    #[serde(default)]
     pub lines: Vec<CreditLine>,
     pub reason: String,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct DebitNoteRequest {
+    /// The charges; without any, the draft is empty and waits for them.
+    #[serde(default)]
     pub lines: Vec<DebitLine>,
     pub reason: String,
 }
@@ -410,11 +414,6 @@ pub async fn create_debit_note(
     reason: &str,
 ) -> Result<NoteCreated, AppError> {
     let reason = reason_of(reason)?;
-    if lines.is_empty() {
-        return Err(AppError::Validation(
-            "a debit note has at least one line".into(),
-        ));
-    }
     let mut bodies = Vec::with_capacity(lines.len());
     for line in lines {
         let quantity = decimal(&line.quantity)?;
@@ -459,6 +458,25 @@ pub async fn create_debit_note(
     })
 }
 
+/// What is still uncredited on each line of an issued invoice. Refused when
+/// nothing is.
+async fn uncredited(
+    state: &EngineState,
+    original_id: Uuid,
+) -> Result<Vec<(Uuid, Decimal)>, AppError> {
+    original(state, original_id).await?;
+    let left: Vec<(Uuid, Decimal)> = original_lines(state, original_id)
+        .await?
+        .iter()
+        .map(|l| (l.id, l.quantity - l.credited))
+        .filter(|(_, left)| *left > Decimal::ZERO)
+        .collect();
+    if left.is_empty() {
+        return Err(AppError::Conflict("the invoice is already fully credited"));
+    }
+    Ok(left)
+}
+
 /// Cancels an issued invoice: a credit note for everything still
 /// uncredited, issued at once.
 pub async fn cancel(
@@ -468,16 +486,7 @@ pub async fn cancel(
     reason: &str,
 ) -> Result<NoteCreated, AppError> {
     let reason = reason_of(reason)?;
-    original(state, original_id).await?;
-    let remaining: Vec<(Uuid, Decimal)> = original_lines(state, original_id)
-        .await?
-        .iter()
-        .map(|l| (l.id, l.quantity - l.credited))
-        .filter(|(_, left)| *left > Decimal::ZERO)
-        .collect();
-    if remaining.is_empty() {
-        return Err(AppError::Conflict("the invoice is already fully credited"));
-    }
+    let remaining = uncredited(state, original_id).await?;
     let draft = create_credit_note(state, ctx, original_id, &remaining, &reason).await?;
     let issued = crate::issue::issue(state, ctx, draft.note_id).await?;
     Ok(NoteCreated {
@@ -532,9 +541,9 @@ impl attome_server::authz::PrivilegeKey for BillingCredit {
 
 /// Credit an issued invoice
 ///
-/// A draft credit note copying chosen lines of the issued invoice with a negative quantity, with a
-/// reason; a line is never credited beyond what earlier credit notes left. An issued invoice itself
-/// never changes. Needs the billing credit privilege. Audited.
+/// A draft credit note copying chosen lines of the issued invoice, or everything still uncredited
+/// when none is chosen, with a negative quantity and a reason; a line is never credited beyond what
+/// earlier credit notes left. An issued invoice itself never changes. Needs the billing credit privilege. Audited.
 #[utoipa::path(
     post,
     path = "/api/v1/billing/invoices/{id}/credit-notes",
@@ -546,7 +555,7 @@ impl attome_server::authz::PrivilegeKey for BillingCredit {
         (status = 401, description = "Missing or invalid credentials", body = attome_types::ErrorResponse),
         (status = 403, description = "Caller may not credit invoices", body = attome_types::ErrorResponse),
         (status = 404, description = "No such invoice", body = attome_types::ErrorResponse),
-        (status = 409, description = "The invoice is not issued, or is itself a credit note", body = attome_types::ErrorResponse),
+        (status = 409, description = "The invoice is not issued, is itself a credit note, or is fully credited", body = attome_types::ErrorResponse),
         (status = 422, description = "No reason, an unknown line, or more than is left on a line", body = attome_types::ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
@@ -558,11 +567,14 @@ pub(crate) async fn post_credit_note(
     axum::extract::Path(original_id): axum::extract::Path<Uuid>,
     axum::Json(body): axum::Json<CreditNoteRequest>,
 ) -> Result<axum::Json<NoteCreated>, AppError> {
-    let lines = body
-        .lines
-        .iter()
-        .map(|l| Ok((l.line_id, decimal(&l.quantity)?)))
-        .collect::<Result<Vec<_>, AppError>>()?;
+    let lines = if body.lines.is_empty() {
+        uncredited(&state, original_id).await?
+    } else {
+        body.lines
+            .iter()
+            .map(|l| Ok((l.line_id, decimal(&l.quantity)?)))
+            .collect::<Result<Vec<_>, AppError>>()?
+    };
     Ok(axum::Json(
         create_credit_note(&state, &ctx, original_id, &lines, &body.reason).await?,
     ))
@@ -570,8 +582,8 @@ pub(crate) async fn post_credit_note(
 
 /// Charge more on an issued invoice
 ///
-/// A draft debit note with new positive lines for a charge the invoice missed, with a reason. Needs
-/// the billing credit privilege. Audited.
+/// A draft debit note with new positive lines for a charge the invoice missed, with a reason.
+/// Without lines the draft is empty and waits for them. Needs the billing credit privilege. Audited.
 #[utoipa::path(
     post,
     path = "/api/v1/billing/invoices/{id}/debit-notes",
@@ -584,7 +596,7 @@ pub(crate) async fn post_credit_note(
         (status = 403, description = "Caller may not raise notes", body = attome_types::ErrorResponse),
         (status = 404, description = "No such invoice", body = attome_types::ErrorResponse),
         (status = 409, description = "The invoice is not issued, or is a credit note", body = attome_types::ErrorResponse),
-        (status = 422, description = "No reason, no lines, or a line without a positive quantity", body = attome_types::ErrorResponse),
+        (status = 422, description = "No reason, or a line without a positive quantity", body = attome_types::ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::BusinessEvent, attome_audit::AuditOperation::Create)])))),

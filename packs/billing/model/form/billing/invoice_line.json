@@ -45,7 +45,8 @@
               "@attribute:invoice_line.source_ref",
               "@attribute:invoice_line.is_locked"
             ],
-            "label": "invoiceForm.source"
+            "folded": true,
+            "label": "xrmForm.moreDetails"
           }
         ]
       }

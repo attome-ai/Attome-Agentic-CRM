@@ -10,14 +10,56 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:order.account_ref",
-              "@attribute:order.currency",
               "@attribute:order.name",
+              "@attribute:order.account_ref",
               "@attribute:order.ordered_on",
-              "@attribute:order.quote_ref",
-              "@attribute:order.status"
+              "@attribute:order.currency",
+              "@attribute:order.payment_terms",
+              "@attribute:order.delivery_address",
+              "@attribute:order.shipping_total"
             ],
-            "label": "xrmForm.tabs.details"
+            "label": "xrmForm.formSections.customerDelivery"
+          },
+          {
+            "fields": [],
+            "label": "xrmForm.tabs.lines",
+            "related": [
+              {
+                "editable": true,
+                "entity": "@entity:order_line",
+                "fields": [
+                  "@attribute:order_line.product_ref",
+                  "@attribute:order_line.quantity",
+                  "@attribute:order_line.unit_price",
+                  "@attribute:order_line.discount_amount",
+                  "@attribute:order_line.vat_category",
+                  "@attribute:order_line.line_total"
+                ],
+                "totals": [
+                  "@attribute:order.subtotal",
+                  "@attribute:order.discount_total",
+                  "@attribute:order.shipping_total",
+                  "@attribute:order.tax_total",
+                  "@attribute:order.grand_total"
+                ],
+                "via": "@attribute:order_line.order_ref"
+              }
+            ]
+          },
+          {
+            "columns": 2,
+            "fields": [
+              "@attribute:order.order_number",
+              "@attribute:order.status",
+              "@attribute:order.quote_ref",
+              "@attribute:order.opportunity_ref",
+              "@attribute:order.billing_rule",
+              "@attribute:order.payment_status",
+              "@attribute:order.source",
+              "@attribute:order.source_order_number"
+            ],
+            "folded": true,
+            "label": "xrmForm.moreDetails"
           }
         ]
       }

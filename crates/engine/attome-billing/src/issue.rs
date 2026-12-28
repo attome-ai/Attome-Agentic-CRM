@@ -147,8 +147,9 @@ async fn check_issuable(state: &EngineState, invoice_id: Uuid) -> Result<(), App
         ));
     }
     if account.is_none() {
-        return Err(AppError::Validation(
-            "an invoice is issued to an account; set account_ref".into(),
+        return Err(AppError::in_words(
+            "Choose the customer before you issue the invoice.",
+            "اختر العميل قبل إصدار الفاتورة.",
         ));
     }
     let lines: i64 = sqlx::query_scalar(
@@ -160,8 +161,9 @@ async fn check_issuable(state: &EngineState, invoice_id: Uuid) -> Result<(), App
     .await
     .map_err(AppError::internal)?;
     if lines == 0 {
-        return Err(AppError::Validation(
-            "an invoice needs at least one line".into(),
+        return Err(AppError::in_words(
+            "This invoice has no lines yet. Add one before you issue it.",
+            "لا بنود في هذه الفاتورة بعد. أضف بندًا قبل إصدارها.",
         ));
     }
     Ok(())

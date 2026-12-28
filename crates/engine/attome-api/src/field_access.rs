@@ -31,11 +31,12 @@ impl FieldAccess {
         attr: &AttrInfo,
         primary_name: Option<&str>,
     ) -> Self {
-        // An engine sets it through its own routes (a lifecycle state); the
-        // record routes refuse it from everyone, administrators included.
-        let managed = state
-            .engine_managed_fields
-            .contains(&(entity.to_owned(), attr.logicalname.clone()));
+        // An engine sets it through its own routes (a lifecycle state), and
+        // the record routes refuse it from everyone, administrators included;
+        // or it works it out from other fields and replaces what is sent.
+        let field = (entity.to_owned(), attr.logicalname.clone());
+        let managed =
+            state.engine_managed_fields.contains(&field) || state.derived_fields.contains(&field);
         Self::decide(ctx, entity, attr, primary_name, managed)
     }
 

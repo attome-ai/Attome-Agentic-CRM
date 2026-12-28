@@ -67,6 +67,9 @@ pub struct LinkCreated {
     /// The link to send the payer; shown once.
     pub url: String,
     pub expires_at: DateTime<Utc>,
+    /// Whether a payment provider is set up. Until one is, nobody can pay
+    /// with the link.
+    pub payable: bool,
 }
 
 /// What the payment page shows.
@@ -370,6 +373,7 @@ async fn insert_link_in_tx_noted(
             state.base.config.frontend_url().trim_end_matches('/')
         ),
         expires_at,
+        payable: !crate::gateway::rules(state).is_empty(),
     })
 }
 

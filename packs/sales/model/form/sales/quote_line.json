@@ -10,11 +10,15 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:quote_line.line_total",
+              "@attribute:quote_line.quote_ref",
               "@attribute:quote_line.product_ref",
               "@attribute:quote_line.quantity",
-              "@attribute:quote_line.quote_ref",
-              "@attribute:quote_line.unit_price"
+              "@attribute:quote_line.unit_price",
+              "@attribute:quote_line.discount_amount",
+              "@attribute:quote_line.vat_category",
+              "@attribute:quote_line.vat_rate",
+              "@attribute:quote_line.tax_amount",
+              "@attribute:quote_line.line_total"
             ],
             "label": "xrmForm.tabs.details"
           }

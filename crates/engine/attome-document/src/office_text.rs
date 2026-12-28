@@ -237,7 +237,7 @@ pub fn csv_text(bytes: &[u8]) -> String {
             .map(|row| row.join(CELL))
             .collect::<Vec<_>>()
             .join("\n"),
-        Err(_) => decode_text(&bytes[..end]),
+        Err(_) => decode_text(&bytes[..end], None),
     }
 }
 

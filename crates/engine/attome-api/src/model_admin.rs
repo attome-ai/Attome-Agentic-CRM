@@ -1463,6 +1463,8 @@ struct CookedSection {
     #[serde(default)]
     visible_when: Option<String>,
     #[serde(default)]
+    folded: bool,
+    #[serde(default)]
     related: Vec<CookedRelated>,
 }
 
@@ -1539,6 +1541,9 @@ pub(crate) struct FormPlanSection {
     /// fields has a value; absent when it is always shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     visible_when: Option<String>,
+    /// Its name alone shows until somebody opens it. Absent when it does not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    folded: bool,
     fields: Vec<FormPlanField>,
     /// The lists of related records under its fields.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1791,6 +1796,7 @@ async fn form_plan(
             label_ar: written(section.label_ar.as_ref()),
             columns: section.columns.unwrap_or(1).clamp(1, 4),
             visible_when: section.visible_when.clone().filter(|v| v == "any_filled"),
+            folded: section.folded,
             // A field whose attribute has since been removed, or that the
             // caller may not read, is left out.
             fields: section
@@ -2023,6 +2029,7 @@ async fn default_form_plan(
             label_ar: None,
             columns: 1,
             visible_when: None,
+            folded: false,
             fields: rows
                 .iter()
                 .map(|row| FormPlanField {

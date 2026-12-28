@@ -87,6 +87,16 @@ impl ModelRegistry {
         fields
     }
 
+    /// Every `(entity_logicalname, attribute_logicalname)` pair a registered
+    /// model works out itself (`EngineModel::derived_fields`). Call once at boot.
+    pub fn derived_fields(&self) -> HashSet<(String, String)> {
+        self.models
+            .iter()
+            .flat_map(|model| model.derived_fields())
+            .map(|(entity, attribute)| ((*entity).to_owned(), (*attribute).to_owned()))
+            .collect()
+    }
+
     /// D-524 — every `(entity, attribute) -> initial_value` a registered model
     /// declared via `EngineModel::engine_managed_initial_values`. Call once at
     /// boot next to [`Self::engine_managed_fields`]; the result is read-only.

@@ -132,6 +132,27 @@ impl EngineModel for SalesModel {
         ]
     }
 
+    /// [`crate::line_prices`] works a line out, [`crate::line_totals`] adds the
+    /// document up.
+    fn derived_fields(&self) -> &'static [(&'static str, &'static str)] {
+        &[
+            ("quote_line", "vat_rate"),
+            ("quote_line", "tax_amount"),
+            ("quote_line", "line_total"),
+            ("quote", "subtotal"),
+            ("quote", "discount_total"),
+            ("quote", "vat_estimate"),
+            ("quote", "grand_total"),
+            ("order_line", "vat_rate"),
+            ("order_line", "tax_amount"),
+            ("order_line", "line_total"),
+            ("order", "subtotal"),
+            ("order", "discount_total"),
+            ("order", "tax_total"),
+            ("order", "grand_total"),
+        ]
+    }
+
     fn record_checks(
         &self,
     ) -> Vec<(

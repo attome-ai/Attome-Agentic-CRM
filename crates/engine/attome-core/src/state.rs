@@ -125,6 +125,11 @@ pub struct EngineState {
     /// `EngineState`), which enforces nothing, same posture as `entity_modules`
     /// starting empty.
     pub engine_managed_fields: Arc<HashSet<(String, String)>>,
+    /// `(entity_logicalname, attribute_logicalname)` pairs a model works out
+    /// itself (`EngineModel::derived_fields`), frozen like
+    /// `engine_managed_fields`. Only the screens go by it: they show such a
+    /// field and offer no box for it.
+    pub derived_fields: Arc<HashSet<(String, String)>>,
     /// Q10-T7 — each model's suggested roles with its module, collected from
     /// `EngineModel::role_templates` and frozen by `EngineSystemBuilder::build`.
     pub role_templates: Arc<Vec<(attome_modules::ModuleId, crate::model::RoleTemplate)>>,
@@ -344,6 +349,7 @@ impl EngineState {
             )),
             entity_modules: Arc::new(EntityModuleMap::default()),
             engine_managed_fields: Arc::new(HashSet::new()),
+            derived_fields: Arc::new(HashSet::new()),
             role_templates: Arc::new(Vec::new()),
             engine_managed_initial_values: Arc::new(std::collections::HashMap::new()),
             engine_owned_entities: Arc::new(HashSet::new()),

@@ -472,6 +472,35 @@ fn credit_more_than_issued_is_422() {
         )
         .await;
         assert_eq!(grand.parse::<f64>().unwrap(), 23.0);
+
+        // Without lines, everything still uncredited: three of the five.
+        let (status, body) = app
+            .request(Method::POST, &path, Some(json!({ "reason": "The rest" })))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let rest: Uuid = body["note_id"].as_str().unwrap().parse().unwrap();
+        let quantity = text(
+            &app,
+            "SELECT quantity::text FROM invoice_line WHERE invoice_ref = $1",
+            rest,
+        )
+        .await;
+        assert_eq!(quantity.parse::<f64>().unwrap(), -3.0);
+        let (status, body) = app
+            .request(Method::POST, &path, Some(json!({ "reason": "Once more" })))
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        // A debit note without lines is an empty draft that waits for them.
+        let (status, body) = app
+            .request(
+                Method::POST,
+                &format!("/api/v1/billing/invoices/{original}/debit-notes"),
+                Some(json!({ "reason": "To be filled in" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["kind"], "debit_note");
+        assert_eq!(body["status"], "draft");
     });
 }
 

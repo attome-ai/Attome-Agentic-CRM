@@ -35,6 +35,25 @@ impl EngineModel for BillingModel {
         &[]
     }
 
+    /// [`crate::invoice_lines`] works the amounts out, [`crate::status`] what
+    /// is paid and open. `invoice.amount` is not one of them: without the
+    /// billing pack a person types it.
+    fn derived_fields(&self) -> &'static [(&'static str, &'static str)] {
+        &[
+            ("invoice_line", "vat_rate"),
+            ("invoice_line", "vat_amount"),
+            ("invoice_line", "line_total"),
+            ("invoice", "net_total"),
+            ("invoice", "discount_total"),
+            ("invoice", "vat_total"),
+            ("invoice", "grand_total"),
+            ("invoice", "paid_total"),
+            ("invoice", "open_total"),
+            ("invoice", "written_off_total"),
+            ("invoice", "payment_status"),
+        ]
+    }
+
     fn record_checks(
         &self,
     ) -> Vec<(

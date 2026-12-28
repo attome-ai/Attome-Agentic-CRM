@@ -100,6 +100,18 @@ pub trait EngineModel: Send + Sync + 'static {
         &[]
     }
 
+    /// `(entity_logicalname, attribute_logicalname)` pairs this model works out
+    /// from other fields: a line's total, a document's sums. A write may carry
+    /// them (an import, a document mirrored from another system), so nothing
+    /// refuses them; the entity schema and a form's plan call them read-only,
+    /// so no screen offers a box whose value would be replaced.
+    ///
+    /// Leave out a field that a person fills in where the pack this model works
+    /// with is not installed.
+    fn derived_fields(&self) -> &'static [(&'static str, &'static str)] {
+        &[]
+    }
+
     /// Entity logical names whose records only this model's own routes may
     /// create, change or restore (D-535). The generic engine refuses those
     /// writes for every caller and every mutation mode, admins and system
@@ -176,6 +188,7 @@ mod engine_managed_fields_tests {
     fn a_model_with_no_override_declares_no_engine_managed_fields() {
         assert!(PlainModel.engine_managed_fields().is_empty());
         assert!(PlainModel.engine_managed_initial_values().is_empty());
+        assert!(PlainModel.derived_fields().is_empty());
     }
 }
 

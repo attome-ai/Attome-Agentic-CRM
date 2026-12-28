@@ -57,6 +57,9 @@
 //! (the default) or `"any_filled"`, shown only while at least one of its own
 //! fields has a value, for data that arrives filled (enrichment, an
 //! integration) rather than typed in.
+//!
+//! `"folded": true` shows a section by its name alone until somebody opens
+//! it, for what is rarely needed.
 
 use attome_types::AppError;
 use serde_json::{Value, json};
@@ -91,7 +94,7 @@ const RECORD_TYPE: KindName = KindName("record_type");
 const TOP_KEYS: [&str; 5] = ["entity", "sections", "tabs", "form_kind", "targeting"];
 /// The most columns a related list has, and the most totals under it.
 pub const MAX_LIST_FIELDS: usize = 20;
-const SECTION_KEYS: [&str; 7] = [
+const SECTION_KEYS: [&str; 8] = [
     "label",
     "label_ar",
     "fields",
@@ -99,6 +102,7 @@ const SECTION_KEYS: [&str; 7] = [
     "related",
     "components",
     "visible_when",
+    "folded",
 ];
 
 /// D24-T11: when a section is shown.
@@ -318,6 +322,13 @@ fn check_section(section: &Value, path: &str, issues: &mut Vec<Issue>) -> usize 
             "a section is shown `always` or when `any_filled`",
         ));
     }
+    if !section["folded"].is_null() && !section["folded"].is_boolean() {
+        issues.push(Issue::new(
+            format!("{path}/folded"),
+            "not_a_boolean",
+            "a section is `folded` or not",
+        ));
+    }
     if !section["columns"].is_null()
         && !section["columns"]
             .as_u64()
@@ -414,6 +425,7 @@ impl Kind for FormKind {
                 "fields": ids,
                 "columns": { "type": "integer", "minimum": 1, "maximum": MAX_COLUMNS },
                 "visible_when": { "type": "string", "enum": SECTION_VISIBILITY },
+                "folded": { "type": "boolean" },
                 "related": {
                     "type": "array",
                     "items": {
@@ -753,18 +765,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_section_says_when_it_is_shown() {
+    fn a_section_says_when_it_is_shown_and_whether_it_is_folded() {
         let entity = Uuid::now_v7();
         let attr = Uuid::now_v7();
         let mut doc = json!({ "entity": entity.to_string(), "sections": [
-            { "label": "Company details", "fields": [attr.to_string()], "visible_when": "any_filled" } ] });
+            { "label": "Company details", "fields": [attr.to_string()],
+              "visible_when": "any_filled", "folded": true } ] });
         assert!(FormKind.validate_shape(&doc).is_ok());
         doc["sections"][0]["visible_when"] = json!("sometimes");
+        doc["sections"][0]["folded"] = json!("yes");
         let issues = FormKind.validate_shape(&doc).unwrap_err();
-        assert!(
-            issues.iter().any(|i| i.path == "/sections/0/visible_when"),
-            "{issues:?}"
-        );
+        for path in ["/sections/0/visible_when", "/sections/0/folded"] {
+            assert!(
+                issues.iter().any(|i| i.path == path),
+                "{path} in {issues:?}"
+            );
+        }
     }
 
     #[test]

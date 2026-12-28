@@ -319,9 +319,12 @@ async fn recompute_once(
             on_date,
         };
         let decision = determine(&tax_ctx, &rates).map_err(|e| match e {
-            crate::tax::TaxError::NoRate { country, on_date } => AppError::Validation(format!(
-                "no VAT rate for {country} on {on_date}; add one to the region tax rates"
-            )),
+            crate::tax::TaxError::NoRate { country, on_date } => AppError::in_words(
+                format!(
+                    "No VAT rate is set for {country} on {on_date}. Add it to the tax rates first."
+                ),
+                format!("لا نسبة ضريبة محددة لـ {country} في {on_date}. أضفها إلى نسب الضريبة أولًا."),
+            ),
         })?;
         let line = line_amounts(
             decimal(qty.as_deref()),

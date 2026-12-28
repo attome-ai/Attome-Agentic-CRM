@@ -1,0 +1,43 @@
+{
+  "app": "sales",
+  "doc": {
+    "entity": "@entity:order_line",
+    "form_kind": "main",
+    "tabs": [
+      {
+        "label": "xrmForm.tabs.details",
+        "sections": [
+          {
+            "columns": 2,
+            "fields": [
+              "@attribute:order_line.order_ref",
+              "@attribute:order_line.product_ref",
+              "@attribute:order_line.description",
+              "@attribute:order_line.quantity",
+              "@attribute:order_line.unit_price",
+              "@attribute:order_line.discount_amount",
+              "@attribute:order_line.vat_category",
+              "@attribute:order_line.vat_rate",
+              "@attribute:order_line.tax_amount",
+              "@attribute:order_line.line_total"
+            ],
+            "label": "xrmForm.tabs.details"
+          },
+          {
+            "columns": 2,
+            "fields": [
+              "@attribute:order_line.quote_line_ref",
+              "@attribute:order_line.promotion_ref",
+              "@attribute:order_line.is_locked"
+            ],
+            "folded": true,
+            "label": "xrmForm.moreDetails"
+          }
+        ]
+      }
+    ]
+  },
+  "kind": "form",
+  "name": "order_line",
+  "schema_version": 1
+}

@@ -147,8 +147,9 @@ pub fn confirmable(status: Option<&str>, lines: usize) -> Result<(), AppError> {
         Some(_) => return Err(AppError::Conflict("only a draft order can be confirmed")),
     }
     if lines == 0 {
-        return Err(AppError::Validation(
-            "an order needs at least one line".into(),
+        return Err(AppError::in_words(
+            "This order has no lines yet. Add one before you confirm it.",
+            "لا بنود في هذا الطلب بعد. أضف بندًا قبل تأكيده.",
         ));
     }
     Ok(())
@@ -887,7 +888,7 @@ mod tests {
         let confirmed = confirmable(Some("confirmed"), 1);
         assert!(matches!(confirmed, Err(AppError::Conflict(_))));
         let empty = confirmable(Some("draft"), 0);
-        assert!(matches!(empty, Err(AppError::Validation(_))));
+        assert!(matches!(empty, Err(AppError::Translated { .. })));
     }
 
     fn ordered_line(

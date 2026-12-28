@@ -9,6 +9,7 @@
 )]
 
 use attome_testapp::TestApp;
+use serde_json::Value;
 use uuid::Uuid;
 
 const PACKS: [&str; 8] = [
