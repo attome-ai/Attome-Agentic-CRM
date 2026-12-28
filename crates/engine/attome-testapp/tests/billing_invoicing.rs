@@ -489,7 +489,7 @@ fn credit_more_than_issued_is_422() {
         let (status, body) = app
             .request(Method::POST, &path, Some(json!({ "reason": "Once more" })))
             .await;
-        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         // A debit note without lines is an empty draft that waits for them.
         let (status, body) = app
             .request(
@@ -565,7 +565,7 @@ fn cancel_issues_full_credit_note() {
         let (status, _) = app
             .request(Method::POST, &cancel, Some(json!({ "reason": "Again" })))
             .await;
-        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     });
 }
 

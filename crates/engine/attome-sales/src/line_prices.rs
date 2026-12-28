@@ -412,6 +412,20 @@ pub(crate) async fn get_sales_product_price(
         return Err(AppError::NotFound);
     }
     let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+    // An administrator passes the checks above for a record that is not there.
+    let there: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM product WHERE id = $1 AND is_active IS DISTINCT FROM false) \
+            AND ($2::uuid IS NULL OR EXISTS ( \
+                SELECT 1 FROM account WHERE id = $2 AND is_active IS DISTINCT FROM false))",
+    )
+    .bind(product)
+    .bind(query.account)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    if !there {
+        return Err(AppError::NotFound);
+    }
     let found = unit_price(&mut conn, query.account, product, &currency, quantity).await?;
     let vat_category = attome_billing::invoice_lines::product_category(&mut conn, product)
         .await?

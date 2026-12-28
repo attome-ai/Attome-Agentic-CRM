@@ -21,7 +21,7 @@
     reason = "test helpers: a failed setup step should panic with its message"
 )]
 
-use attome_core::{ChangeLogRow, apply_change_log, build_registry};
+use attome_core::{ChangeLogRow, FieldType, apply_change_log, build_registry, fetch_schema_facts};
 use attome_db::DbPool;
 use attome_testkit::skip_if_no_db;
 use sqlx::postgres::PgPoolOptions;
@@ -140,6 +140,69 @@ async fn insert_entity(db: &DbPool, logicalname: &str) -> Uuid {
     .expect("insert throwaway attribute_info row");
 
     entity_id
+}
+
+/// A form that came with an app has a place for the app's fields, so only a
+/// field added on this deployment is custom. The rows of both are in the same
+/// layer; the changeset ledger tells them apart. What belongs to an amount
+/// (its currency) is shown with the amount.
+// regression: every field of every app counted as added here, and a form written in code showed them all again.
+#[tokio::test]
+async fn only_a_field_added_here_is_custom() {
+    let db = skip_if_no_db!(test_db().await);
+    let entity = format!("mrcustom_{}", Uuid::now_v7().simple());
+    let entity_id = insert_entity(&db, &entity).await;
+    for (name, kind) in [
+        ("price", FieldType::Currency),
+        ("price_currency", FieldType::Text),
+        ("renamed", FieldType::Text),
+        ("added", FieldType::Text),
+        ("added_price", FieldType::Currency),
+        ("added_price_currency", FieldType::Text),
+    ] {
+        sqlx::query(
+            r#"INSERT INTO attribute_info
+                   (id, entity_ref, logicalname, name, "type", is_sensitive, is_active, created_at, owner_layer)
+               VALUES ($1, $2, $3, $3, $4, false, true, NOW(), 'project')"#,
+        )
+        .bind(Uuid::now_v7())
+        .bind(entity_id)
+        .bind(name)
+        .bind(kind.to_int())
+        .execute(&db)
+        .await
+        .expect("insert throwaway attribute_info row");
+    }
+    let brought = |op: &str, field: &str, args: serde_json::Value| serde_json::json!({ "op": op, "target": { "entity": entity, "field": field }, "args": args });
+    let document = serde_json::json!({ "operations": [
+        brought("add_field", "note", serde_json::json!({})),
+        brought("add_field", "price", serde_json::json!({})),
+        brought("add_field", "before", serde_json::json!({})),
+        brought("rename_field", "before", serde_json::json!({ "new_name": "renamed" })),
+    ]});
+    sqlx::query(
+        "INSERT INTO changeset_apply \
+             (changeset_id, ref, layer, scope, seq, phase, checksum, document, plan, status, source, platform_version) \
+         VALUES ($1, 'product/test/0001', 'product', 'test', 1, 'expand', 'sha256:' || repeat('0', 64), $2, '{}', \
+                 'succeeded', 'boot', '0.0.0')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(&document)
+    .execute(&db)
+    .await
+    .expect("insert throwaway changeset_apply row");
+
+    let facts = fetch_schema_facts(&db, Some(&[entity_id]))
+        .await
+        .expect("the facts of the entity");
+    let mut custom: Vec<&str> = facts[&entity_id]
+        .fields
+        .iter()
+        .filter(|field| field.is_custom == Some(true))
+        .filter_map(|field| field.logicalname.as_deref())
+        .collect();
+    custom.sort_unstable();
+    assert_eq!(custom, ["added", "added_price"]);
 }
 
 /// TODO-026 (L-4): `apply_change_log` re-queries the deduped upsert set in one

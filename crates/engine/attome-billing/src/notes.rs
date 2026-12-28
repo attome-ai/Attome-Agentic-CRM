@@ -472,7 +472,10 @@ async fn uncredited(
         .filter(|(_, left)| *left > Decimal::ZERO)
         .collect();
     if left.is_empty() {
-        return Err(AppError::Conflict("the invoice is already fully credited"));
+        return Err(AppError::in_words(
+            "Everything on this invoice is credited already.",
+            "أُصدر إشعار دائن بكل ما في هذه الفاتورة من قبل.",
+        ));
     }
     Ok(left)
 }
@@ -555,7 +558,7 @@ impl attome_server::authz::PrivilegeKey for BillingCredit {
         (status = 401, description = "Missing or invalid credentials", body = attome_types::ErrorResponse),
         (status = 403, description = "Caller may not credit invoices", body = attome_types::ErrorResponse),
         (status = 404, description = "No such invoice", body = attome_types::ErrorResponse),
-        (status = 409, description = "The invoice is not issued, is itself a credit note, or is fully credited", body = attome_types::ErrorResponse),
+        (status = 409, description = "The invoice is not issued, or is itself a credit note", body = attome_types::ErrorResponse),
         (status = 422, description = "No reason, an unknown line, or more than is left on a line", body = attome_types::ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
@@ -627,8 +630,8 @@ pub(crate) async fn post_debit_note(
         (status = 401, description = "Missing or invalid credentials", body = attome_types::ErrorResponse),
         (status = 403, description = "Caller may not cancel invoices", body = attome_types::ErrorResponse),
         (status = 404, description = "No such invoice", body = attome_types::ErrorResponse),
-        (status = 409, description = "Not issued, already fully credited, or the series is being issued", body = attome_types::ErrorResponse),
-        (status = 422, description = "No reason", body = attome_types::ErrorResponse),
+        (status = 409, description = "Not issued, or the series is being issued", body = attome_types::ErrorResponse),
+        (status = 422, description = "No reason, or everything is credited already", body = attome_types::ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::BusinessEvent, attome_audit::AuditOperation::Create)])))),

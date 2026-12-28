@@ -136,7 +136,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
   line starts with the price of its product, and the totals follow as they are typed.
 - Quotes, orders and invoices have a button for each thing that can be done with them: send, accept, turn down, a new
   version, price again and make an order of a quote; confirm and cancel an order; issue, credit, cancel and a payment
-  link for an invoice. They are shown to whoever may use them, and also found with Ctrl+K.
+  link for an invoice. They are shown to whoever may use them, and also found with Ctrl+K. A bar under the name shows
+  how far a document is, from draft to accepted, fulfilled or paid.
+- The lists of deals, quotes, orders, invoices, products, accounts, contacts, leads, contracts, campaigns, assets and
+  work orders open with chosen columns: the customer, the amount in its currency, the days that count and whose it is.
+  For readers of both calendars a day stands there in the Gregorian one, and hovering shows both.
 - A currency is chosen from the deployment's list, its own first, and a new record about money starts in that one.
 - A payment link says whether it can be paid (`payable`), which needs a payment provider.
 - Sales representatives and their managers may take a line off a draft quote or order wherever they may change it.
@@ -1219,8 +1223,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
   what was typed there was silently replaced.
 - A credit note without lines credits everything still uncredited, and a debit note without lines starts empty.
 - Why a quote, an order or an invoice cannot be sent, confirmed or issued is said in the reader's language, also when
-  several records are saved together; the field it is about is named.
+  several records are saved together; the field it is about is named. Crediting or cancelling an invoice that is
+  credited already is such a refusal too (422, was 409).
 - Pricing a quote again and choosing a deal's primary quote are recorded in the audit log.
+- An amount in a list says its currency also where it is a plain number beside one, and a record without a number yet
+  goes by the name of its type instead of a dash.
 - Giving and taking away a role, "view as" and "act as", and resetting somebody's two-step sign-in ask for a fresh
   sign-in check where the server wants one; before, they only failed.
 - A refusal that names its reason (a role conflict, an address that is taken, somebody already viewed as) says

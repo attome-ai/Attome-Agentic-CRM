@@ -116,6 +116,8 @@ fn content_type(path: &Path) -> &'static str {
     {
         Some("html") => "text/html; charset=utf-8",
         Some("js" | "mjs") => "text/javascript; charset=utf-8",
+        // A browser compiles it while it arrives only with this type.
+        Some("wasm") => "application/wasm",
         Some("css") => "text/css; charset=utf-8",
         Some("json" | "map") => "application/json",
         Some("webmanifest") => "application/manifest+json",
@@ -487,6 +489,7 @@ mod tests {
             content_type(Path::new("index.HTML")),
             "text/html; charset=utf-8"
         );
+        assert_eq!(content_type(Path::new("part.wasm")), "application/wasm");
         assert_eq!(content_type(Path::new("blob")), "application/octet-stream");
     }
 

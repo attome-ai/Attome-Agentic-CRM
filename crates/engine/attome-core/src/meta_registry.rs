@@ -6,7 +6,7 @@
 //! module was once kept deliberately separate from were deleted under D-003
 //! once P1.2 moved `EngineState.entities` onto `EntityMetaRegistry`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use attome_cache::Store;
 use attome_db::DbPool;
@@ -409,8 +409,11 @@ pub struct SchemaField {
     pub lookup_entity_ln: Option<String>,
     pub lookup_display_field: Option<String>,
     pub options: Option<serde_json::Value>,
-    /// Added on this deployment (`owner_layer` is `project` or `customer`), so
-    /// no form that came with the product or an app has a place for it.
+    /// Added on this deployment, so no form that came with the product or an
+    /// app has a place for it. An app's fields are rows of the `project` layer
+    /// too; the changeset ledger says which ones an app brought. A money
+    /// field's companions (its currency, base amount and rate) are shown by
+    /// that field and are never custom themselves.
     #[serde(default)]
     pub is_custom: Option<bool>,
 }
@@ -529,7 +532,7 @@ impl EntityMetaRegistry {
     /// Conservative response guard for custom stored queries, which may not
     /// have a single entity scope from which to derive field sensitivity.
     /// Q15-T2: every field whose reads are gated ([`AttrInfo::is_read_gated`]).
-    pub fn sensitive_field_names(&self) -> std::collections::HashSet<&str> {
+    pub fn sensitive_field_names(&self) -> HashSet<&str> {
         self.by_logicalname
             .values()
             .flat_map(|entity| entity.attrs.iter())
@@ -762,7 +765,7 @@ pub async fn fetch_schema_facts(
         return Ok(HashMap::new());
     }
     let found: Vec<Uuid> = entities.iter().map(|(id, _)| *id).collect();
-    let rows: Vec<(Uuid, SchemaField)> = {
+    let mut rows: Vec<(Uuid, SchemaField)> = {
         #[derive(sqlx::FromRow)]
         struct Row {
             entity_ref: Uuid,
@@ -770,7 +773,14 @@ pub async fn fetch_schema_facts(
             field: SchemaField,
         }
         let rows: Vec<Row> = sqlx::query_as(&format!(
-            r#"SELECT a.entity_ref,
+            r#"WITH shipped AS MATERIALIZED (
+                   SELECT op->'target'->>'entity' AS entity,
+                          CASE op->>'op' WHEN 'rename_field' THEN op->'args'->>'new_name'
+                               ELSE op->'target'->>'field' END AS field
+                   FROM changeset_apply c, jsonb_array_elements(c.document->'operations') op
+                   WHERE c.layer IN ('platform', 'product')
+                     AND op->>'op' IN ('add_field', 'rename_field'))
+               SELECT a.entity_ref,
                       a.id,
                       a.logicalname,
                       a.name                     AS display_name,
@@ -780,8 +790,12 @@ pub async fn fetch_schema_facts(
                       lei.logicalname            AS lookup_entity_ln,
                       lei.primary_name_attribute AS lookup_display_field,
                       {OPTIONS_SQL}              AS options,
-                      a.owner_layer IN ('project', 'customer') AS is_custom
+                      a.owner_layer IN ('project', 'customer')
+                          AND NOT EXISTS (SELECT 1 FROM shipped s
+                                          WHERE s.entity = ei.logicalname
+                                            AND s.field = a.logicalname) AS is_custom
                FROM attribute_info a
+               JOIN entity_info ei ON ei.id = a.entity_ref
                LEFT JOIN entity_info lei ON lei.id = a.lookup_entity_ref
                WHERE a.entity_ref = ANY($1) AND (a.is_active IS NULL OR a.is_active = true)
                ORDER BY a.entity_ref, a.sort_order ASC, a.created_at ASC NULLS LAST, a.logicalname"#
@@ -792,6 +806,26 @@ pub async fn fetch_schema_facts(
         .map_err(AppError::internal)?;
         rows.into_iter().map(|r| (r.entity_ref, r.field)).collect()
     };
+    let companions: HashSet<(Uuid, String)> = rows
+        .iter()
+        .filter(|(_, field)| field.field_type_int == Some(crate::FieldType::Currency.to_int()))
+        .filter_map(|(entity, field)| Some((*entity, field.logicalname.as_deref()?)))
+        .flat_map(|(entity, money)| {
+            [
+                crate::money::companion(money),
+                crate::fx::base_field(money),
+                crate::fx::rate_field(money),
+            ]
+            .map(|companion| (entity, companion))
+        })
+        .collect();
+    for (entity, field) in &mut rows {
+        if let Some(name) = &field.logicalname
+            && companions.contains(&(*entity, name.clone()))
+        {
+            field.is_custom = Some(false);
+        }
+    }
     let mut schema: HashMap<Uuid, SchemaEntity> = entities
         .into_iter()
         .map(|(id, display_name)| {
