@@ -139,8 +139,9 @@ const faces = sortedWeights.map(w => {
   // woff2 only. Every browser this Angular 22 build targets supports it; the
   // eot/svg/ttf/woff entries upstream exist for IE and pre-2016 Safari and were
   // ~1.47 MB of emitted assets for the solid weight alone.
+  // `block`: until the font is there an icon is empty space. `swap` drew a box for each.
   return `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};`
-    + `font-display:swap;src:url(./fonts/${file}-subset.woff2?v=${fontCacheKey}) format("woff2")}`;
+    + `font-display:block;src:url(./fonts/${file}-subset.woff2?v=${fontCacheKey}) format("woff2")}`;
 }).join('\n');
 
 const rules = sortedIcons.map(n => `.${n}:before{content:"\\${defined.get(n)}"}`).join('\n');
