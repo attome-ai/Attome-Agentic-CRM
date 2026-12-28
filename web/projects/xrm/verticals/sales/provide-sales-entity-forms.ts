@@ -21,6 +21,9 @@ export function callListActions(): SelectionAction[] {
 }
 
 export function registerSalesEntityForms(registry: EntityRouteRegistry): void {
+  // Their forms come from the pack; what can be done with them does not.
+  registry.register('quote', { recordActions: () => import('./documents/quote-actions').then(m => m.quoteActions) });
+  registry.register('order', { recordActions: () => import('./documents/order-actions').then(m => m.orderActions) });
   registry.register('call_list', { selectionActions: callListActions() });
   registry.register('call_analysis', { loadFormComponent: () => import('./forms/call-analysis-form/call-analysis-form.component').then(m => m.CallAnalysisFormComponent) });
   registry.register('call_tracker', { loadFormComponent: () => import('./forms/call-tracker-form/call-tracker-form.component').then(m => m.CallTrackerFormComponent) });

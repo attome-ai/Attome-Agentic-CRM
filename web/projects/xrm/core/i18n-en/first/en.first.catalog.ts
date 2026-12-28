@@ -78,6 +78,7 @@ export const xrmEnFirst = {
       invalid: 'This value is not valid here.',
       too_long: 'This value is too long.',
       unknown_field: 'This field does not exist on this record.',
+      no_price: 'No price list has a price for this product. Type one.',
     },
     reload: 'Reload', reloading: 'Reloading…', unsaved: 'Leave without saving?',
     validationRequired: 'Complete the required fields before saving.',
@@ -100,7 +101,10 @@ export const xrmEnFirst = {
     // U14 — the shared record tabs (recordTabDefs / <xrm-record-tab-panels>).
     // U3/U6 (D-601) — the record timeline and history tabs.
     // D24-T11: sections the CRM pack's metadata forms show only when filled.
-    formSections: { companyDetails: 'Company details', profile: 'Profile' },
+    formSections: {
+      companyDetails: 'Company details', profile: 'Profile',
+      customerTerms: 'Customer and terms', customerDelivery: 'Customer and delivery', answer: 'The customer’s answer',
+    },
     tabs: {
       details: 'Details',
       documents: 'Documents', communications: 'Communications', notes: 'Notes', activities: 'Activities',
@@ -141,6 +145,21 @@ export const xrmEnFirst = {
     deleteAsk: 'Delete this record?',
     moreActions: 'More actions',
     addedFields: 'More fields',
+  },
+  // The lines of a document (@attome/xrm/core/entity/line-table), and what quotes, orders and invoices call theirs.
+  xrmLines: {
+    add: 'Add line', none: 'No lines yet.', actions: 'Actions', actionsOf: 'Actions for line {line}',
+    open: 'Open', change: 'Change', remove: 'Remove', removeLine: 'Remove line {line}',
+    // A box as it is read out, and a remark on one field of a line.
+    box: '{field}, line {line}', about: '{field}: {text}',
+    item: 'Type a product or a description', noItem: 'Choose a product or type a description.', noNumber: 'This is not a number.',
+    product: 'Product', productOrService: 'Product or service', quantity: 'Quantity', price: 'Unit price', discount: 'Discount', vat: 'VAT', total: 'Total',
+    vatKinds: { standard: 'Standard rate', reduced: 'Reduced rate', zero_rated: 'Zero-rated', exempt: 'Exempt', out_of_scope: 'Out of scope' },
+    subtotal: 'Subtotal', shipping: 'Shipping', vatSum: 'VAT',
+    quoteClosed: 'This quote is no longer a draft, so its lines stay as they are. Make a new version to change them.',
+    orderClosed: 'This order is no longer a draft, so its lines stay as they are.',
+    orderFromShop: 'This order was placed in a shop, so its lines stay as the customer ordered them.',
+    invoiceClosed: 'This invoice is no longer a draft, so its lines stay as they are. Correct it with a credit note or a debit note.',
   },
   // P9-T15: the scorecard view, metric catalogue and target spread.
   metricViews: {
@@ -2117,8 +2136,47 @@ export const xrmEnFirst = {
     },
   },
   invoiceForm: {
-    buyer: 'Buyer', amounts: 'Amounts', corrections: 'Corrections', document: 'Document and e-invoicing',
-    links: 'Links', tax: 'Tax', period: 'Service period', source: 'Source', rate: 'Rate',
+    lead: 'Saved as a draft until you issue it. The number and the dates are given when you issue it.', saveDraft: 'Save draft',
+    customerDates: 'Customer and dates', corrections: 'Corrections', payment: 'Payment', document: 'Document and e-invoicing', rate: 'Rate',
+    dueOn: 'Due {day} if you issue it today', dueAtOnce: 'Due on the day you issue it',
+  },
+  // What can be done with a quote, an order and an invoice: a button, then what it asks and what it says when it is done.
+  quoteActions: {
+    send: 'Send', sendAsk: 'Send this quote?', sendGo: 'Send',
+    sendText: 'You get an address to give the customer, where they can read the quote and accept or decline it. Its prices and lines no longer change after this.',
+    sent: 'The quote is sent.', needsApproval: 'The discount is more than you may give, so it needs an approval first. Press Send again once it is approved.',
+    customerPage: 'Customer link', link: 'Give the customer this address. They can read, accept or decline the quote there until {until}.',
+    expired: 'This quote has expired, so its page no longer opens for the customer. Make a new version to offer it again.',
+    order: 'Turn into order', orderText: 'An order needs the customer’s agreement. Who accepted the quote?', orderGo: 'Make the order',
+    markAccepted: 'Customer accepted', acceptAsk: 'The customer accepted', acceptText: 'The name stays with the quote.', acceptGo: 'Accept',
+    acceptedBy: 'Who accepted it', acceptedByNeeded: 'Write who accepted the quote.', accepted: 'The quote is accepted. It can become an order now.',
+    markDeclined: 'Customer declined', declineAsk: 'The customer declined', declineText: 'The quote is closed. A new version of it can still be made.',
+    declineWhy: 'Why, if you know', declineGo: 'Decline', declined: 'The quote is declined.',
+    newVersion: 'New version', reprice: 'Price again', repriced: 'The prices are worked out again.',
+    makePrimary: 'Make it the main quote', isPrimary: 'This is now the main quote of its opportunity.',
+  },
+  orderActions: {
+    confirm: 'Confirm order', confirmAsk: 'Confirm this order?', confirmText: 'Its prices and lines no longer change after this.',
+    confirmed: 'The order is confirmed.', confirmedWithInvoice: 'The order is confirmed. Its invoice is being prepared.',
+    cancel: 'Cancel order', keep: 'Keep it', cancelAsk: 'Cancel this order?', cancelled: 'The order is cancelled.',
+    cancelText: 'It stays in the list as cancelled and cannot be opened again. An invoice already made for it is not cancelled with it.',
+  },
+  invoiceActions: {
+    issue: 'Issue invoice', issueAsk: 'Issue this invoice?', issueGo: 'Issue invoice',
+    issueText: 'It gets its number and today’s date, and no longer changes after this. A mistake is corrected with a credit note or a debit note.',
+    issued: '{number} is issued.', issueWaits: 'This needs an approval first. The invoice is issued as soon as it is approved.',
+    convert: 'Make an invoice of it',
+    paymentLink: 'Payment link', payHere: 'Give the customer this address. They can pay there until {until}.',
+    notPayable: 'No payment provider is connected yet, so customers cannot pay online. An administrator can connect one.',
+    reason: 'Reason', reasonNeeded: 'Write a reason. It stays with the document.',
+    credit: 'Credit note', creditAsk: 'Make a credit note', creditGo: 'Make the credit note',
+    creditText: 'You get a draft with every line that is not credited yet. Take lines out or lower them before you issue it.',
+    debit: 'Debit note', debitAsk: 'Make a debit note', debitGo: 'Make the debit note', debitText: 'You get an empty draft, for what is charged on top of this invoice.',
+    writeOff: 'Write off', writeOffAsk: 'Write off what is still open', writeOffGo: 'Write off', writeOffText: 'The customer no longer owes {amount} of this invoice.',
+    writtenOff: '{amount} is written off.', writeOffWaits: 'This needs an approval first. The amount is written off as soon as it is approved.',
+    cancel: 'Cancel invoice', cancelAsk: 'Cancel this invoice', cancelGo: 'Cancel invoice',
+    cancelText: 'A credit note for everything that is not credited yet is issued at once.',
+    cancelled: 'The invoice is cancelled by credit note {number}.', cancelWaits: 'The credit note that cancels it needs an approval first. It is issued as soon as it is approved.',
   },
   oidcAdmin: {
     title: 'Sign-in providers',

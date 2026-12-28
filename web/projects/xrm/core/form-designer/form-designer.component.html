@@ -92,7 +92,7 @@
           }
           <div class="fd-stack">
             @for (section of shownSections(); track $index) {
-              <xrm-plan-section [heading]="section.heading" [columns]="section.columns" [fields]="section.fields" [lists]="section.lists" [entity]="entityName()" />
+              <xrm-plan-section [heading]="section.heading" [columns]="section.columns" [fields]="section.fields" [lists]="section.lists" [folded]="section.folded" [entity]="entityName()" />
             }
           </div>
         </form>

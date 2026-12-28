@@ -35,6 +35,8 @@ export const VERTICAL_ENTITY_MODULES: readonly VerticalEntityModule[] = [
   { load: () => import('@attome/xrm/verticals/crm'), register: 'registerCrmEntityForms', entities: ['account', 'contact', 'opportunity', 'lead'] },
   { load: () => import('@attome/xrm/verticals/finance'), register: 'registerFinanceEntityForms', entities: ['invoice'] },
   { load: () => import('@attome/xrm/verticals/billing'), register: 'registerBillingEntityForms', entities: ['region_tax_rate'] },
+  // Prices, VAT and totals of document lines; their forms come from their packs.
+  { load: () => import('@attome/xrm/verticals/lines'), register: 'registerDocumentLines', entities: ['quote_line', 'order_line', 'invoice_line'] },
   {
     load: () => import('@attome/xrm/verticals/human-resources'), register: 'registerHumanResourcesEntityForms',
     entities: ['performance_review'],
@@ -42,6 +44,8 @@ export const VERTICAL_ENTITY_MODULES: readonly VerticalEntityModule[] = [
   {
     load: () => import('@attome/xrm/verticals/sales'), register: 'registerSalesEntityForms',
     entities: [
+      // What can be done with them; their forms come from the pack.
+      'quote', 'order',
       'call_analysis', 'call_tracker', 'call_finding', 'call_scorecard', 'call_scorecard_answer',
       'call_comment', 'call_library', 'call_library_item', 'call_daily_aggregate',
       'points_model', 'points_rule', 'points_score',

@@ -7,6 +7,7 @@
  */
 export * from './field/field-checks';
 export * from './field/time-zones';
+export * from './field/currencies';
 export * from './field/file-icon';
 export * from './field/file-upload.service';
 export * from './list/bulk-job-runner.service';

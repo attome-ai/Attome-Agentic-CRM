@@ -172,7 +172,7 @@ export class CommandPaletteComponent {
           this.hits.set((answer.items ?? [])
             .filter(hit => !entityPrefix || entityMatchesPrefix(hit.entity_logicalname, entityPrefix))
             .slice(0, MAX_RECORDS));
-          this.closest.set(answer.relaxed && this.hits().length > 0);
+          this.closest.set(!!answer.relaxed && this.hits().length > 0);
           this.incomplete.set((answer.degraded ?? []).length > 0);
           this.state.set('done');
         },

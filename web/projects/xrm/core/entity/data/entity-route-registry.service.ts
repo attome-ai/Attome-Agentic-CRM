@@ -2,6 +2,7 @@ import { Injectable, Type, signal, untracked } from '@angular/core';
 import type { Observable } from 'rxjs';
 
 import type { LineRulesFactory } from './line-rules';
+import type { RecordActionsFactory } from './record-actions';
 
 /**
  * Something the records of one type can do that no other can, offered once
@@ -56,6 +57,8 @@ export interface EntityRouteOverride {
   loadFormComponent?: () => Promise<Type<unknown>>;
   /** The prices and sums of a type of document line, for the table that draws its lines on the document. */
   lines?: LineRulesFactory;
+  /** What can be done with one record beside changing its fields, imported when a record opens. */
+  recordActions?: () => Promise<RecordActionsFactory>;
   /** Extra bulk actions for this entity's selection toolbar. */
   selectionActions?: SelectionAction[];
   /**

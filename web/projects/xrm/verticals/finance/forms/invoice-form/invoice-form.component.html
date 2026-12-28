@@ -1,99 +1,39 @@
-<xrm-base-form [form]="this" [formGroup]="form()" idPrefix="invoice">
+<xrm-base-form [form]="this" [formGroup]="form()" idPrefix="invoice" [saveLabel]="billed() && draft() ? 'invoiceForm.saveDraft' : null">
+  @if (otherKind(); as kind) { <xrm-field-value xrmRecordMark data-testid="invoice-kind" [field]="kind" [value]="savedValues()['kind']" /> }
+  @if (billed() && draft()) { <p xrmHeaderMeta class="page-lead">{{ 'invoiceForm.lead' | translate }}</p> }
   <ng-template xrmTab="details">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'xrmForm.tabs.details' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['invoice_number', 'kind', 'status', 'payment_status', 'issued_date', 'due_date', 'supply_date', 'currency', 'fx_rate', 'payment_terms_days', 'series_key', 'language', 'amount']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
-    @if (fieldsIn(['account_ref', 'contact_ref', 'billing_address', 'buyer_vat_number']).length) {
-      <section class="xf-section">
-        <div class="xf-section-header">
-          <div class="xf-section-icon"><i class="las la-building"></i></div>
-          <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'invoiceForm.buyer' | translate }}</h2></div>
-        </div>
-        <div class="xf-section-body">
-          <div class="xf-grid-2">
-            @for (field of fieldsIn(['account_ref', 'contact_ref', 'billing_address', 'buyer_vat_number']); track field.id) {
-              <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-            }
-          </div>
-        </div>
-      </section>
-    }
-    @if (fieldsIn(['net_total', 'discount_total', 'vat_total', 'grand_total', 'paid_total', 'open_total', 'written_off_total']).length) {
-      <section class="xf-section">
-        <div class="xf-section-header">
-          <div class="xf-section-icon"><i class="las la-chart-bar"></i></div>
-          <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'invoiceForm.amounts' | translate }}</h2></div>
-        </div>
-        <div class="xf-section-body">
-          <div class="xf-grid-2">
-            @for (field of fieldsIn(['net_total', 'discount_total', 'vat_total', 'grand_total', 'paid_total', 'open_total', 'written_off_total']); track field.id) {
-              <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-            }
-          </div>
-        </div>
-      </section>
-    }
-    @if (fieldsIn(['original_invoice_ref', 'reason']).length) {
-      <section class="xf-section">
-        <div class="xf-section-header">
-          <div class="xf-section-icon"><i class="las la-undo"></i></div>
-          <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'invoiceForm.corrections' | translate }}</h2></div>
-        </div>
-        <div class="xf-section-body">
-          <div class="xf-grid-2">
-            @for (field of fieldsIn(['original_invoice_ref', 'reason']); track field.id) {
-              <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-            }
-          </div>
-        </div>
-      </section>
-    }
-    @if (fieldsIn(['document', 'einvoice_status', 'idempotency_key']).length) {
-      <section class="xf-section">
-        <div class="xf-section-header">
-          <div class="xf-section-icon"><i class="las la-file-pdf"></i></div>
-          <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'invoiceForm.document' | translate }}</h2></div>
-        </div>
-        <div class="xf-section-body">
-          <div class="xf-grid-2">
-            @for (field of fieldsIn(['document', 'einvoice_status', 'idempotency_key']); track field.id) {
-              <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-            }
-          </div>
-        </div>
-      </section>
-    }
-    @if (fieldsIn(['cost_center_ref', 'project_ref', 'source', 'external_system_id']).length) {
-      <section class="xf-section">
-        <div class="xf-section-header">
-          <div class="xf-section-icon"><i class="las la-link"></i></div>
-          <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'invoiceForm.links' | translate }}</h2></div>
-        </div>
-        <div class="xf-section-body">
-          <div class="xf-grid-2">
-            @for (field of fieldsIn(['cost_center_ref', 'project_ref', 'source', 'external_system_id']); track field.id) {
-              <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-            }
-          </div>
-        </div>
-      </section>
-    }
-    @if (einvoicePanel(); as m) {
-      <ng-container *ngComponentOutlet="m.EinvoiceStatusComponent; inputs: { invoiceId: id() }" />
-    }
-    @if (collectionsPanel(); as m) {
-      @if (id(); as invoiceId) {
-        <ng-container *ngComponentOutlet="m.AiCollectionsPanelComponent; inputs: { invoiceId, currency: recordValue()['currency'] }" />
+    @if (!billed()) {
+      <xrm-form-section [form]="this" heading="xrmForm.tabs.details" [names]="['invoice_number', 'status', 'issued_date', 'due_date', 'amount', 'project_ref', 'cost_center_ref']" />
+      <xrm-form-section folded [form]="this" heading="xrmForm.moreDetails" [names]="['source', 'external_system_id']" />
+    } @else {
+      @if (corrects()) {
+        <xrm-form-section [form]="this" heading="invoiceForm.corrections" [names]="['original_invoice_ref', 'reason']" />
+      }
+      @if (draft()) {
+        <xrm-form-section [form]="this" heading="invoiceForm.customerDates" [columns]="4" [hints]="hints()"
+                          [names]="['account_ref', 'supply_date', 'payment_terms_days', 'currency']" />
+      } @else {
+        <xrm-form-section [form]="this" heading="invoiceForm.customerDates" [columns]="4" [names]="['account_ref', 'issued_date', 'due_date', 'currency']" />
+      }
+      <xrm-plan-section [heading]="'xrmForm.tabs.lines' | translate" [fields]="[]" [lists]="lines()" [entity]="name()" [recordId]="id()" />
+      @if (!draft()) {
+        <xrm-form-section [form]="this" heading="invoiceForm.payment" [columns]="4" [names]="['payment_status', 'open_total', 'paid_total', 'written_off_total']" />
+      }
+      @if (einvoicePanel(); as m) {
+        <ng-container *ngComponentOutlet="m.EinvoiceStatusComponent; inputs: { invoiceId: id() }" />
+      }
+      @if (collectionsPanel(); as m) {
+        @if (id(); as invoiceId) {
+          <ng-container *ngComponentOutlet="m.AiCollectionsPanelComponent; inputs: { invoiceId, currency: recordValue()['currency'] }" />
+        }
+      }
+      @if (draft()) {
+        <xrm-form-section folded [form]="this" heading="xrmForm.moreDetails"
+                          [names]="['billing_address', 'buyer_vat_number', 'contact_ref', 'project_ref', 'cost_center_ref', 'language', 'kind', 'series_key', 'fx_rate']" />
+      } @else {
+        <xrm-form-section [form]="this" heading="invoiceForm.document" [names]="['document', 'einvoice_status']" />
+        <xrm-form-section folded [form]="this" heading="xrmForm.moreDetails"
+                          [names]="['billing_address', 'buyer_vat_number', 'contact_ref', 'project_ref', 'cost_center_ref', 'supply_date', 'payment_terms_days', 'language', 'series_key', 'fx_rate', 'external_system_id']" />
       }
     }
   </ng-template>

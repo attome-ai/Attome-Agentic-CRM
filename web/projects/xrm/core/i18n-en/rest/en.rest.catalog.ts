@@ -3399,6 +3399,8 @@ export const xrmEnRest = {
     when: 'Shown',
     whenAlways: 'Always',
     whenFilled: 'Only when something in it is filled in',
+    folded: 'Folded',
+    foldedHint: 'Its name alone shows until somebody opens it. For what is rarely needed.',
     required: 'Required',
     name: 'Name',
     nameArabic: 'Name in Arabic',

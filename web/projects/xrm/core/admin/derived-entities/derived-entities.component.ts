@@ -68,7 +68,7 @@ const NEW: DerivedEntityDef = { name: '', anchor: '', condition: '', mode: 'live
 
       <base-modal side wide testId="derived-form" [open]="draft() !== null" [heading]="(before() ? 'derivedEntitiesPage.editOne' : 'derivedEntitiesPage.new') | translate" (closed)="draft.set(null)">
         @if (draft(); as one) {
-          <form id="derived-form" class="field-stack" (submit)="$event.preventDefault(); save(one)">
+          <form id="derived-form" class="field-stack" (submit)="$event.preventDefault(); save()">
             <label class="field"><span>{{ 'derivedEntitiesPage.name' | translate }}</span>
               <input required dir="auto" data-part="name" [disabled]="before() !== null" [value]="one.name" (change)="set({ name: code($any($event.target).value) })" />
               <span class="hint">{{ 'derivedEntitiesPage.nameHint' | translate }}</span></label>
@@ -188,7 +188,9 @@ export class DerivedEntitiesComponent {
     this.ask(this.sdk.post<DerivedPreview>(`${DERIVED}/preview`, { body: { name: name || undefined, anchor, condition } }), seen => this.preview.set(seen));
   }
 
-  protected save({ name, anchor, condition, mode }: DerivedEntityDef): void {
+  protected save(): void {
+    // Enter tells the name and saves at once, before the page has drawn the name.
+    const { name, anchor, condition, mode } = this.draft() ?? NEW;
     if (!name || !anchor || !condition.trim()) { this.fault.set(this.say('missing')); return; }
     this.ask(this.sdk.put<DerivedEntityDef>(at(DERIVED, name), { body: { anchor, condition, mode } }), () => {
       this.draft.set(null);

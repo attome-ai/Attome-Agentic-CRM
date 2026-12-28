@@ -1,0 +1,33 @@
+:host { display: block; }
+.line-closed { display: flex; align-items: center; gap: .5rem; margin-block-end: .75rem; }
+
+/* What a line is about takes the room its numbers leave. */
+.line-about { inline-size: 45%; min-inline-size: 14rem; }
+.line-no { inline-size: 2.5rem; color: var(--color-text-secondary); font-weight: 400; }
+.line-strong { font-weight: 600; }
+.line-words { display: block; overflow-wrap: anywhere; }
+.line-blank { color: var(--color-text-secondary); font-weight: 400; }
+
+/* Boxes stand closer together than words do. */
+td[data-box]:not([data-box='none']) { padding-inline: .375rem; }
+td[data-box='number'] { inline-size: 9.5rem; min-inline-size: 6.5rem; }
+td[data-box='choice'] { min-inline-size: 7rem; }
+td[data-box] :is(select, input:not([type='checkbox'])) { inline-size: 100%; }
+
+/* What is said about a line belongs to it. */
+tr:has(+ .line-notes) > * { border-block-end: 0; padding-block-end: .125rem; }
+.line-notes > td { padding-block-start: 0; padding-inline-start: 3rem; font-weight: 400; }
+.line-notes p { margin: 0; }
+
+.line-sums { margin-block-start: 1rem; margin-inline-start: auto; }
+
+/* On a phone every line is a card that begins with what it is about. */
+@media (max-width: 720px) {
+  .line-about { inline-size: auto; min-inline-size: 0; }
+  tbody .line-no { display: none; }
+  td.line-about { display: block; padding-block-end: .375rem; font-weight: 600; text-align: start; }
+  td.line-about::before, .line-notes > td::before { content: none; }
+  td[data-box='number'], td[data-box='choice'] { inline-size: auto; }
+  td[data-box]:not(.line-about) > :is(base-amount, xrm-record-picker, select, input:not([type='checkbox'])) { flex: 0 1 11rem; }
+  .line-notes > td { display: block; padding-inline-start: 0; text-align: start; }
+}

@@ -51,6 +51,11 @@
       </div>
       <div class="page-actions">
         <ng-content select="[xrmHeaderActions]" />
+        @for (action of actions.beside(); track action.key) {
+          <button type="button" class="btn" [class.btn-danger]="action.danger" [attr.data-action]="action.key" [disabled]="!!actions.running()" (click)="actions.run(action)">
+            <i [class]="actions.running() === action.key ? 'las la-circle-notch spin' : action.icon" aria-hidden="true"></i>{{ action.labelKey | translate }}
+          </button>
+        }
         @if (changeable()) {
           @if (f.reading()) {
             <button #editButton type="button" class="btn" data-testid="entity-edit" (click)="edit()">
@@ -61,17 +66,27 @@
           }
           <!-- A form of its own may have something to save that is no field (a provider's key), also while its fields are only read. -->
           @if (!f.reading() || f.canSave()) {
-            <button type="submit" class="btn-primary" data-testid="entity-edit-submit" [attr.form]="formId()" [disabled]="!f.canSave() || saveDisabled()">
+            <button type="submit" [class]="actions.main() ? 'btn' : 'btn-primary'" data-testid="entity-edit-submit" [attr.form]="formId()" [disabled]="!f.canSave() || saveDisabled()">
               @if (f.saving()) { <i class="las la-circle-notch spin" aria-hidden="true"></i>{{ 'xrmForm.saving' | translate }} }
               @else { {{ (saveLabel() ?? 'xrmForm.save') | translate }} }
             </button>
           }
+        }
+        @if (actions.main(); as action) {
+          <button type="button" class="btn-primary" [attr.data-action]="action.key" [disabled]="!!actions.running() || f.saving()" (click)="actions.run(action)">
+            <i [class]="actions.running() === action.key ? 'las la-circle-notch spin' : action.icon" aria-hidden="true"></i>{{ action.labelKey | translate }}
+          </button>
         }
         @if (f.id(); as id) {
           <xrm-record-tools [entity]="f.name()" [recordId]="id" [fields]="schema.fields" [values]="f.savedValues()" [copyable]="copyable()"
                             [assignable]="!readOnly()" [deletable]="!readOnly() && f.canDelete()" [busy]="f.duplicating() || f.deleting()"
                             (duplicate)="f.duplicate()" (remove)="f.remove()" (changed)="readAgain()" (said)="outcome.set($event)">
             <ng-content select="[xrmMoreActions]" />
+            @for (action of actions.inMenu(); track action.key) {
+              <button type="button" role="menuitem" [class.danger]="action.danger" [attr.data-action]="action.key" [disabled]="!!actions.running()" (click)="actions.run(action)">
+                <i [class]="action.icon" aria-hidden="true"></i>{{ action.labelKey | translate }}
+              </button>
+            }
           </xrm-record-tools>
         }
       </div>
@@ -85,7 +100,10 @@
     @if (outcome(); as result) {
       <div class="notice" data-testid="record-outcome" [attr.data-tone]="result.tone" [attr.role]="result.tone === 'danger' ? 'alert' : 'status'">
         <i [class]="icons[result.tone]" aria-hidden="true"></i>
-        <p>{{ result.text }}</p>
+        <p>
+          {{ result.text }}
+          @if (result.link; as link) { <span class="outcome-link"><a target="_blank" rel="noopener" dir="ltr" [href]="link">{{ link }}</a><base-copy [text]="link" /></span> }
+        </p>
         <button type="button" class="icon-btn" [attr.aria-label]="'ui.close' | translate" (click)="outcome.set(null)"><i class="las la-times" aria-hidden="true"></i></button>
       </div>
     }

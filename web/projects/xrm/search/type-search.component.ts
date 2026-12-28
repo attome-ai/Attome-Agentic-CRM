@@ -34,7 +34,7 @@ const draftOf = ({ enabled, boost, max_age_days, document_embedding, image_embed
       @if (kept.error() ?? schema.error(); as error) {
         <base-message kind="error" [text]="error" />
       } @else if (draft(); as now) {
-        <form id="type-search" class="field-stack" (submit)="$event.preventDefault(); save(now)">
+        <form id="type-search" class="field-stack" (submit)="$event.preventDefault(); save()">
           <div class="field">
             <label class="checkbox-row"><input type="checkbox" role="switch" data-testid="type-found" [checked]="now.found" (change)="change({ found: $any($event.target).checked })" />{{ 'searchSettings.found' | translate }}</label>
             <span class="hint">{{ 'searchSettings.foundHint' | translate }}</span>
@@ -97,9 +97,9 @@ export class TypeSearchComponent {
   }
 
   /** The server replaces all settings of the type, so what is not shown here is sent back as it was. */
-  protected async save(now: Draft): Promise<void> {
-    const stored = this.stored();
-    if (!stored || !this.valid()) return;
+  protected async save(): Promise<void> {
+    const [stored, now] = [this.stored(), this.draft()];
+    if (!stored || !now || !this.valid()) return;
     const weights = new Map(stored.attributes.map(({ attribute, weight }) => [attribute, weight]));
     const known = new Set(this.schema.value()?.fields.map(({ name }) => name));
     const done = await this.work().run(this.service.saveSettings(this.entity(), {

@@ -29,6 +29,7 @@ export interface FormPlanSection {
   columns?: number;
   /** D24-T11: `any_filled`: shown only while one of its fields has a value. */
   visible_when?: 'any_filled';
+  folded?: boolean;
   fields:   FormPlanField[];
 }
 

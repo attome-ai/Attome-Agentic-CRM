@@ -48,11 +48,14 @@ export class CurrencyService {
 
   private readonly listSignal = signal<CurrencyInfo[]>(FALLBACK);
   private readonly baseSignal = signal<string>('USD');
+  private readonly knownSignal = signal(false);
 
   /** Every currency, by code. */
   readonly currencies = this.listSignal.asReadonly();
   /** The deployment's base currency. */
   readonly baseCurrency = this.baseSignal.asReadonly();
+  /** Whether that is the deployment's own answer, not the built-in list's guess. */
+  readonly known = this.knownSignal.asReadonly();
 
   constructor() {
     const { http, config } = this;
@@ -69,7 +72,9 @@ export class CurrencyService {
             if (!list) return;
             this.listSignal.set(list);
             const base = list.find(c => c.is_base);
-            if (base) this.baseSignal.set(base.code);
+            if (!base) return;
+            this.baseSignal.set(base.code);
+            this.knownSignal.set(true);
           },
           error: () => { /* keep the built-in list */ },
         });

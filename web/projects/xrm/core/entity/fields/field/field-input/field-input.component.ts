@@ -17,7 +17,7 @@ import {
 import { TextKind, isLongText, targetOf, textKind } from '@attome/xrm/core/entity/data';
 import { AnyRecordPickerComponent, RecordPickerComponent, type RecordRef } from '@attome/xrm/core/entity/pickers';
 import { XRM_FIELD_POLICY } from '@attome/xrm/core/entity/rules';
-import { checkFailure, holdsTimeZone, timeZoneOptions } from '@attome/xrm/core/entity/shared';
+import { checkFailure, holdsCurrency, holdsTimeZone, timeZoneOptions } from '@attome/xrm/core/entity/shared';
 import { RecordNames } from '@attome/xrm/core/shipped-names';
 import { AttachmentComponent } from '../attachment/attachment.component';
 import { FieldHistoryComponent } from '../field-history/field-history.component';
@@ -86,6 +86,15 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   /** A time zone is chosen from the browser's list of them. */
   readonly zone = computed(() => holdsTimeZone(this.field()));
   readonly zones = timeZoneOptions();
+  /** A currency is chosen from the deployment's list, its own first. */
+  readonly ofCurrency = computed(() => holdsCurrency(this.field()));
+  readonly currencyChoices = computed<ComboOption[]>(() => {
+    if (!this.ofCurrency()) return [];
+    const names = new Intl.DisplayNames([this.lang.intlLocale()], { type: 'currency' });
+    const own = this.currency.baseCurrency();
+    return this.currencies().map(({ code }) => ({ value: code, label: `${code}, ${names.of(code) ?? code}` }))
+      .sort((one, other) => Number(other.value === own) - Number(one.value === own));
+  });
 
   // ── What this person may do with it ───────────────────────────────────────
   // Provided by the enclosing `<xrm-base-form>`; absent outside one. Only what
@@ -547,8 +556,11 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   /** Whether the amount's currency can be picked here. */
   hasCurrencyPicker(): boolean { return this.moneyCompanion('_currency') !== null; }
 
-  /** The amount's currency: its own, else the base currency. */
-  currencyCode(): string { return this.currencyCodeValue() || this.currency.baseCurrency(); }
+  /** The amount's currency: its own, or the record's when it has none of its own to choose; else the base currency. */
+  currencyCode(): string {
+    const ofRecord = this.hasCurrencyPicker() ? null : this.row()?.['currency'];
+    return this.currencyCodeValue() || (typeof ofRecord === 'string' && ofRecord) || this.currency.baseCurrency();
+  }
 
   currencyDecimals(): number { return this.currency.decimals(this.currencyCode()); }
 

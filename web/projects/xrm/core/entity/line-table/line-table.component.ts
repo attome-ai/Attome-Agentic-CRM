@@ -6,7 +6,7 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { CurrencyService, LangService, LocalFormat, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
-import { AmountComponent, MenuComponent, MessageComponent } from '@attome/base/ui';
+import { AmountComponent, MenuComponent, MessageComponent, parseAmount } from '@attome/base/ui';
 import { choiceText } from '@attome/xrm';
 import type { ChoiceOptions } from '@attome/xrm';
 import { AccessService } from '@attome/xrm/core/access/data';
@@ -56,6 +56,7 @@ interface DrawnLine {
   ],
   templateUrl: './line-table.component.html',
   styleUrl: './line-table.component.css',
+  host: { '(keydown.enter)': 'down($event)' },
 })
 export class LineTableComponent implements SavedWithRecord {
   private readonly store = inject(LineStore);
@@ -133,8 +134,10 @@ export class LineTableComponent implements SavedWithRecord {
   /** Why the lines no longer change, for somebody who is changing the record. */
   protected readonly closed = computed(() => this.editable() && !this.page()?.reading() ? this.rules()?.closed() ?? null : null);
   protected readonly typing = computed(() => this.editable() && !this.page()?.reading() && !this.rules()?.closed());
+  /** Whoever draws the table asks what it can do before it has been given its list. */
+  private readonly begun = signal(false);
   /** Reading the record, somebody may still start with a line. */
-  readonly canAdd = computed(() => this.editable() && !!this.page()?.reading() && !this.rules()?.closed() && !this.waiting() && !this.error());
+  readonly canAdd = computed(() => this.begun() && this.editable() && !!this.page()?.reading() && !this.rules()?.closed() && !this.waiting() && !this.error());
 
   // ── What is drawn ─────────────────────────────────────────────────────────
 
@@ -167,6 +170,7 @@ export class LineTableComponent implements SavedWithRecord {
 
   constructor() {
     this.gone$.onDestroy(() => this.forgetQuestions());
+    effect(() => { this.list(); untracked(() => this.begun.set(true)); });
     // What the lines' type knows about itself comes with the code of its module.
     effect(() => {
       const { entity } = this.list();
@@ -219,7 +223,7 @@ export class LineTableComponent implements SavedWithRecord {
   protected shown(column: LineTableColumn, now: RecordValues): string {
     const own = column.own.text?.(now);
     if (own) return own;
-    const value = now[column.name];
+    const value = column.own.value ? column.own.value(now) : now[column.name];
     if (column.money) return this.amount(value);
     return this.text.of(value, column.shape, { ...now, currency: this.currency() });
   }
@@ -247,11 +251,16 @@ export class LineTableComponent implements SavedWithRecord {
   }
 
   protected choices(column: LineTableColumn, now: RecordValues): readonly { value: string; label: string }[] {
+    const chosen = this.textIn(now[column.name]);
+    const nothing = { value: '', label: '' };
     const own = column.own.choices?.(now);
-    if (own) return own;
+    if (own) return chosen ? own : [nothing, ...own];
     const options = column.field.options as ChoiceOptions | null;
-    const all = (options?.choices ?? []).map(value => ({ value, label: choiceText(value, options?.option_labels, this.lang.current()) }));
-    return column.required && !isEmptyFieldValue(now[column.name]) ? all : [{ value: '', label: '' }, ...all];
+    const label = (value: string) => ({ value, label: choiceText(value, options?.option_labels, this.lang.current()) });
+    const all = options?.choices ?? [];
+    // One that can no longer be chosen stays where it was chosen before.
+    const offered = (chosen && !all.includes(chosen) ? [...all, chosen] : all).map(label);
+    return column.required && chosen ? offered : [nothing, ...offered];
   }
 
   /** What is wrong with a line, and what the server could not fill in. */
@@ -300,13 +309,17 @@ export class LineTableComponent implements SavedWithRecord {
     this.goTo(row.key);
   }
 
-  protected set(row: LineRow, values: RecordValues): void {
+  private set(row: LineRow, values: RecordValues): void {
     const { begins, known } = this.rules() ?? {};
-    const another = !!known && known.field in values && values[known.field] !== row.now[known.field];
-    const next = typedIn(row, values, begins, another ? known.fills : []);
+    const other = known ? values[known.field] : null;
+    const another = !isEmptyFieldValue(other) && other !== row.now[known!.field];
+    const next = typedIn(row, values, begins, another ? known!.fills : []);
     this.replace(next);
-    if (known && (another || known.also.some(name => name in values))) this.ask(next);
+    if (another || known?.also.some(name => name in values)) this.ask(next);
   }
+
+  /** What one box holds now. */
+  protected put(row: LineRow, column: LineTableColumn, value: unknown): void { this.set(row, { [column.name]: value }); }
 
   protected takeItem(row: LineRow, column: LineTableColumn, item: LineItem): void {
     this.writing.set(false);
@@ -376,24 +389,30 @@ export class LineTableComponent implements SavedWithRecord {
     // What stands in the box somebody is typing in counts once the box is left.
     const box = document.activeElement;
     if (box instanceof HTMLElement && this.host.contains(box)) box.blur();
-    const misread = new Set([...this.host.querySelectorAll('[data-box="number"]:has([aria-invalid="true"])')]
-      .map(cell => `${cell.closest('[data-key]')?.getAttribute('data-key')} ${cell.getAttribute('data-field')}`));
+    // A line keeps its last number while its box holds something that is none, so only the box knows.
+    const misread = new Set([...this.host.querySelectorAll<HTMLInputElement>('[data-box="number"] [aria-invalid="true"]')]
+      .filter(one => parseAmount(one.value) === undefined)
+      .map(one => `${one.closest('[data-key]')?.getAttribute('data-key')} ${one.closest('[data-field]')?.getAttribute('data-field')}`));
     let first: number | null = null;
-    this.rows.update(rows => rows.map(row => {
-      const faults = isChanged(row) || !isBlank(row) ? this.faultsOf(row, misread) : {};
+    const checked = (row: LineRow): LineRow => {
+      const faults = this.faultsOf(row, misread);
       if (Object.keys(faults).length) first ??= row.key;
       return { ...row, faults };
-    }));
+    };
+    this.rows.update(rows => rows.map(checked));
+    this.blank.update(checked);
     if (first !== null) this.goTo(first, '[aria-invalid="true"]');
     return first === null;
   }
 
   private faultsOf(row: LineRow, misread: ReadonlySet<string>): Record<string, string> {
     const faults: Record<string, string> = {};
+    // A line nobody touched was good enough when it was stored.
+    const asked = isChanged(row);
     for (const column of this.columns()) {
       const { name, words } = column;
-      if (misread.has(`${row.key} ${name}`) && isEmptyFieldValue(row.now[name])) faults[name] = this.lang.translate('xrmLines.noNumber');
-      else if (column.box === 'none') continue;
+      if (misread.has(`${row.key} ${name}`)) faults[name] = this.lang.translate('xrmLines.noNumber');
+      else if (!asked || column.box === 'none') continue;
       else if (words && isEmptyFieldValue(row.now[name]) && isEmptyFieldValue(row.now[words])) faults[name] = this.lang.translate('xrmLines.noItem');
       else if (row.missing[name] && isEmptyFieldValue(row.now[name])) faults[name] = this.refusal(row.missing[name]);
       else if (column.required && isEmptyFieldValue(row.now[name])) faults[name] = this.refusal('required');

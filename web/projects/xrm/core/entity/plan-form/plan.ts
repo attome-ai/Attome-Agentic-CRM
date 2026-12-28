@@ -27,6 +27,12 @@ export interface PlanRelated extends Partial<Labelled> {
   entity: string;
   /** The field of theirs that holds the form's record. */
   via: string;
+  /** The fields that are its columns: with them it is a table on the form, the lines of a quote. */
+  fields?: string[];
+  /** This person types in that table, and it is saved with the record. */
+  editable?: boolean;
+  /** The record's own fields that stand under the table: what its lines come to. */
+  totals?: string[];
   // Without a label it is called what the record type is called.
 }
 
@@ -36,6 +42,8 @@ export interface PlanSection extends Labelled {
   columns?: number;
   /** D24-T11: `any_filled`: shown only while one of its fields has a value. */
   visible_when?: 'any_filled';
+  /** Its name alone shows until somebody opens it. */
+  folded?: boolean;
   fields: PlanField[];
   /** The lists under its fields. */
   related?: PlanRelated[];

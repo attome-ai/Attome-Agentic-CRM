@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { of, Subject, throwError } from 'rxjs';
+import { Subject, defer, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityRecord, EntitySchema } from '@attome/xrm';
 import { Announcer, LangService } from '@attome/base';
@@ -413,6 +413,109 @@ describe('EngineFormBase — submit button state', () => {
 });
 
 // D-789 section 5 / D-791 rule 6 — business-rule policies applied live.
+describe('what is saved with a record without being a field of it', () => {
+  let calls: string[];
+  let svc: Record<'getSchema' | 'get' | 'update' | 'create', ReturnType<typeof vi.fn>>;
+  const navigate = vi.fn();
+
+  beforeEach(() => {
+    calls = [];
+    navigate.mockReset();
+    const said = (what: string, answer: unknown) => vi.fn(() => { calls.push(what); return of(answer); });
+    svc = {
+      getSchema: vi.fn(() => of(SCHEMA)), get: vi.fn(() => of(record('before', 3))),
+      update: said('update', record('after', 4)), create: said('create', { ...record('created', 0), id: 'rec-2' }),
+    };
+    TestBed.configureTestingModule({ imports: [TestFormComponent], providers: [
+      ...pageProviders({}),
+      { provide: EntityService, useValue: svc },
+      { provide: Router, useValue: { navigate, url: '/', parseUrl: () => ({ queryParamMap: { get: () => null } }) } },
+      { provide: LangService, useValue: words },
+      { provide: Announcer, useValue: announcer },
+      { provide: DialogService, useValue: { confirm: () => Promise.resolve(true) } },
+    ] });
+  });
+
+  /** The lines of a document, as far as its page knows them. */
+  function open(id: string | null, answers: { fits?: boolean; refused?: string } = {}) {
+    const changed = signal(true);
+    const part = {
+      changed, fits: () => answers.fits ?? true, undo: vi.fn(() => changed.set(false)),
+      save: vi.fn((record: string) => defer(() => {
+        calls.push(`part of ${record}`);
+        if (answers.refused) return throwError(() => ({ kind: 'validation', status: 422, message: answers.refused }));
+        changed.set(false);
+        return of(null);
+      })),
+    };
+    const fixture = TestBed.createComponent(TestFormComponent);
+    fixture.componentRef.setInput('name', 'user_account');
+    fixture.componentRef.setInput('id', id);
+    fixture.detectChanges();
+    const form = fixture.componentInstance;
+    const stop = form.saveWith(part);
+    form.edit();
+    return { form, part, changed, stop, type: () => { const field = form.form().get('user_name')!; field.markAsDirty(); field.setValue('typed'); } };
+  }
+
+  it('is stored after the record, and only then is all of it saved', () => {
+    const { form, type } = open('rec-1');
+    type();
+    expect(form.unsaved()).toBe(true);
+    form.save();
+    expect(calls).toEqual(['update', 'part of rec-1']);
+    expect([form.justSaved(), form.unsaved(), form.reading()]).toEqual([true, false, true]);
+  });
+
+  it('is stored alone when the record itself is as it was', () => {
+    const { form } = open('rec-1');
+    expect([form.dirty(), form.canSave()]).toEqual([false, true]);
+    form.save();
+    expect(calls).toEqual(['part of rec-1']);
+    expect(form.reading()).toBe(true);
+  });
+
+  it('keeps the record from being sent while something is wrong with it', () => {
+    const { form, type } = open('rec-1', { fits: false });
+    type();
+    form.save();
+    expect(calls).toEqual([]);
+    expect(form.validationError()).toBe(true);
+  });
+
+  it('stays open when it is refused, with a new record at its own address', () => {
+    const { form, part } = open(null, { refused: 'No price.' });
+    form.save();
+    expect(calls).toEqual(['create', 'part of rec-2']);
+    expect(navigate).toHaveBeenCalledWith(['/xrm', 'entity', 'user_account', 'form'], { queryParams: { id: 'rec-2' } });
+    expect([form.error(), form.justSaved(), form.dirty(), part.changed()]).toEqual(['No price.', false, false, true]);
+  });
+
+  it('goes back to what is stored when somebody stops editing', async () => {
+    const { form, part } = open('rec-1');
+    await form.stopEditing();
+    expect(part.undo).toHaveBeenCalledOnce();
+    expect(form.reading()).toBe(true);
+  });
+
+  it('is forgotten once it has left the page', () => {
+    const { form, stop } = open('rec-1');
+    stop();
+    expect([form.unsaved(), form.canSave()]).toEqual([false, false]);
+  });
+
+  it('reads the record again only while nobody changes it', () => {
+    const { form, changed } = open('rec-1');
+    svc.get.mockClear();
+    form.refresh();
+    expect(svc.get).not.toHaveBeenCalled();
+    changed.set(false);
+    form.editing.set(false);
+    form.refresh();
+    expect(svc.get).toHaveBeenCalledOnce();
+  });
+});
+
 describe('EngineFormBase — business rules (D-789)', () => {
   const RULE_SCHEMA = {
     id: 'e2',

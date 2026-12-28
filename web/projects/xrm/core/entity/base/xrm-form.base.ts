@@ -5,7 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import {
-  Announcer, ApiError, CommandRegistry, LangService, MetadataVersion, RulesEvaluatorService, VersionConflictState,
+  Announcer, ApiError, CommandRegistry, CurrencyService, LangService, MetadataVersion, RulesEvaluatorService, VersionConflictState,
 } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { DeviceSecurityService, NativeService } from '@attome/base/native';
@@ -23,7 +23,7 @@ import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/fiel
 import { DuplicatesService } from '@attome/xrm/core/admin/data';
 import { DuplicateNotice, duplicateWarningsOf } from '@attome/xrm/core/entity/data';
 import { ConflictChoices } from '@attome/xrm/core/entity/kit';
-import { fieldValidators, holdsTimeZone, timeZoneValidator } from '@attome/xrm/core/entity/shared';
+import { fieldValidators, holdsCurrency, holdsTimeZone, timeZoneValidator } from '@attome/xrm/core/entity/shared';
 import { actionAllowed } from '@attome/xrm/core/entity/kit';
 import { RecordNames } from '@attome/xrm/core/shipped-names';
 
@@ -381,6 +381,18 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
     });
   }
 
+  /** A new record about money starts in the company's own currency; a default its type sets counts more. */
+  private startInOwnCurrency(fg: FormGroup): void {
+    const control = holdsCurrency(this.schemaField('currency')) ? fg.get('currency') : null;
+    if (!control) return;
+    const currencies = this.formInjector.get(CurrencyService);
+    const waiting = effect(() => {
+      if (!currencies.known()) return;
+      waiting.destroy();
+      untracked(() => { if (control.pristine && !control.value) control.setValue(currencies.baseCurrency()); });
+    }, { injector: this.formInjector });
+  }
+
   private applyAllowedValues(fg: FormGroup, allowed: ReadonlyMap<string, readonly string[]>): void {
     if (!fg.dirty && this.id()) return;
     for (const [field, values] of allowed) {
@@ -632,7 +644,7 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
    * whose entity service cannot answer (a form test's stub) keeps the blanks.
    */
   private applyDefaults(fg: FormGroup): void {
-    if (typeof this.svc.newDefaults !== 'function') return;
+    if (typeof this.svc.newDefaults !== 'function') { this.startInOwnCurrency(fg); return; }
     this.svc.newDefaults(this.entityLogicalName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: values => {
         for (const [field, value] of Object.entries(values)) {
@@ -641,8 +653,9 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
             control.setValue(value);
           }
         }
+        this.startInOwnCurrency(fg);
       },
-      error: () => undefined,
+      error: () => this.startInOwnCurrency(fg),
     });
   }
 
@@ -912,6 +925,34 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
   /** The page is moving to the address of the record it has just made: nobody leaves it. */
   private takingAddress = false;
 
+  /** Whoever goes on with the record once it is saved. */
+  private whenSaved: ((id: string | null) => void) | null = null;
+
+  /**
+   * Saves what is typed for something that is done with the stored record
+   * next. Answers with its id, or null when it could not be saved, which the
+   * page then says itself.
+   */
+  saveFirst(): Promise<string | null> {
+    const id = this.id();
+    if (id && !this.unsaved()) {
+      this.editing.set(false);
+      return Promise.resolve(id);
+    }
+    return new Promise(resolve => {
+      this.goOn(null);
+      this.whenSaved = resolve;
+      this.save();
+    });
+  }
+
+  /** The save that `saveFirst` waits for is over: the record's id, or null when it was refused. */
+  protected goOn(id: string | null): void {
+    const next = this.whenSaved;
+    this.whenSaved = null;
+    next?.(id);
+  }
+
   /** Turns the values of a saved record into fields, at once: whoever calls this may set one next. */
   edit(): void {
     if (this.viewOnly()) return;
@@ -1012,13 +1053,14 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
 
   save(duplicateReason?: string, takeTheirs: readonly string[] = []): void {
     const fg = this.form();
-    if (!this.canSave()) return;
+    if (!this.canSave()) { this.goOn(null); return; }
     // Every part says what is wrong with it, so that all of it shows at once.
     const wrong = this.parts().filter(part => !part.fits());
     if (fg.invalid || wrong.length) {
       fg.markAllAsTouched();
       this.validationError.set(true);
       this.announcer.announce(this.formInjector.get(LangService).translate('errors.validation'), 'assertive');
+      this.goOn(null);
       return;
     }
     this.validationError.set(false);
@@ -1073,6 +1115,7 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
       },
       error: (e: ApiError) => {
         this.completeSave();
+        this.goOn(null);
         // Preserve the user's in-progress edits — never overwrite the form on
         // a version conflict; the operator chooses when to discard them via
         // `reload()`.
@@ -1113,9 +1156,11 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
       complete: () => {
         this.completeSave();
         this.onSaved(record);
+        this.goOn(record.id);
       },
       error: (e: ApiError) => {
         this.completeSave();
+        this.goOn(null);
         this.recordStored(record);
         this.error.set(this.lang.errorText(e));
         this.announcer.announce(this.lang.errorText(e), 'assertive');

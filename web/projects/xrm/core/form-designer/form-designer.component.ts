@@ -195,6 +195,7 @@ export class FormDesignerComponent {
     return [
       this.lang.translate('formDesigner.columnsOf', { count: columns }),
       ...(node.props?.['when'] === 'any_filled' ? [this.lang.translate('formDesigner.whenFilled')] : []),
+      ...(node.props?.['folded'] ? [this.lang.translate('formDesigner.folded')] : []),
     ].join(' · ');
   }
 
@@ -294,6 +295,7 @@ export class FormDesignerComponent {
       ...fields,
       { key: 'columns', label: say('columns'), kind: 'choice', choices: Array.from({ length: MOST_COLUMNS }, (_, i) => ({ value: i + 1, label: say('columnsOf', { count: i + 1 }) })) },
       { key: 'when', label: say('when'), kind: 'choice', choices: [{ value: 'always', label: say('whenAlways') }, { value: 'any_filled', label: say('whenFilled') }] },
+      { key: 'folded', label: say('folded'), kind: 'switch', hint: say('foldedHint') },
     ];
   });
 
@@ -357,6 +359,7 @@ export class FormDesignerComponent {
     return sections.map(section => ({
       heading: this.partName(section),
       columns: Number(section.props?.['columns'] ?? 1),
+      folded: !!section.props?.['folded'],
       fields: (section.children ?? []).flatMap(part => fields.get(part.attribute ?? '') ?? []),
       lists: (section.children ?? []).flatMap((part): PlanRelated[] => {
         const link = part.type === 'related' ? this.linkOf(part) : undefined;

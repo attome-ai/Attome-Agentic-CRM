@@ -133,6 +133,31 @@ describe('PlanFormComponent (A12-T5)', () => {
     expect(html.querySelector('xrm-related-grid')).toBeNull();
   });
 
+  it('folds a section away until somebody opens it', async () => {
+    const folded: FormPlanShape = { ...PLAN, tabs: undefined, sections: [
+      { label: 'Main', fields: [{ attribute: 'name' }] }, { label: 'More', folded: true, fields: [{ attribute: 'amount' }] },
+    ] };
+    get.mockImplementation((path: string) => (path.endsWith('/plan') ? of(folded) : EMPTY));
+    const { html } = await render('d-1');
+    const fold = html.querySelector<HTMLDetailsElement>('details.xf-section')!;
+    expect([fold.open, fold.querySelector('summary')?.textContent?.trim(), fold.querySelectorAll('attome-field-input').length]).toEqual([false, 'More amount', 1]);
+    expect(html.querySelectorAll('section.xf-section')).toHaveLength(1);
+  });
+
+  // regression: a quote opened without its lines, and a new one had to be saved before a line could be added.
+  it('draws the lines of a document as a table of its own, also on a new one', async () => {
+    const lines: FormPlanShape = { ...PLAN, sections: [
+      { label: 'Lines', fields: [], related: [{ entity: 'quote_line', via: 'quote_ref', fields: ['quantity'], editable: true, totals: ['amount'] }] },
+    ] };
+    get.mockImplementation((path: string) => (path.endsWith('/plan') ? of(lines) : EMPTY));
+    const { fixture, html } = await render(null);
+    await vi.waitFor(() => { fixture.detectChanges(); expect(html.querySelector('xrm-line-table')).not.toBeNull(); });
+    // It goes by the name of its section.
+    expect(html.querySelector('.xf-section-title')?.textContent?.trim()).toBe('Lines');
+    expect(html.querySelector('xrm-plan-related h3')).toBeNull();
+    expect(html.textContent).not.toContain('xrmForm.saveBeforeList');
+  });
+
   it('opens the details tab first and keeps the platform record tabs', async () => {
     const { fixture } = await render('d-1');
     const tabs = fixture.componentInstance.tabs().map(t => t.id);

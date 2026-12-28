@@ -199,7 +199,8 @@ export class PlanFormComponent extends EngineFormBase {
       return;
     }
     void this.runHooks('before_save').then(answer => {
-      if (!answer?.rejection) super.save(duplicateReason, takeTheirs);
+      if (answer?.rejection) this.goOn(null);
+      else super.save(duplicateReason, takeTheirs);
     });
   }
 }

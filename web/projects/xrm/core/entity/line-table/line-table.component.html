@@ -1,0 +1,120 @@
+@if (error(); as text) {
+  <base-message kind="error" [text]="text" (retry)="again()" />
+} @else if (waiting()) {
+  <base-message kind="loading" [rows]="3" />
+} @else {
+  @if (closed(); as why) {
+    <p class="muted line-closed" data-testid="lines-closed"><i class="las la-lock" aria-hidden="true"></i>{{ why | translate }}</p>
+  }
+  @if (lines().length) {
+    <div class="card-table">
+      <table class="cards-on-phone" data-testid="lines" [attr.aria-label]="name() || null">
+        <thead>
+          <tr>
+            <th scope="col" class="line-no">#</th>
+            @for (column of columns(); track column.name) {
+              <th scope="col" [class.num]="column.numeric" [class.line-about]="$first">{{ column.label }}</th>
+            }
+            <th scope="col"><span class="sr-only">{{ 'xrmLines.actions' | translate }}</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (line of lines(); track line.row.key; let at = $index) {
+            @let row = line.row;
+            <tr [attr.data-key]="row.key" [class.line-blank]="line.blank">
+              <th scope="row" class="line-no">{{ at + 1 }}</th>
+              @for (column of columns(); track column.name) {
+                @let box = 'xrmLines.box' | translate: { field: column.label, line: at + 1 };
+                @let value = line.now[column.name];
+                <td [class.num]="column.numeric" [class.line-about]="$first" [class.line-strong]="column.own.strong"
+                    [attr.data-field]="column.name" [attr.data-box]="typing() ? column.box : null" [attr.data-label]="column.label">
+                  @switch (typing() ? column.box : 'none') {
+                    @case ('item') {
+                      <xrm-line-item [entity]="column.target!" [record]="link(column, line.now)" [words]="wordsIn(column, line.now)" [label]="box"
+                                     [placeholder]="line.blank ? ('xrmLines.item' | translate) : ''" [invalid]="isWrong(row, column)"
+                                     (chosen)="takeItem(row, column, $event)" (writing)="writing.set($event)" />
+                    }
+                    @case ('record') {
+                      <xrm-record-picker [entity]="column.target!" [value]="link(column, line.now)" [label]="box" [required]="column.required"
+                                         [invalid]="isWrong(row, column)" (valueChange)="put(row, column, $event)" />
+                    }
+                    @case ('number') {
+                      <base-amount [value]="numberIn(value)" [decimals]="column.money ? places() : 0" [label]="box" [required]="column.required"
+                                   [invalid]="isWrong(row, column)" (valueChange)="put(row, column, $event)" />
+                    }
+                    @case ('choice') {
+                      <select [attr.aria-label]="box" [attr.aria-invalid]="isWrong(row, column) || null" (change)="put(row, column, $any($event.target).value || null)">
+                        @for (choice of choices(column, line.now); track choice.value) {
+                          <option [value]="choice.value" [selected]="choice.value === textIn(value)">{{ choice.label }}</option>
+                        }
+                      </select>
+                    }
+                    @case ('day') {
+                      <input type="date" [attr.aria-label]="box" [attr.aria-invalid]="isWrong(row, column) || null" [value]="dayIn(value)"
+                             (change)="put(row, column, $any($event.target).value || null)" />
+                    }
+                    @case ('yes') {
+                      <input type="checkbox" [attr.aria-label]="box" [checked]="value === true" (change)="put(row, column, $any($event.target).checked)" />
+                    }
+                    @case ('text') {
+                      <input type="text" dir="auto" [attr.aria-label]="box" [attr.aria-invalid]="isWrong(row, column) || null" [value]="textIn(value)"
+                             (input)="put(row, column, $any($event.target).value || null)" />
+                    }
+                    @default {
+                      @if (column.target && link(column, line.now); as id) {
+                        <xrm-record-name [entity]="column.target" [id]="id" link />
+                        @if (beside(column, line.now); as code) { &ngsp;<span class="cell-muted">{{ code }}</span> }
+                        @if (wordsOf(column, line.now); as words) { <span class="cell-muted line-words" dir="auto">{{ words }}</span> }
+                      } @else if (wordsIn(column, line.now); as words) {
+                        <span dir="auto">{{ words }}</span>
+                      } @else {
+                        {{ shown(column, line.now) || (line.blank ? '' : '—') }}
+                      }
+                    }
+                  }
+                </td>
+              }
+              <td class="actions">
+                @if (typing()) {
+                  @if (!line.blank && (!row.id || mayRemove())) {
+                    <button type="button" class="icon-btn icon-btn-small" data-remove [attr.aria-label]="'xrmLines.removeLine' | translate: { line: at + 1 }"
+                            (click)="remove(row, at)"><i class="las la-times" aria-hidden="true"></i></button>
+                  }
+                } @else if (row.id; as id) {
+                  <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn icon-btn-small" [label]="'xrmLines.actionsOf' | translate: { line: at + 1 }">
+                    <a role="menuitem" data-open [routerLink]="formOf(list().entity)" [queryParams]="{ id: id }"><i class="las la-external-link-alt" aria-hidden="true"></i>{{ 'xrmLines.open' | translate }}</a>
+                    @if (canAdd()) {
+                      <button type="button" role="menuitem" data-change (click)="start(row)"><i class="las la-pen" aria-hidden="true"></i>{{ 'xrmLines.change' | translate }}</button>
+                    }
+                    @if (canAdd() && mayRemove()) {
+                      <button type="button" role="menuitem" class="danger" data-remove (click)="remove(row, at)"><i class="las la-trash" aria-hidden="true"></i>{{ 'xrmLines.remove' | translate }}</button>
+                    }
+                  </base-menu>
+                }
+              </td>
+            </tr>
+            @let said = notes(row);
+            @if (said.length) {
+              <tr class="line-notes">
+                <td [attr.colspan]="columns().length + 2">
+                  @for (note of said; track $index) {
+                    <p [class]="note.wrong ? 'field-error' : 'hint'" [attr.role]="note.wrong ? 'alert' : null">{{ note.text }}</p>
+                  }
+                </td>
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <p class="muted" data-testid="lines-none">{{ 'xrmLines.none' | translate }}</p>
+  }
+  @if (totals().length) {
+    <dl class="sums line-sums" data-testid="line-totals">
+      @for (total of totals(); track total.name) {
+        <dt>{{ total.label }}</dt><dd [attr.data-total]="total.name">{{ total.last ? sum(total.amount) : amount(total.amount) }}</dd>
+      }
+    </dl>
+  }
+}

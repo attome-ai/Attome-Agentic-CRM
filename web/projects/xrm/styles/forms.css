@@ -66,14 +66,19 @@
 
 /* ── Sections ─────────────────────────────────────────────────────────────────
    No `overflow: hidden`: a list or a calendar opened from the last field must
-   be able to leave its card. */
+   be able to leave its card. A folded one is a `<details>`: its name opens it. */
 .xf-section { border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-bg-alt); }
 .xf-section-header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .875rem 1rem .25rem; }
 .xf-section-meta { flex: 1 1 12rem; min-inline-size: 0; }
 /* The only section of a tab says nothing its tab does not say, unless something else stands beside its name. */
-.xf-tab-panel > .xf-section:only-child > .xf-section-header:not(:has(.xf-section-header-action, .xf-section-desc, button, a)),
-.xf-tab-panel > :only-child > .xf-section > .xf-section-header:not(:has(.xf-section-header-action, .xf-section-desc, button, a)) { display: none; }
+.xf-tab-panel > .xf-section:only-child > .xf-section-header:not(summary, :has(.xf-section-header-action, .xf-section-desc, button, a)),
+.xf-tab-panel > :only-child > .xf-section > .xf-section-header:not(summary, :has(.xf-section-header-action, .xf-section-desc, button, a)) { display: none; }
 .xf-section-header + .xf-section-body { padding-block-start: .75rem; }
+summary.xf-section-header { display: list-item; overflow: hidden; padding-block-end: .875rem; text-overflow: ellipsis; white-space: nowrap; }
+summary.xf-section-header > .xf-section-title { display: inline; }
+summary.xf-section-header > .hint { margin-inline-start: .375rem; }
+[open] > summary.xf-section-header > .hint { display: none; }
+summary.xf-section-header + .xf-section-body { padding-block-start: .25rem; }
 .xf-section-title-row { display: flex; align-items: center; gap: .375rem; }
 .xf-section-title { margin: 0; color: var(--color-text-primary); font-size: var(--text-section); line-height: 1.5rem; font-weight: 600; }
 .xf-section-desc { max-inline-size: 75ch; margin: 0; color: var(--color-text-secondary); font-size: var(--text-label); }
@@ -81,9 +86,11 @@
 .xf-section-body { padding: 1rem; }
 
 /* ── Fields ───────────────────────────────────────────────────────────────── */
-.xf-grid-2, .xf-grid-3 { display: grid; gap: 1rem 1.25rem; }
+.xf-grid-2, .xf-grid-3, .xf-grid-4 { display: grid; gap: 1rem 1.25rem; }
 .xf-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .xf-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* The first of four names somebody, so it is the widest. */
+.xf-grid-4 { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
 /* A picture beside the fields that belong to it: a square as high as two of them. */
 .xf-grid-photo {
   --xf-field-row: 5rem;
@@ -202,10 +209,10 @@ select.xf-input { appearance: none; padding-inline-end: 2.25rem; text-overflow: 
 }
 
 @media (max-width: 1024px) {
-  .xf-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .xf-grid-3, .xf-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
-  .xf-grid-2, .xf-grid-3, .xf-grid-photo { grid-template-columns: minmax(0, 1fr); }
+  .xf-grid-2, .xf-grid-3, .xf-grid-4, .xf-grid-photo { grid-template-columns: minmax(0, 1fr); }
   .xf-field-stretch { max-inline-size: var(--xf-photo-card); }
   .xf-actions { inline-size: 100%; justify-content: flex-start; }
 }

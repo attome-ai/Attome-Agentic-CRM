@@ -17,11 +17,11 @@ const TABBED: FormDoc = {
     {
       label: 'General', label_ar: 'عام', lazy: false, sections: [{
         label: 'Main', columns: 2, fields: ['a1', 'a2'],
-        related: [{ entity: 'e2', via: 'l1', label: 'Cases', label_ar: 'الحالات' }, { entity: 'e2' }],
+        related: [{ entity: 'e2', via: 'l1', label: 'Cases', label_ar: 'الحالات' }, { entity: 'e2' }, { entity: 'e3', via: 'l3', fields: ['b1'], editable: true, totals: ['a2'] }],
         components: [{ type: 'map' }],
       }],
     },
-    { label: 'More', sections: [{ label: 'Notes', visible_when: 'any_filled', fields: ['a3'] }] },
+    { label: 'More', sections: [{ label: 'Notes', visible_when: 'any_filled', folded: true, fields: ['a3'] }] },
   ],
   targeting: { stages: ['qualify'] },
 };

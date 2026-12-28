@@ -9,8 +9,11 @@ import { isLabelKey } from '@attome/xrm/core/entity/plan-form';
  * form's `tabs` or `sections`. All pure.
  */
 
+/** What makes a list a table on the form: its columns, whether they are typed in there, and the record's totals under it. */
+export interface TableDoc { fields?: string[]; editable?: boolean; totals?: string[] }
+
 /** A list of the records whose lookup `via` holds the form's record. */
-export interface RelatedDoc { entity: string; via?: string; label?: string; label_ar?: string }
+export interface RelatedDoc extends TableDoc { entity: string; via?: string; label?: string; label_ar?: string }
 
 /** A form section (A12-T1). */
 export interface SectionDoc {
@@ -18,6 +21,8 @@ export interface SectionDoc {
   label_ar?: string;
   columns?: number;
   visible_when?: 'always' | 'any_filled';
+  /** Its name alone shows until somebody opens it. */
+  folded?: boolean;
   fields?: string[];
   related?: RelatedDoc[];
   components?: unknown[];
@@ -49,6 +54,8 @@ export interface DesignNode extends Record<string, unknown> {
   /** A list's record type id, and the lookup it follows. */
   entity?: string;
   via?: string;
+  /** A list that is a table on the form, kept as it is. */
+  table?: TableDoc;
   lazy?: boolean;
   /** A section's embedded components, kept as they are. */
   components?: unknown[];
@@ -75,17 +82,20 @@ function named(part: { label?: string; label_ar?: string }, say: Say): Pick<Desi
   return { key: label, said, props: { label: said, label_ar: part.label_ar ?? '' } };
 }
 
+function listNode(list: RelatedDoc, say: Say): DesignNode {
+  const { entity, via, fields, editable, totals } = list;
+  return { type: 'related', entity, ...(via ? { via } : {}), ...(fields ? { table: { fields, editable, totals } } : {}), ...named(list, say) };
+}
+
 function sectionNode(section: SectionDoc, say: Say): DesignNode {
   const { props, ...from } = named(section, say);
   const node: DesignNode = {
     type: 'section',
     ...from,
-    props: { ...props, columns: columnsOf(section.columns), when: section.visible_when ?? 'always' },
+    props: { ...props, columns: columnsOf(section.columns), when: section.visible_when ?? 'always', folded: !!section.folded },
     children: [
       ...(section.fields ?? []).map(attribute => ({ type: 'field' as const, attribute })),
-      ...(section.related ?? []).map(list => ({
-        type: 'related' as const, entity: list.entity, ...(list.via ? { via: list.via } : {}), ...named(list, say),
-      })),
+      ...(section.related ?? []).map(list => listNode(list, say)),
     ],
   };
   if (section.components?.length) node.components = section.components;
@@ -121,7 +131,11 @@ function nameOf(node: DesignNode): { label: string; label_ar?: string } {
 
 function listDoc(node: DesignNode): RelatedDoc {
   const { label, ...arabic } = nameOf(node);
-  return { entity: node.entity ?? '', ...(node.via ? { via: node.via } : {}), ...(label ? { label } : {}), ...arabic };
+  const { fields, editable, totals } = node.table ?? {};
+  return {
+    entity: node.entity ?? '', ...(node.via ? { via: node.via } : {}), ...(label ? { label } : {}), ...arabic,
+    ...(fields ? { fields } : {}), ...(editable ? { editable } : {}), ...(totals ? { totals } : {}),
+  };
 }
 
 function sectionDoc(node: DesignNode): SectionDoc {
@@ -133,6 +147,7 @@ function sectionDoc(node: DesignNode): SectionDoc {
     fields: parts.flatMap(part => (part.type === 'field' && part.attribute ? [part.attribute] : [])),
     ...(columns === 1 ? {} : { columns }),
     ...(node.props?.['when'] === 'any_filled' ? { visible_when: 'any_filled' as const } : {}),
+    ...(node.props?.['folded'] ? { folded: true } : {}),
     ...(lists.length ? { related: lists } : {}),
     ...(node.components?.length ? { components: node.components } : {}),
   };

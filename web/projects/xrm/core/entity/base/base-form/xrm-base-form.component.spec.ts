@@ -27,7 +27,7 @@ const FIELDS = [
                    [saveDisabled]="locked()" [saveLabel]="saveLabelKey()" [readOnly]="readOnlyMode()">
       <ng-template xrmTab="main">
         <p data-testid="main-body">main</p>
-        <input id="name" data-testid="name-input" formControlName="name" />
+        <details data-testid="fold"><summary>More</summary><input id="name" data-testid="name-input" formControlName="name" /></details>
         <span *xrmFieldVisible="'name'" data-testid="name-probe">probe</span>
       </ng-template>
       <span xrmRecordMark data-testid="mark">mark</span>
@@ -180,7 +180,7 @@ describe('XrmBaseFormComponent (D-773)', () => {
     expect(shown()).toEqual(['entity-validation-alert']);
   });
 
-  it('goes to the first field at fault, also on another tab', () => {
+  it('goes to the first field at fault, also on another tab and in a folded section', () => {
     const { fixture, host, part } = render();
     host.selectTab('versions');
     host.form().get('name')!.setErrors({ required: true });
@@ -189,6 +189,7 @@ describe('XrmBaseFormComponent (D-773)', () => {
     fixture.detectChanges();
     fixture.detectChanges();
     expect(host.activeTab()).toBe('main');
+    expect(part<HTMLDetailsElement>('fold')!.open).toBe(true);
     expect(document.activeElement).toBe(part('name-input'));
   });
 

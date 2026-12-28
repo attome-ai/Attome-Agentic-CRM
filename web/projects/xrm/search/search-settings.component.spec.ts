@@ -69,7 +69,7 @@ describe('search settings', () => {
     expect(page.text('[data-done]')).toBe('searchSettings.saved');
     // The next save is made on what the server answered with.
     await page.type('[data-testid="type-days"]', '');
-    page.find('[data-testid="type-found"]').click();
+    await page.press('[data-testid="type-found"]');
     await page.submit('#type-search');
     expect(sent[1][2]).toMatchObject({ enabled: true, max_age_days: null, boost: 3 });
     expect((sent[1] as unknown[])[3]).toEqual({ ifMatch: 5 });

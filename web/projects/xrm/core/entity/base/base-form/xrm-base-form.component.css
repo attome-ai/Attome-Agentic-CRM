@@ -22,4 +22,8 @@ xrm-record-tags { display: block; margin-block-start: .5rem; }
   background: var(--color-bg);
 }
 
+/* An address that came of an action, to pass on. */
+.outcome-link { display: flex; align-items: center; gap: .25rem; margin-block-start: .25rem; }
+.outcome-link > a { min-inline-size: 0; overflow-wrap: anywhere; }
+
 @media print { .record-head[data-editing] { position: static; } }

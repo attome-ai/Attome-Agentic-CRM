@@ -7,7 +7,7 @@
       @for (part of tab.sections; track $index) {
         @if (shown(part.section)) {
           <xrm-plan-section [heading]="part.heading" [columns]="part.section.columns" [fields]="part.fields" [lists]="part.section.related ?? []"
-                            [entity]="name()" [recordId]="id()" />
+                            [folded]="!!part.section.folded" [entity]="name()" [recordId]="id()" />
         }
       }
     </ng-template>

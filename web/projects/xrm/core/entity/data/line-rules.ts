@@ -11,6 +11,8 @@ export interface LineColumn {
   readonly money?: boolean;
   /** It is what the line comes to. */
   readonly strong?: boolean;
+  /** The value it shows, where that is not the field's own: what a line comes to before VAT. */
+  value?(line: RecordValues): unknown;
   /** What stands in it, in words; nothing where the value itself says it. */
   text?(line: RecordValues): string;
   /** What can be chosen in it, instead of the field's own choices. */

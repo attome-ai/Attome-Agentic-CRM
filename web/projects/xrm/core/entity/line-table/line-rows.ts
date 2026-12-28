@@ -54,17 +54,18 @@ function without<T>(record: Readonly<Record<string, T>>, names: readonly string[
 
 /**
  * The line after a person filled in `values`. A new line begins with
- * `begins`; `again` are the fields the server is asked for once more, so what
- * was typed in them no longer counts.
+ * `begins`; `again` are the fields the server is asked for once more. What
+ * stood in those was about something else: the price of another product.
  */
 export function typedIn(row: LineRow, values: RecordValues, begins: RecordValues = {}, again: readonly string[] = []): LineRow {
   const names = Object.keys(values);
+  const asked = again.filter(name => !names.includes(name));
   return {
     ...row,
-    now: { ...(row.id ? {} : begins), ...row.now, ...values },
-    typed: new Set([...row.typed, ...names].filter(name => !again.includes(name))),
-    missing: without(row.missing, [...names, ...again]),
-    faults: without(row.faults, ['', ...names]),
+    now: { ...without({ ...(row.id ? {} : begins), ...row.now }, asked), ...values },
+    typed: new Set([...row.typed, ...names].filter(name => !asked.includes(name))),
+    missing: without(row.missing, [...names, ...asked]),
+    faults: without(row.faults, ['', ...names, ...asked]),
   };
 }
 

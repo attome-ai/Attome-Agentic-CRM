@@ -1,23 +1,33 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, booleanAttribute, computed, inject, input, viewChild } from '@angular/core';
 import { LangService, TranslatePipe } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
 import { MenuService } from '@attome/xrm/core/admin/data';
-// Used only in the @defer block, so a form without lists does not load it.
+// Used only in @defer blocks, so a form without lists does not load them. `LineTableComponent` is a type everywhere else.
+import { LineTableComponent } from '@attome/xrm/core/entity/line-table';
 import { RelatedGridComponent } from '@attome/xrm/core/entity/tabs';
 import { RecordNames } from '@attome/xrm/core/shipped-names';
 
 import { labelIn } from './plan';
 import type { PlanRelated } from './plan';
 
-/** A list of related records on a form: the ones whose lookup holds this record. */
+/**
+ * The records on a form whose lookup holds the form's record: a short list,
+ * or, when the form names its columns, a table that is part of the record.
+ */
 @Component({
   selector: 'xrm-plan-related',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MessageComponent, RelatedGridComponent, TranslatePipe],
+  imports: [LineTableComponent, MessageComponent, RelatedGridComponent, TranslatePipe],
   template: `
-    <h3 dir="auto">{{ name() }}</h3>
-    @if (recordId()) {
+    @if (!bare()) { <h3 dir="auto">{{ name() }}</h3> }
+    @if (lines(); as list) {
+      @defer (on immediate) {
+        <xrm-line-table #table [list]="list" [recordId]="recordId()" [name]="name()" />
+      } @placeholder {
+        <base-message kind="loading" [rows]="3" />
+      }
+    } @else if (recordId()) {
       @defer (on viewport) {
         <xrm-related-grid [entityName]="list().entity" [filters]="links()" [allowCreate]="true" />
       } @placeholder {
@@ -41,6 +51,12 @@ export class PlanRelatedComponent {
   readonly list = input.required<PlanRelated>();
   /** The record on the form; none while a new one is being filled in. */
   readonly recordId = input<string | null>(null);
+  /** Something else names it: the section it is alone in. */
+  readonly bare = input(false, { transform: booleanAttribute });
+
+  private readonly table = viewChild<LineTableComponent>('table');
+  /** Reading the record, this person may start with a new line. */
+  readonly canAdd = computed(() => !!this.table()?.canAdd());
 
   protected readonly name = computed(() => {
     const { entity } = this.list();
@@ -48,4 +64,10 @@ export class PlanRelatedComponent {
       || this.menu.listName(entity) || this.names.type(entity)?.name || '';
   });
   protected readonly links = computed(() => [{ field: this.list().via, value: this.recordId() ?? '' }]);
+  protected readonly lines = computed(() => {
+    const { entity, via, fields, editable, totals } = this.list();
+    return fields?.length ? { entity, via, fields, editable, totals } : null;
+  });
+
+  add(): void { this.table()?.add(); }
 }

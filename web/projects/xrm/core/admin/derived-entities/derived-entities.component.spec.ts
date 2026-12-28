@@ -72,6 +72,21 @@ describe('DerivedEntitiesComponent (A26-T5)', () => {
     expect(root.querySelector('[role="status"]')?.textContent).toContain('derivedEntitiesPage.saved big_open_deals');
   });
 
+  // regression: Enter in the name saved the name from before.
+  it('saves with Enter what was just written as the name', async () => {
+    const { root, press, part, settle, put } = await render();
+    await press('[data-testid="new-derived"]');
+    part(TypePickerComponent).value.set('deal');
+    await settle();
+    part(ExpressionEditorComponent).value.set('amount > 5');
+    await settle();
+    const name = root.querySelector<HTMLInputElement>('[data-part="name"]')!;
+    name.value = 'Big open deals';
+    name.dispatchEvent(new Event('change'));
+    name.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(put).toHaveBeenCalledWith('/api/v1/admin/derived-entities/big_open_deals', expect.anything());
+  });
+
   it('gives all its records to a team that is chosen by name', async () => {
     const { press, part, settle, post, root } = await render();
     await press('[data-act="big_open_deal"]');

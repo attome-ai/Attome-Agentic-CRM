@@ -12,6 +12,7 @@ export * from './entity-url.utils';
 export * from './field-names';
 export * from './field-text';
 export * from './line-rules';
+export * from './record-actions';
 export * from './record-page';
 export * from './record-tabs';
 export * from './runtime-form-answers';

@@ -21,8 +21,8 @@ export interface ActionAnswer {
   reason?: string;
 }
 
-/** What came of something a person ran on a record, to be shown beside it. */
-export interface Outcome { tone: 'good' | 'info' | 'danger'; text: string }
+/** What came of something a person ran on a record, to be shown beside it; `link` is an address to pass on. */
+export interface Outcome { tone: 'good' | 'info' | 'danger'; text: string; link?: string }
 
 /** The custom-action id prefix (AE1-T1). */
 export const CUSTOM_PREFIX = 'custom.';

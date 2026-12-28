@@ -5,7 +5,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { LangService, TranslatePipe, UnsavedWork } from '@attome/base';
-import { MessageComponent } from '@attome/base/ui';
+import { CopyComponent, MessageComponent } from '@attome/base/ui';
 import { RECORD_PAGE, isRecordTab, type RecordPage } from '@attome/xrm/core/entity/data';
 import { FieldInputComponent, FieldValueComponent } from '@attome/xrm/core/entity/fields';
 import {
@@ -19,6 +19,7 @@ import { RecordAncestorsComponent } from '../../record-tree/record-ancestors.com
 import { StageBarComponent } from '../../stage-bar/stage-bar.component';
 import { EngineFormBase } from '../xrm-form.base';
 import { DuplicateBannerSlotComponent } from './duplicate-banner-slot.component';
+import { PageActions } from './page-actions';
 import { headFacts, headState } from './record-head';
 import { RecordToolsComponent } from './record-tools.component';
 import { TabStripComponent } from './tab-strip.component';
@@ -44,7 +45,9 @@ import { XrmTabDirective } from './xrm-tab.directive';
  *
  * A saved record opens to be read: its name and state, a line of what
  * matters about it, one "Edit" button, everything else under "More". What
- * names the record is the form's (`EngineFormBase.titleOf`).
+ * names the record is the form's (`EngineFormBase.titleOf`). What its type can
+ * do with it (issue an invoice) stands there too, without the form's help
+ * (`EntityRouteOverride.recordActions`).
  *
  * `[formGroup]` sits on this element, in the form's own template, so the
  * projected fields' `ControlContainer` lookups (which walk the template that
@@ -73,7 +76,7 @@ import { XrmTabDirective } from './xrm-tab.directive';
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown.control.s)': 'saveByKey($event)', '(keydown.meta.s)': 'saveByKey($event)' },
   imports: [
-    ConflictDialogComponent, DuplicateBannerSlotComponent, FieldInputComponent, FieldValueComponent, MessageComponent, NgTemplateOutlet, PendingTimersComponent,
+    ConflictDialogComponent, CopyComponent, DuplicateBannerSlotComponent, FieldInputComponent, FieldValueComponent, MessageComponent, NgTemplateOutlet, PendingTimersComponent,
     PredictionBannerComponent, RecordAncestorsComponent, RecordChangedBannerComponent, RecordTabPanelsComponent, RecordTagsComponent, RecordToolsComponent, RouterLink,
     StageBarComponent, TabStripComponent, TranslatePipe,
   ],
@@ -128,6 +131,11 @@ export class XrmBaseFormComponent {
     return form.isEdit() && !form.editing() && !form.unsaved();
   });
 
+  /** What the record's type lets a person do with it. */
+  protected readonly actions = new PageActions({
+    form: () => this.form(), atRest: () => this.atRest(), say: outcome => this.tell(outcome),
+  });
+
   private readonly shown = (field: string): boolean => !this.form().isHidden(field);
   protected readonly facts = computed(() => headFacts(this.form().schema()?.fields ?? [], this.form().savedValues(), this.shown, this.form().title()));
   protected readonly state = computed(() => headState(this.form().schema()?.fields ?? [], this.form().savedValues(), this.shown));
@@ -163,8 +171,22 @@ export class XrmBaseFormComponent {
       const tab = this.form().activeTab();
       untracked(() => { if (!this.opened().has(tab)) this.opened.update(all => new Set(all).add(tab)); });
     });
-    // Another record starts without the last one's message.
-    effect(() => { this.form().id(); this.outcome.set(null); });
+    // Another record starts without the last one's message. A new one that is saved now stays the same record.
+    let shown: string | null = null;
+    effect(() => {
+      const id = this.form().id();
+      if (shown && id !== shown) untracked(() => this.outcome.set(null));
+      shown = id;
+    });
+  }
+
+  /** Says what came of an action. Its button may be gone with it: the keyboard goes on from the first one there is. */
+  private tell(outcome: Outcome | null): void {
+    this.outcome.set(outcome);
+    if (!outcome) return;
+    this.afterRender(() => {
+      if (document.activeElement === document.body) this.host.nativeElement.querySelector<HTMLElement>('.page-actions button:not(:disabled)')?.focus();
+    });
   }
 
   panelId(tab: string): string { return `${this.idPrefix()}-panel-${tab}`; }
@@ -230,6 +252,8 @@ export class XrmBaseFormComponent {
   private goTo(field: HTMLElement | null): void {
     const panel = field?.closest('.xf-tab-panel')?.id.slice(this.panelId('').length);
     if (!field || !panel) return;
+    const fold = field.closest<HTMLDetailsElement>('details:not([open])');
+    if (fold) fold.open = true;
     if (panel === this.form().activeTab()) field.focus();
     else {
       this.form().selectTab(panel);

@@ -718,6 +718,9 @@ th[aria-current] { color: var(--color-accent-hover); }
 .nested-table { margin-block-start: .5rem; font-size: var(--text-label); }
 .nested-table :is(th, td) { padding: .375rem .625rem; }
 .num, .cell-num { text-align: end; font-variant-numeric: tabular-nums; }
+/* A number that is typed in a table lines up with the others; its box runs left to right in Arabic too. */
+.num input:not([type='checkbox']) { text-align: end; }
+[dir='rtl'] .num input[dir='ltr'] { text-align: start; }
 .cell-mono { font-family: var(--font-mono); font-size: var(--text-label); overflow-wrap: anywhere; }
 .cell-link { color: var(--color-accent-hover); font-weight: 600; text-decoration: none; }
 .cell-link:hover { text-decoration: underline; }
