@@ -1,14 +1,16 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
-import { ScreenService, TranslatePipe } from '@attome/base';
+import {
+  ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterRenderEffect, computed, inject, input, linkedSignal, output, signal, viewChild,
+} from '@angular/core';
+import { LocalNumberPipe, TranslatePipe } from '@attome/base';
 import { MenuComponent } from '@attome/base/ui';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity/data';
 
-/** How many tabs stand side by side before the rest go under "More". */
+/** How many tabs stand side by side at most before the rest go under "More". */
 const SHOWN = 5;
-const SHOWN_ON_PHONE = 3;
 
 /**
- * A record's tabs: the first few side by side, the others under "More". One
+ * A record's tabs: the first few side by side, the others under "More"; on a
+ * narrow page only as many as fit, so that none is cut off. One
  * chosen there stands beside the first few for as long as it is open. A
  * record with a single tab has no strip.
  */
@@ -16,14 +18,15 @@ const SHOWN_ON_PHONE = 3;
   selector: 'xrm-tab-strip',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MenuComponent, TranslatePipe],
+  imports: [LocalNumberPipe, MenuComponent, TranslatePipe],
   host: { '[hidden]': 'tabs().length < 2' },
   template: `
-    <div role="tablist" [attr.aria-label]="label()">
+    <div #strip role="tablist" [attr.aria-label]="label()">
       @for (tab of shown(); track tab.id) {
         <button type="button" role="tab" [id]="idPrefix() + '-tab-' + tab.id" [attr.aria-controls]="idPrefix() + '-panel-' + tab.id"
                 [attr.aria-selected]="tab.id === active()" [tabIndex]="tab.id === active() ? 0 : -1" (click)="chosen.emit(tab.id)" (keydown)="move($event)">
           {{ tab.label }}
+          @if (counts()?.get(tab.id); as count) { <span class="hint" data-testid="tab-count">{{ count | localNumber }}</span> }
           @if (unsaved() && tab.id === tabs()[0].id) {
             <span class="dot" aria-hidden="true" data-testid="unsaved-dot"></span>
             <span class="visually-hidden">{{ 'xrmForm.unsavedChanges' | translate }}</span>
@@ -36,6 +39,7 @@ const SHOWN_ON_PHONE = 3;
         @for (tab of rest(); track tab.id) {
           <button type="button" role="menuitem" [attr.data-tab]="tab.id" (click)="chosen.emit(tab.id)">
             <i [class]="tab.icon" aria-hidden="true"></i>{{ tab.label }}
+            @if (counts()?.get(tab.id); as count) { <span class="hint">{{ count | localNumber }}</span> }
           </button>
         }
       </base-menu>
@@ -45,12 +49,11 @@ const SHOWN_ON_PHONE = 3;
     :host { display: flex; align-items: center; gap: .25rem; border-block-end: 1px solid var(--color-border); }
     :host([hidden]) { display: none; }
     [role='tablist'] { flex: 0 1 auto; min-inline-size: 0; margin-block-end: -1px; border: 0; }
+    [role='tab'] > .hint { margin-inline-start: .375rem; }
     .dot { flex: none; inline-size: .4375rem; block-size: .4375rem; margin-inline-start: .375rem; border-radius: 50%; background: var(--color-accent); }
   `,
 })
 export class TabStripComponent {
-  private readonly screen = inject(ScreenService);
-
   readonly tabs = input.required<readonly XrmFormTabDef[]>();
   readonly active = input.required<string>();
   readonly label = input('');
@@ -58,18 +61,45 @@ export class TabStripComponent {
   readonly idPrefix = input('entity');
   /** The first tab holds the fields, so it carries the mark of unsaved work. */
   readonly unsaved = input(false);
+  /** How many there are in a tab, by its id. */
+  readonly counts = input<ReadonlyMap<string, number> | null>(null);
   readonly chosen = output<string>();
+
+  private readonly strip = viewChild.required<ElementRef<HTMLElement>>('strip');
+  private readonly width = signal(0);
+  /** How many there is room for: every change begins with all of them. */
+  private readonly room = linkedSignal({
+    source: () => ({ width: this.width(), tabs: this.tabs(), active: this.active(), counts: this.counts() }),
+    computation: () => SHOWN,
+  });
 
   /** The tabs side by side: "More" never hides a single one. */
   readonly shown = computed(() => {
     const tabs = this.tabs();
-    const room = this.screen.phone() ? SHOWN_ON_PHONE : SHOWN;
+    const room = this.room();
     return tabs.length <= room + 1 ? tabs : tabs.filter((tab, at) => at < room || tab.id === this.active());
   });
   readonly rest = computed(() => {
     const shown = this.shown();
     return this.tabs().filter(tab => !shown.includes(tab));
   });
+
+  constructor() {
+    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    if (typeof ResizeObserver !== 'undefined') {
+      const watch = new ResizeObserver(() => this.width.set(host.clientWidth));
+      watch.observe(host);
+      inject(DestroyRef).onDestroy(() => watch.disconnect());
+    }
+    // One less for as long as they do not fit, before anybody sees it.
+    afterRenderEffect({
+      read: () => {
+        this.shown();
+        const strip = this.strip().nativeElement;
+        if (this.room() > 1 && strip.scrollWidth > strip.clientWidth) this.room.update(room => room - 1);
+      },
+    });
+  }
 
   protected move(event: KeyboardEvent): void {
     const strip = (event.currentTarget as HTMLElement).parentElement!;

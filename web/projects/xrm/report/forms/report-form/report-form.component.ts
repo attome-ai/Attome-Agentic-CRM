@@ -65,7 +65,7 @@ export class ReportFormComponent extends EngineFormBase {
 
   protected override defineTabs(): XrmFormTabDef[] {
     return [
-      { id: 'details', label: 'Details', icon: 'las la-list-alt' },
+      { id: 'details', label: this.lang.translate('xrmForm.tabs.overview'), icon: 'las la-list-alt' },
       // D-773: the platform record tabs, rendered by <xrm-base-form>.
       ...recordTabDefs(this.name(), key => this.lang.translate(key)),
     ];

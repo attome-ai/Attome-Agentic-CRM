@@ -30,6 +30,15 @@ export interface RecordStep {
   states: readonly string[];
 }
 
+/** What is made of a record at the end of its way: a quote's order. */
+export interface RecordOutcome {
+  /** Its type, and its link back to the record. */
+  entity: string;
+  via: string;
+  /** What the last step of the bar is called, reached once there is one. */
+  stepKey: string;
+}
+
 /** The steps of a record whose way is told by one field. */
 export function stepsOf(field: string, ...states: string[]): RecordStep[] {
   return states.map(state => ({ field, states: [state] }));
@@ -42,6 +51,8 @@ export function stepsOf(field: string, ...states: string[]): RecordStep[] {
 export interface RecordAction {
   key: string;
   labelKey: string;
+  /** What it is called once the record it makes is there (`EntityRouteOverride.becomes`): it opens that one then. */
+  madeKey?: string;
   /** Its Line Awesome class. */
   icon: string;
   /** The page's one coloured button, a button beside it, or first in the "More" menu. */

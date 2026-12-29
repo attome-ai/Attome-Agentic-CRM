@@ -7,7 +7,7 @@ import { AddColumnComponent, type ColumnField } from './add-column.component';
 
 describe('AddColumnComponent', () => {
   function open(taken: string[] = []) {
-    const get = vi.fn((path: string) => of(path === '/api/v1/schema/account' ? { id: 'a', name: 'Account', fields: [testField('city'), testField('name')] } : []));
+    const get = vi.fn((path: string) => of(path === '/api/v1/schema/account' ? { id: 'a', name: 'Account', plural_name: 'Accounts', fields: [testField('city'), testField('name')] } : []));
     TestBed.configureTestingModule({ imports: [AddColumnComponent], providers: pageProviders({ get }) });
     const fixture = TestBed.createComponent(AddColumnComponent);
     fixture.componentRef.setInput('fields', [testField('name'), testField('amount', 'currency'), testLink('account_ref', 'account')]);

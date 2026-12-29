@@ -55,55 +55,54 @@ function text(record: Record<string, unknown> | null | undefined, field: string)
   imports: [RouterLink, TranslatePipe],
   template: `
     @if (visible()) {
-      <section class="bcp" aria-labelledby="bcp-title">
-        <h3 id="bcp-title">{{ 'battlecards.title' | translate }}</h3>
+      <section class="card">
+        <div class="section-header"><h2>{{ 'battlecards.title' | translate }}</h2></div>
         @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
         @if (reviewLink(); as link) {
-          <p class="bcp-review" role="status">
-            <span>{{ 'battlecards.reviewPending' | translate }}</span>
+          <p class="notice" data-tone="info" role="status">
+            <i class="las la-info-circle" aria-hidden="true"></i><span>{{ 'battlecards.reviewPending' | translate }}</span>
             <a [routerLink]="link.path" [queryParams]="link.query">{{ 'battlecards.openReview' | translate }}</a>
           </p>
         }
 
         @if (mentions().length) {
-          <div class="bcp-mentions">
-            <h4>{{ 'battlecards.proposed' | translate }}</h4>
-            <ul>
-              @for (m of mentions(); track m.id) {
-                <li class="bcp-chip" [attr.data-mention]="m.id">
-                  <strong>{{ competitorName(m.competitor_ref) }}</strong>
-                  <q>{{ m.snippet }}</q>
-                  <button type="button" (click)="decide(m, true)" [disabled]="busy()">{{ 'battlecards.confirm' | translate }}</button>
-                  <button type="button" (click)="decide(m, false)" [disabled]="busy()">{{ 'battlecards.reject' | translate }}</button>
-                </li>
-              }
-            </ul>
-          </div>
+          <h3>{{ 'battlecards.proposed' | translate }}</h3>
+          <ul class="mentions">
+            @for (m of mentions(); track m.id) {
+              <li [attr.data-mention]="m.id">
+                <span class="mention"><strong dir="auto">{{ competitorName(m.competitor_ref) }}</strong><q dir="auto">{{ m.snippet }}</q></span>
+                <span class="btn-row-inline">
+                  <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="decide(m, true)">{{ 'battlecards.confirm' | translate }}</button>
+                  <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="decide(m, false)">{{ 'battlecards.reject' | translate }}</button>
+                </span>
+              </li>
+            }
+          </ul>
         }
 
         @if (cards().length) {
-          <div class="bcp-tabs" role="tablist">
+          <div role="tablist" [attr.aria-label]="'battlecards.title' | translate">
             @for (c of cards(); track c.competitor_id) {
-              <button type="button" role="tab" [attr.aria-selected]="c.competitor_id === active()"
+              <button type="button" role="tab" dir="auto" [attr.aria-selected]="c.competitor_id === active()"
                       [attr.data-competitor]="c.competitor_id" (click)="open(c.competitor_id)">
-                {{ c.name || c.competitor_id }}
-                @if (c.threat_level) { <small>{{ 'battlecards.threat.' + c.threat_level | translate }}</small> }
+                {{ c.name || ('names.unnamed' | translate) }}
+                @if (c.threat_level) { <span class="hint">{{ 'battlecards.threat.' + c.threat_level | translate }}</span> }
               </button>
             }
           </div>
           @if (card(); as k) {
-            <div class="bcp-card" role="tabpanel">
-              <dl>
-                @if (field(k.competitor, 'strengths'); as v) { <dt>{{ 'battlecards.strengths' | translate }}</dt><dd>{{ v }}</dd> }
-                @if (field(k.competitor, 'weaknesses'); as v) { <dt>{{ 'battlecards.weaknesses' | translate }}</dt><dd>{{ v }}</dd> }
+            <div class="competitor" role="tabpanel">
+              <dl class="facts">
+                @if (field(k.competitor, 'strengths'); as v) { <dt>{{ 'battlecards.strengths' | translate }}</dt><dd dir="auto">{{ v }}</dd> }
+                @if (field(k.competitor, 'weaknesses'); as v) { <dt>{{ 'battlecards.weaknesses' | translate }}</dt><dd dir="auto">{{ v }}</dd> }
                 @if (field(k.competitor, 'price_position'); as v) {
                   <dt>{{ 'battlecards.price' | translate }}</dt><dd>{{ 'battlecards.priceValue.' + v | translate }}</dd>
                 }
               </dl>
               @if (k.article; as a) {
-                <article class="bcp-article">
-                  <h4>{{ field(a, 'title') }}</h4>
+                <article dir="auto">
+                  <h3>{{ field(a, 'title') }}</h3>
                   <p>{{ field(a, 'body') }}</p>
                 </article>
               } @else {
@@ -115,28 +114,16 @@ function text(record: Record<string, unknown> | null | undefined, field: string)
       </section>
     }
   `,
-  styles: [`
-    :host { display: block; }
-    .bcp { display: flex; flex-direction: column; gap: 0.75rem; padding-block: 0.75rem;
-      border-block-start: 1px solid var(--color-border); }
-    .bcp h3 { margin-block: 0; font-size: var(--text-section); }
-    .bcp h4 { margin-block: 0 0.375rem; font-size: var(--text-body); }
-    .bcp ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.375rem; }
-    .bcp-chip { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding-block: 0.25rem;
-      padding-inline: 0.5rem; border: 1px solid var(--color-border); border-radius: var(--radius); }
-    .bcp-chip q { flex: 1 1 12rem; color: var(--color-text-secondary); }
-    .bcp-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; }
-    .bcp-tabs [aria-selected="true"] { border-block-end: 2px solid var(--color-primary); }
-    .bcp-tabs small { margin-inline-start: 0.375rem; color: var(--color-text-secondary); }
-    .bcp-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; margin: 0; }
-    .bcp-card dt { font-weight: 600; }
-    .bcp-card dd { margin: 0; white-space: pre-wrap; }
-    .bcp-article p { white-space: pre-wrap; margin: 0; }
-    .bcp-review { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0;
-      padding-block: 0.5rem; padding-inline: 0.75rem; background: var(--color-bg-alt); border-radius: var(--radius); }
-    .bcp-muted { color: var(--color-text-secondary); font-size: var(--text-label); margin: 0; }
-    .bcp-error { color: var(--color-danger); margin: 0; }
-  `],
+  styles: `
+    :host { display: contents; }
+    h3 { margin: 0 0 .375rem; font-size: var(--text-body); font-weight: 600; }
+    .mentions { display: grid; gap: .5rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+    .mentions > li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    .mention { display: grid; flex: 1 1 14rem; min-inline-size: 0; }
+    q { color: var(--color-text-secondary); }
+    .competitor { display: grid; gap: .75rem; margin-block-start: .75rem; }
+    dd, article p { margin: 0; white-space: pre-wrap; }
+  `,
 })
 export class BattlecardPanelComponent {
   private readonly lang = inject(LangService);

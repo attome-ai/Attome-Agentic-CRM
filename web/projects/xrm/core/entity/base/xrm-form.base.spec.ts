@@ -309,6 +309,21 @@ describe('EngineFormBase — submit button state', () => {
     expect(svc.update).toHaveBeenCalledWith('user_account', 'rec-1', { user_name: 'typed' }, 3, { mergeAttributes: true });
   });
 
+  it('sends the type of a record together with its id, also when only the record changed', () => {
+    const text = (name: string, options: object | null = null) => ({ ...SCHEMA.fields[0], name, options }) as EntitySchema['fields'][number];
+    svc.getSchema.mockReturnValue(of({ ...SCHEMA, fields: [text('subject'), text('entity_name'), text('record_id', { polymorphic: { pair: 'entity_name', any: true } })] }));
+    svc.get.mockReturnValue(of({ ...record('', 3), data: { subject: 'Visit', entity_name: 'account', record_id: 'a-1' } }));
+    const c = editForm().componentInstance;
+    c.form().patchValue({ entity_name: 'account', record_id: 'a-2' });
+    c.form().markAsDirty();
+
+    // regression: a control that says "changed" after it set its value left the form as if nothing was typed.
+    expect(c.unsaved()).toBe(true);
+    c.save();
+
+    expect(svc.update.mock.lastCall?.[2]).toEqual({ entity_name: 'account', record_id: 'a-2' });
+  });
+
   function conflictOn(version: number) {
     return {
       kind: 'version_conflict', status: 409, message: '',

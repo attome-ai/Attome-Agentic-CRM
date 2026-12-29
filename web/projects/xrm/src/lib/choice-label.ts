@@ -1,5 +1,7 @@
 import { CHOICE_LABELS_AR } from './choice-label.ar';
 
+/** Days whose name does not end the usual way. */
+const DAYS = /^(?:date_of_birth|end_of_(?:life|support)|expected_close|(?:period|planned|leave)_(?:start|end)|planned_due|target_start|notice_deadline|(?:due|needed|review)_by|(?:review|evidence)_due|next_review|week_of|knowledge_cutoff)$/;
 /** A stored code: lower case words joined by `_` or `-`. */
 const CODE = /^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*$/;
 
@@ -29,7 +31,7 @@ export function choiceText(
  * entered.
  */
 export function isDayField(name: string): boolean {
-  return /(?:^|_)(?:date|on|from|to|until|expiry)$/.test(name) && !/_at$/.test(name);
+  return /(?:^|_)(?:date|on|from|to|until|expiry|day|week)$/.test(name) || DAYS.test(name);
 }
 
 /** The stored value's day (`yyyy-mm-dd`), when it is a day at midnight UTC. */

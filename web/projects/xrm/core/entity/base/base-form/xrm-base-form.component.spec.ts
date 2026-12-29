@@ -1,19 +1,20 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { DeferBlockState, TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
-import type { EntitySchema } from '@attome/xrm';
-import { Observable, throwError } from 'rxjs';
+import type { EntitySchema, FieldSchema } from '@attome/xrm';
+import { Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { testChoice, testField, testLink } from '../../../../testing/list';
 import { recordProviders } from '../../../../testing/record';
 import { XrmFieldVisibleDirective } from '../../business-rules/field-visible.directive';
 import { EngineFormBase, type XrmFormTabDef } from '../xrm-form.base';
+import { XrmAsideDirective } from './xrm-aside.directive';
 import { XrmBaseFormComponent } from './xrm-base-form.component';
 import { XrmTabDirective } from './xrm-tab.directive';
 
 const FIELDS = [
   testField('name', 'text', { display_name: 'Name' }), testChoice('status', ['open', 'closed']),
-  testField('colour_code', 'text', { display_name: 'Colour code', is_custom: true }),
+  testField('colour_code', 'text', { display_name: 'Colour code', is_custom: true }), testField('due_date', 'date', { display_name: 'Due' }),
 ];
 
 /** A minimal entity form on the base form: one slot of each kind. */
@@ -21,7 +22,7 @@ const FIELDS = [
   selector: 'xrm-test-widget-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, XrmFieldVisibleDirective],
+  imports: [ReactiveFormsModule, XrmAsideDirective, XrmBaseFormComponent, XrmTabDirective, XrmFieldVisibleDirective],
   template: `
     <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="widget"
                    [saveDisabled]="locked()" [saveLabel]="saveLabelKey()" [readOnly]="readOnlyMode()">
@@ -37,6 +38,7 @@ const FIELDS = [
       <div xrmOperations data-testid="ops">ops</div>
       <ng-template xrmTab="versions" lazy><p data-testid="versions-body">versions</p></ng-template>
       <ng-template xrmTab="undeclared"><p data-testid="undeclared-body">never</p></ng-template>
+      @if (besides()) { <ng-template xrmAside><p data-testid="beside">beside</p></ng-template> }
     </xrm-base-form>
   `,
 })
@@ -44,18 +46,21 @@ class TestWidgetFormComponent extends EngineFormBase {
   readonly locked = signal(false);
   readonly saveLabelKey = signal<string | null>(null);
   readonly readOnlyMode = signal(false);
+  readonly besides = signal(false);
+  readonly kept = signal(false);
   protected override defineTabs(): XrmFormTabDef[] {
     return [
       { id: 'main', label: 'Main', icon: 'las la-list-alt' },
       { id: 'versions', label: 'Colours', icon: 'las la-code-branch' },
       { id: 'notes', label: 'Jottings', icon: 'las la-sticky-note' },
+      ...(this.kept() ? [{ id: 'timeline', label: 'Timeline', icon: 'las la-stream' }] : []),
     ];
   }
 }
 
 describe('XrmBaseFormComponent (D-773)', () => {
-  function render(id: string | null = null, schema: Partial<EntitySchema> = {}, answers: Record<string, () => Observable<unknown>> = {}) {
-    const record = recordProviders({ entity: 'widget', name: 'Widget', fields: FIELDS, data: { name: 'Alpha', status: 'open' }, schema }, answers);
+  function render(id: string | null = null, schema: Partial<EntitySchema> = {}, answers: Record<string, () => Observable<unknown>> = {}, more: Record<string, unknown> = {}) {
+    const record = recordProviders({ entity: 'widget', name: 'Widget', fields: FIELDS, data: { name: 'Alpha', status: 'open', ...more }, schema }, answers);
     TestBed.configureTestingModule({ imports: [TestWidgetFormComponent], providers: record.providers });
     const fixture = TestBed.createComponent(TestWidgetFormComponent);
     fixture.componentRef.setInput('name', 'widget');
@@ -67,7 +72,7 @@ describe('XrmBaseFormComponent (D-773)', () => {
     return {
       fixture, host: fixture.componentInstance, el, part, asked: record.asked, patch: record.patch,
       say: (name: string) => part(name)?.textContent?.replace(/\s+/g, ' ').trim(),
-      tabs: () => [...el.querySelectorAll('[role="tab"]')].map(tab => tab.textContent?.trim()),
+      tabs: () => [...el.querySelectorAll('[role="tab"]')].map(tab => tab.textContent?.replace(/\s+/g, ' ').trim()),
       press: (name: string) => { part(name)!.click(); fixture.detectChanges(); },
       type: (value: string) => {
         const input = part<HTMLInputElement>('name-input')!;
@@ -99,6 +104,23 @@ describe('XrmBaseFormComponent (D-773)', () => {
       expect(say('entity-edit')).toBe('xrmForm.edit');
       expect(part('entity-edit-submit')).toBeNull();
       expect(tabs()).toEqual(['Main', 'Colours', 'Jottings']);
+    });
+
+    it('counts the days to its deadline: plainly at first, as a warning near its end, and past it', () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T09:00:00Z') });
+      try {
+        const left = (due_date: string, status = 'open') => {
+          TestBed.resetTestingModule();
+          const { part, say } = render('r1', {}, {}, { due_date, status });
+          return [say('days-left'), part('days-left')?.querySelector<HTMLElement>('.chip')?.dataset['tone']];
+        };
+        expect(left('2027-01-22')).toEqual(['(in 30 days)', undefined]);
+        expect(left('2026-12-24')).toEqual(['tomorrow', 'warning']);
+        expect(left('2026-12-20')).toEqual(['3 days ago', 'danger']);
+        // Far away, or over: the day alone.
+        expect(left('2027-12-22')).toEqual([undefined, undefined]);
+        expect(left('2026-12-20', 'closed')).toEqual([undefined, undefined]);
+      } finally { vi.useRealTimers(); }
     });
 
     it('turns to the fields with Edit, and back once the change is saved', () => {
@@ -135,11 +157,70 @@ describe('XrmBaseFormComponent (D-773)', () => {
     });
   });
 
-  it('asks what stands above a record only of a type whose records can stand above each other', () => {
-    const path = '/api/v1/widget/r1/ancestors';
-    expect(render('r1').asked).not.toContain(path);
-    TestBed.resetTestingModule();
-    expect(render('r1', { fields: [...FIELDS, testLink('parent_ref', 'widget')] }).asked).toContain(path);
+  it('says in a tab\'s name how many there are in it, and counts again once it was left', () => {
+    let notes = 2;
+    const { fixture, host, tabs } = render('r1', {}, { 'post /api/v1/query/execute': () => of({ data: { records: [], total: notes }, metadata: {} }) });
+    fixture.detectChanges();
+    expect(tabs()).toEqual(['Main', 'Colours', 'Jottings 2']);
+    host.selectTab('notes');
+    fixture.detectChanges();
+    notes = 3;
+    host.selectTab('main');
+    fixture.detectChanges();
+    fixture.detectChanges();
+    expect(tabs()).toEqual(['Main', 'Colours', 'Jottings 3']);
+  });
+
+  describe('beside a record', () => {
+    function beside(set: (form: TestWidgetFormComponent) => void, id: string | null = 'r1') {
+      const page = render(id);
+      set(page.host);
+      page.fixture.detectChanges();
+      return page;
+    }
+
+    it('stands what its form puts there, while it is read and on its first tab', () => {
+      const { fixture, host, part, press, el } = beside(form => form.besides.set(true));
+      expect(part('record-aside')?.textContent).toContain('beside');
+      expect(el.querySelector('.record-body')?.classList).toContain('with-aside');
+      host.selectTab('versions');
+      fixture.detectChanges();
+      expect(part('record-aside')).toBeNull();
+      expect(el.querySelector('.record-body')?.classList).not.toContain('with-aside');
+      host.selectTab('main');
+      fixture.detectChanges();
+      press('entity-edit');
+      expect(part('record-aside')).toBeNull();
+      press('entity-edit-cancel');
+      expect(part('beside')).not.toBeNull();
+    });
+
+    it('stands what comes next and what happened last, where that is kept', async () => {
+      const { fixture, part, asked } = beside(form => form.kept.set(true));
+      expect(part('record-aside')).not.toBeNull();
+      expect(asked).toContain('/api/v1/widget/r1/timers');
+      for (const block of await fixture.getDeferBlocks()) await block.render(DeferBlockState.Complete);
+      expect(part('record-latest')).not.toBeNull();
+    });
+
+    it('stands nothing when there is nothing to put there, or no record yet', () => {
+      expect(beside(() => undefined).part('record-aside')).toBeNull();
+      TestBed.resetTestingModule();
+      expect(beside(form => { form.besides.set(true); form.kept.set(true); }, null).part('record-aside')).toBeNull();
+    });
+  });
+
+  it('asks what stands above a record only of a type whose records stand in a tree', () => {
+    const asks = (...links: FieldSchema[]) => {
+      TestBed.resetTestingModule();
+      return render('r1', { fields: [...FIELDS, ...links] }).asked.includes('/api/v1/widget/r1/ancestors');
+    };
+    const [parent, replaced] = [testLink('parent_ref', 'widget'), testLink('replaced_by_ref', 'widget')];
+    expect(asks()).toBe(false);
+    expect(asks(parent)).toBe(true);
+    // Of several links to its own type the server walks the one that is marked, and refuses when none is.
+    expect(asks(parent, replaced)).toBe(false);
+    expect(asks({ ...parent, options: { ...parent.options, hierarchy: true } as FieldSchema['options'] }, replaced)).toBe(true);
   });
 
   it('puts the form\'s own parts where they belong', () => {

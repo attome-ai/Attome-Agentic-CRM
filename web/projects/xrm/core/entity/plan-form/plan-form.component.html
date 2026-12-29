@@ -4,11 +4,19 @@
       @if (hookMessage(); as message) {
         <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
       }
-      @for (part of tab.sections; track $index) {
+      <!-- By the section: its lines, and what was typed in them, stay when the fields come beside or go. -->
+      @for (part of tab.sections; track part.section) {
         @if (shown(part.section)) {
           <xrm-plan-section [heading]="part.heading" [columns]="part.section.columns" [fields]="part.fields" [lists]="part.section.related ?? []"
                             [folded]="!!part.section.folded" [entity]="name()" [recordId]="id()" />
         }
+      }
+    </ng-template>
+  }
+  @if (cards().length) {
+    <ng-template xrmAside>
+      @for (part of cards(); track part.section) {
+        <xrm-record-facts [heading]="part.heading" [fields]="part.fields" [folded]="!!part.section.folded" [entity]="name()" [recordId]="id()" />
       }
     </ng-template>
   }

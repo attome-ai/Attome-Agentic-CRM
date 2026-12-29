@@ -47,7 +47,7 @@ describe('MoveComponent (A24-T3)', () => {
         if (path.endsWith('/compare')) return of({ entities: compare });
         if (path === '/api/v1/admin/migration-sources') return of({ items: [{ system: 'Our Salesforce', kind: 'salesforce' }] });
         const type = /^\/api\/v1\/schema\/(\w+)$/.exec(path)?.[1];
-        return of(type ? { fields: HERE[type] ?? [] } : path.startsWith(MOVE.slice(0, -3)) ? null : { items: [], fields: [], attributes: [] });
+        return of(type ? { name: type, plural_name: `${type}s`, fields: HERE[type] ?? [] } : path.startsWith(MOVE.slice(0, -3)) ? null : { items: [], fields: [], attributes: [] });
       }),
       getAllPages: vi.fn(() => of([])),
       post: vi.fn((_path: string, _body?: unknown): Observable<unknown> => of({})),

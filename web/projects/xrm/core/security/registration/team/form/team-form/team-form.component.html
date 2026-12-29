@@ -1,6 +1,6 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="team">
   <ng-template xrmTab="general">
-    <xrm-form-section [form]="this" heading="formPages.details" [names]="names()" />
+    <xrm-form-section [form]="this" heading="xrmForm.tabs.details" [names]="['name', 'organization_ref', 'description']" />
   </ng-template>
   <ng-template xrmTab="users" lazy>
     @if (id(); as team) {

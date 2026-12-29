@@ -125,6 +125,10 @@ that makes it; the release gate's contract step refuses a release that breaks th
   API (P9-T11): a create may only send `certified: false`, an update naming either is a 422, and a
   new metric starts uncertified. Certify with `POST /api/v1/metrics/{id}/certify`, which needs
   `attome_metric.certify`.
+- An activity has one date, one state, one description and one record it is about, also with the CRM pack: its
+  fields `activity_date`, `is_completed`, `notes`, `regarding_entity` and `regarding_id` are retired, and `due_at`,
+  `completed_at`, `status`, `description`, `entity_name` and `record_id` say it (every one of them was there twice,
+  and what people filled in was not what the server read). The values of the retired fields stay in the database.
 
 ### Added
 - Products, quote lines and order lines have a VAT category, and the lines a VAT rate. `GET
@@ -137,9 +141,23 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Quotes, orders and invoices have a button for each thing that can be done with them: send, accept, turn down, a new
   version, price again and make an order of a quote; confirm and cancel an order; issue, credit, cancel and a payment
   link for an invoice. They are shown to whoever may use them, and also found with Ctrl+K. A bar under the name shows
-  how far a document is, from draft to accepted, fulfilled or paid.
+  how far a document is, from draft to accepted, fulfilled or paid; an accepted quote also whether its order is made,
+  and its button then opens the order.
+- A record opens with what matters first: a quote, an order or an invoice with its lines, and beside them who it is for,
+  its terms, its payment and what happened last. A customer or a contact shows how many deals, tasks, unpaid invoices and
+  assets are open, each with its first few. Under the name stands how many days are left until a record's deadline, as
+  a warning when it is near or past.
+- The timeline and the history of a record tell in words what happened, who did it and when.
+- The tabs of a record say how many entries stand behind them. On a phone a page has a way back, its two most
+  important buttons stay in sight, and a line of a document takes two rows instead of a table to push sideways.
+- Every form has the same look: named sections with their fields in two to four columns, in the order people fill
+  them in; what is seldom needed is folded. The forms of the packs follow it, and a lead starts with its qualification.
+- What a note, a task, a call, a risk, a decision, a consent, a booking or an address is about is chosen in one box:
+  first the kind of record, then its name. Lists, filters and changes to many records no longer ask for its id.
 - The lists of deals, quotes, orders, invoices, products, accounts, contacts, leads, contracts, campaigns, assets and
   work orders open with chosen columns: the customer, the amount in its currency, the days that count and whose it is.
+  So do those of activities, tickets, projects, people, vendors, competitors, dashboards and knowledge articles. The list of people
+  leaves out the accounts of the system itself; they have the list "System accounts".
   For readers of both calendars a day stands there in the Gregorian one, and hovering shows both.
 - A currency is chosen from the deployment's list, its own first, and a new record about money starts in that one.
 - A payment link says whether it can be paid (`payable`), which needs a payment provider.
@@ -1222,6 +1240,10 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Fields the server works out (the totals of a document, the amount of a line) are read-only on every screen; before,
   what was typed there was silently replaced.
 - A credit note without lines credits everything still uncredited, and a debit note without lines starts empty.
+- The price of a product or for a customer that does not exist is a 404 for an administrator too, who got an empty
+  answer before.
+- "More fields" on a record shows only the fields added on this server; those of other apps stood there as well.
+- `.wasm` files are sent with their own type, so a browser loads the rules of a form while it reads them.
 - Why a quote, an order or an invoice cannot be sent, confirmed or issued is said in the reader's language, also when
   several records are saved together; the field it is about is named. Crediting or cancelling an invoice that is
   credited already is such a refusal too (422, was 409).

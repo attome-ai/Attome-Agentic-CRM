@@ -1,9 +1,12 @@
-<div class="frame">
+<div class="frame" [attr.data-way-back]="back() ? '' : null">
   @if (!screen.phone()) { <xrm-shell-sidebar /> }
 
   <div class="body">
     <header class="xrm-nav">
       @if (screen.phone()) {
+        @if (back(); as list) {
+          <a class="icon-btn" data-testid="way-back" [routerLink]="list" [attr.aria-label]="'shell.backTo' | translate: { name: place() }"><i class="las la-arrow-left flip-rtl" aria-hidden="true"></i></a>
+        }
         <strong class="place">{{ place() }}</strong>
         <button type="button" class="icon-btn" data-testid="search-open" [attr.aria-label]="'shell.search' | translate" (click)="search.openPalette()">
           <i class="las la-search" aria-hidden="true"></i>

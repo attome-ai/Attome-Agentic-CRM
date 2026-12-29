@@ -21,8 +21,8 @@ describe('choiceText', () => {
 
 describe('day fields', () => {
   it('knows a day field by its name', () => {
-    for (const name of ['due_date', 'ordered_on', 'valid_until', 'date']) expect(isDayField(name)).toBe(true);
-    for (const name of ['created_at', 'position', 'meeting_start', 'version']) expect(isDayField(name)).toBe(false);
+    for (const name of ['due_date', 'ordered_on', 'valid_until', 'date', 'date_of_birth', 'period_start', 'notice_deadline', 'review_by']) expect(isDayField(name)).toBe(true);
+    for (const name of ['created_at', 'position', 'meeting_start', 'version', 'scheduled_start', 'created_by', 'last_login']) expect(isDayField(name)).toBe(false);
   });
 
   it('reads the day of a midnight UTC value only', () => {

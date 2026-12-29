@@ -1,12 +1,12 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { CommandRegistry, LangService } from '@attome/base';
+import { CommandRegistry, LangService, ScreenService } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import { AccessService } from '@attome/xrm/core/access/data';
-import { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
-import type { ActedRecord, RecordAction } from '@attome/xrm/core/entity/data';
+import { EntityRouteRegistry, stepsOf } from '@attome/xrm/core/entity/data';
+import type { ActedRecord, EntityRouteOverride, RecordAction } from '@attome/xrm/core/entity/data';
 import { Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testChoice, testField } from '../../../../testing/list';
@@ -40,23 +40,32 @@ function action(key: string, more: Partial<RecordAction> = {}): RecordAction {
   return { key, labelKey: `documentActions.${key}`, icon: 'las la-star', place: 'button', fits: () => true, run: () => Promise.resolve(null), ...more };
 }
 
+/** A document's way, with the receipt that is made of it at the end. */
+const WITH_RECEIPT: EntityRouteOverride = {
+  recordSteps: () => stepsOf('status', 'draft', 'sent'),
+  becomes: { entity: 'receipt', via: 'document_ref', stepKey: 'documentActions.received' },
+};
+
 interface Setting {
+  phone?: boolean;
+  also?: EntityRouteOverride;
   id?: string | null;
   data?: Record<string, unknown>;
   rights?: string[];
   answers?: Record<string, (body?: unknown) => Observable<unknown>>;
 }
 
-async function openDocument(actions: RecordAction[], { id = 'r1', data = {}, rights = [], answers = {} }: Setting = {}) {
+async function openDocument(actions: RecordAction[], { id = 'r1', data = {}, rights = [], answers = {}, also = {}, phone = false }: Setting = {}) {
   const record = recordProviders({ entity: 'document', name: 'Document', fields: FIELDS, data: { name: 'Alpha', status: 'draft', ...data } }, answers);
   TestBed.configureTestingModule({
     imports: [TestDocumentFormComponent],
     providers: [
       ...record.providers,
       { provide: AccessService, useValue: { ready: () => of(true), hasPrivilege: (right: string) => rights.includes(right) } },
+      { provide: ScreenService, useValue: { phone: signal(phone) } },
     ],
   });
-  TestBed.inject(EntityRouteRegistry).register('document', { recordActions: () => Promise.resolve(() => actions) });
+  TestBed.inject(EntityRouteRegistry).register('document', { ...also, recordActions: () => Promise.resolve(() => actions) });
   const fixture = TestBed.createComponent(TestDocumentFormComponent);
   fixture.componentRef.setInput('name', 'document');
   fixture.componentRef.setInput('id', id);
@@ -96,6 +105,18 @@ describe('what can be done with a record', () => {
     expect(page.button('split')!.classList).toContain('danger');
   });
 
+  it('leaves two buttons on a phone; what else can be done is in the menu', async () => {
+    const more = [action('link'), action('print'), action('split', { place: 'menu' })];
+    const inMenu = (page: Awaited<ReturnType<typeof openDocument>>) => [...page.el.querySelectorAll<HTMLElement>('[role="menuitem"][data-action]')].map(one => one.dataset['action']);
+    const sent = await openDocument([action('send', { place: 'main' }), ...more], { phone: true });
+    expect(sent.head()).toEqual(['entity-edit', 'send']);
+    expect(inMenu(sent)).toEqual(['link', 'print', 'split']);
+    TestBed.resetTestingModule();
+    const other = await openDocument(more, { phone: true });
+    expect(other.head()).toEqual(['link', 'entity-edit']);
+    expect(inMenu(other)).toEqual(['print', 'split']);
+  });
+
   it('is there only while it fits the record, and only for people who may do it', async () => {
     const offered = [
       action('send', { place: 'main', needs: 'document.update', fits: isDraft }),
@@ -107,6 +128,33 @@ describe('what can be done with a record', () => {
     TestBed.resetTestingModule();
     const sent = await openDocument(offered, { data: { status: 'sent' }, rights: ['document.update', 'order.create'] });
     expect([sent.button('send'), sent.button('order'), sent.button('link')].map(Boolean)).toEqual([false, true, false]);
+  });
+
+  describe('something else is made of the record at the end of its way', () => {
+    const receive = action('receive', { place: 'main', madeKey: 'documentActions.openReceipt' });
+    const steps = (page: Awaited<ReturnType<typeof openDocument>>) =>
+      [...page.el.querySelectorAll<HTMLElement>('[data-testid="record-steps"] li')].map(step => `${step.dataset['step']} ${step.textContent?.trim()}`);
+    const receipts = (...records: unknown[]) => ({ 'post /api/v1/query/execute': () => of({ data: { records, total: records.length }, metadata: {} }) });
+
+    it('is the last step, and is not asked for before the record has come that far', async () => {
+      const page = await openDocument([receive], { also: WITH_RECEIPT, answers: receipts({ id: 'n1' }) });
+      expect(steps(page)).toEqual(['now Draft', 'ahead Sent', 'ahead documentActions.received']);
+      expect(page.sent).toEqual([]);
+      expect(page.button('receive')!.textContent?.trim()).toBe('documentActions.receive');
+    });
+
+    it('is still to come while there is none', async () => {
+      const page = await openDocument([receive], { data: { status: 'sent' }, also: WITH_RECEIPT, answers: receipts() });
+      expect(page.sent).toEqual([['/api/v1/query/execute', expect.objectContaining({ entity: 'receipt', page_size: 1, filters: [{ field: 'document_ref', op: 'eq', value: 'r1' }] })]]);
+      expect(steps(page)).toEqual(['done Draft', 'now Sent', 'ahead documentActions.received']);
+      expect(page.button('receive')!.textContent?.trim()).toBe('documentActions.receive');
+    });
+
+    it('is reached once it is there, and the button opens it', async () => {
+      const page = await openDocument([receive], { data: { status: 'sent' }, also: WITH_RECEIPT, answers: receipts({ id: 'n1' }) });
+      expect(steps(page)).toEqual(['done Draft', 'done Sent', 'now documentActions.received']);
+      expect(page.button('receive')!.textContent?.trim()).toBe('documentActions.openReceipt');
+    });
   });
 
   it('is not offered for a record that is switched off', async () => {

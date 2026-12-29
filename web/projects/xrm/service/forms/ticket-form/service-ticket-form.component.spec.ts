@@ -1,23 +1,11 @@
-import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { EntityService, RecordTabPanelsComponent, XrmBaseFormComponent } from '@attome/xrm/core/entity';
-import type { XrmFormTabDef } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity';
 import type { EntitySchema } from '@attome/xrm';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { pageProviders } from '../../../testing/page-providers';
 import { SlaService } from '../../sla/sla.service';
 import { ServiceTicketFormComponent } from './service-ticket-form.component';
-
-// The real panels have their own specs and fetch when they open.
-@Component({ selector: 'xrm-record-tab-panels', standalone: true, template: '' })
-class RecordTabPanelsStubComponent {
-  readonly entityName = input.required<string>();
-  readonly recordId   = input<string | null>(null);
-  readonly tabs       = input.required<XrmFormTabDef[]>();
-  readonly activeTab  = input.required<string>();
-  readonly idPrefix   = input('entity');
-}
 
 const field = (name: string, field_type = 'text', more: object = {}) => ({
   id: name, entity_id: 'e1', name, display_name: name, field_type, options: null, sort_order: 0, is_required: false, ...more,
@@ -39,7 +27,7 @@ describe('ServiceTicketFormComponent', () => {
   let sla: Record<string, ReturnType<typeof vi.fn>>;
 
   beforeEach(() => {
-    records = { getSchema: vi.fn(() => of(SCHEMA)), get: vi.fn() };
+    records = { getSchema: vi.fn(() => of(SCHEMA)), get: vi.fn(), list: vi.fn(() => NEVER) };
     sla = {
       clock: vi.fn(() => of({ state: 'running', paused_reason: null })), pauseClock: vi.fn(() => of({ state: 'paused' })),
       resumeClock: vi.fn(() => of({ state: 'running' })), applyPolicy: vi.fn(() => of(null)), recalculate: vi.fn(),
@@ -51,10 +39,6 @@ describe('ServiceTicketFormComponent', () => {
         { provide: EntityService, useValue: records },
         { provide: SlaService, useValue: sla },
       ],
-    });
-    TestBed.overrideComponent(XrmBaseFormComponent, {
-      remove: { imports: [RecordTabPanelsComponent] },
-      add: { imports: [RecordTabPanelsStubComponent] },
     });
   });
 

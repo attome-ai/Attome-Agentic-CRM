@@ -1,32 +1,8 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="region_tax_rate">
   <ng-template xrmTab="details">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-globe"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'xrmForm.tabs.details' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['country_ref', 'country_code', 'code', 'name', 'name_ar']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
+    <xrm-form-section [form]="this" heading="xrmForm.tabs.details" [names]="['country_ref', 'country_code', 'code', 'name', 'name_ar']" />
     @if (fieldsIn(['category', 'rate', 'effective_from', 'effective_to']).length) {
-      <section class="xf-section">
-        <div class="xf-section-header">
-          <div class="xf-section-icon"><i class="las la-tags"></i></div>
-          <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'invoiceForm.rate' | translate }}</h2></div>
-        </div>
-        <div class="xf-section-body">
-          <div class="xf-grid-2">
-            @for (field of fieldsIn(['category', 'rate', 'effective_from', 'effective_to']); track field.id) {
-              <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-            }
-          </div>
-        </div>
-      </section>
+      <xrm-form-section [form]="this" heading="invoiceForm.rate" [names]="['category', 'rate', 'effective_from', 'effective_to']" />
     }
   </ng-template>
 </xrm-base-form>

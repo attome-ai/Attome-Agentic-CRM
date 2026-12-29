@@ -4,27 +4,37 @@ import {
   untracked, viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { LangService, TranslatePipe, UnsavedWork } from '@attome/base';
-import { CopyComponent, MessageComponent } from '@attome/base/ui';
-import { EntityRouteRegistry, RECORD_PAGE, isRecordTab, targetOf, type RecordPage } from '@attome/xrm/core/entity/data';
+import { LangService, LocalFormat, TranslatePipe, UnsavedWork } from '@attome/base';
+import { CopyComponent, MessageComponent, StatusComponent } from '@attome/base/ui';
+import type { LookupOptions } from '@attome/xrm';
+import { EntityRouteRegistry, EntityService, RECORD_PAGE, daysLeft, fieldShape, isRecordTab, targetOf, type RecordPage } from '@attome/xrm/core/entity/data';
+// Used only in a @defer block, like the record's latest: fetched once the record shows.
+import { DuplicateBannerComponent } from '@attome/xrm/core/entity/duplicates';
 import { FieldInputComponent, FieldValueComponent } from '@attome/xrm/core/entity/fields';
 import {
   ConflictDialogComponent, RecordTagsComponent, XRM_FIELD_POLICY, actionAllowed, type Outcome, type XrmFieldPolicy,
 } from '@attome/xrm/core/entity/kit';
+import { RecordLatestComponent } from '@attome/xrm/core/entity/record-activity';
+import { QueryService, answerTo } from '@attome/xrm/core/query/data';
+import { map } from 'rxjs';
 import { PendingTimersComponent } from '../../pending-timers/pending-timers.component';
 import { PredictionBannerComponent } from '../../prediction-banner/prediction-banner.component';
 import { RecordChangedBannerComponent } from '../../record-changed-banner/record-changed-banner.component';
 import { RecordTabPanelsComponent } from '../../record-tabs/record-tab-panels.component';
+import { isCounted, tabCounts } from '../../record-tabs/tab-counts';
 import { RecordAncestorsComponent } from '../../record-tree/record-ancestors.component';
 import { StageBarComponent } from '../../stage-bar/stage-bar.component';
-import { StepBarComponent } from '../../stage-bar/step-bar.component';
+import { type BarStep, StepBarComponent } from '../../stage-bar/step-bar.component';
 import { EngineFormBase } from '../xrm-form.base';
-import { DuplicateBannerSlotComponent } from './duplicate-banner-slot.component';
 import { PageActions } from './page-actions';
-import { headFacts, headState, headSteps } from './record-head';
+import { type HeadFact, headFacts, headState, headSteps } from './record-head';
 import { RecordToolsComponent } from './record-tools.component';
 import { TabStripComponent } from './tab-strip.component';
+import { XrmAsideDirective } from './xrm-aside.directive';
 import { XrmTabDirective } from './xrm-tab.directive';
+
+/** From so many days on a day is only named, not counted to. */
+const FAR = 60;
 
 /**
  * D-773: the template half of the base form. Every entity form extends
@@ -36,6 +46,7 @@ import { XrmTabDirective } from './xrm-tab.directive';
  * <xrm-base-form [form]="this" [formGroup]="form()">
  *   <ng-template xrmTab="details">…this form's own sections and fields…</ng-template>
  *   <ng-template xrmTab="versions" lazy>…</ng-template>   <!-- one per custom tab; lazy: drawn once it is opened -->
+ *   <ng-template xrmAside>…cards…</ng-template>   <!-- beside the first tab, while the record is read -->
  *   <span class="chip" xrmRecordMark>…</span>   <!-- beside the record's name -->
  *   <span xrmHeaderMeta>…</span>             <!-- under the record's name -->
  *   <button xrmHeaderActions>…</button>      <!-- before Edit; one or two at most -->
@@ -45,7 +56,8 @@ import { XrmTabDirective } from './xrm-tab.directive';
  * ```
  *
  * A saved record opens to be read: its name and state, a line of what
- * matters about it, one "Edit" button, everything else under "More". What
+ * matters about it, one "Edit" button, everything else under "More", and
+ * beside the first tab what happened last. What
  * names the record is the form's (`EngineFormBase.titleOf`). What its type can
  * do with it (issue an invoice) stands there too, without the form's help
  * (`EntityRouteOverride.recordActions`).
@@ -77,9 +89,9 @@ import { XrmTabDirective } from './xrm-tab.directive';
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown.control.s)': 'saveByKey($event)', '(keydown.meta.s)': 'saveByKey($event)' },
   imports: [
-    ConflictDialogComponent, CopyComponent, DuplicateBannerSlotComponent, FieldInputComponent, FieldValueComponent, MessageComponent, NgTemplateOutlet, PendingTimersComponent,
-    PredictionBannerComponent, RecordAncestorsComponent, RecordChangedBannerComponent, RecordTabPanelsComponent, RecordTagsComponent, RecordToolsComponent, RouterLink,
-    StageBarComponent, StepBarComponent, TabStripComponent, TranslatePipe,
+    ConflictDialogComponent, CopyComponent, DuplicateBannerComponent, FieldInputComponent, FieldValueComponent, MessageComponent, NgTemplateOutlet, PendingTimersComponent,
+    PredictionBannerComponent, RecordAncestorsComponent, RecordChangedBannerComponent, RecordLatestComponent, RecordTabPanelsComponent, RecordTagsComponent, RecordToolsComponent, RouterLink,
+    StageBarComponent, StatusComponent, StepBarComponent, TabStripComponent, TranslatePipe,
   ],
   styleUrl: './xrm-base-form.component.css',
   templateUrl: './xrm-base-form.component.html',
@@ -87,6 +99,7 @@ import { XrmTabDirective } from './xrm-tab.directive';
 })
 export class XrmBaseFormComponent {
   protected readonly lang = inject(LangService);
+  protected readonly format = inject(LocalFormat);
   private readonly injector = inject(Injector);
   private readonly registry = inject(EntityRouteRegistry);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -105,6 +118,8 @@ export class XrmBaseFormComponent {
   readonly readOnly = input(false);
 
   private readonly tabTemplates = contentChildren(XrmTabDirective);
+  /** What the form shows beside its first tab. */
+  protected readonly besides = contentChildren(XrmAsideDirective);
   private readonly editButton = viewChild<ElementRef<HTMLButtonElement>>('editButton');
 
   /** What came of something done with the record. A form with actions of its own says theirs here too. */
@@ -125,17 +140,31 @@ export class XrmBaseFormComponent {
   /** The tabs somebody has looked at. */
   protected readonly opened = signal<ReadonlySet<string>>(new Set());
 
+  /** How often a tab with a number was left: something may have been added there. */
+  private readonly leftTabs = signal(0);
+  /** How many activities, messages, files and notes there are, once the record shows. */
+  protected readonly counts = answerTo(
+    () => {
+      const form = this.form();
+      const [id, tabs] = [form.id(), this.recordTabs() && form.schema() ? this.tabs().map(tab => tab.id).filter(isCounted).join() : ''];
+      return id && tabs ? { entity: form.name(), id, tabs, turn: this.leftTabs() } : null;
+    },
+    ({ entity, id, tabs }) => tabCounts(this.injector.get(EntityService), entity, id, tabs.split(',')),
+  );
+
   protected readonly changeable = computed(() => !this.readOnly() && !this.form().viewOnly());
   protected readonly copyable = computed(() => !this.readOnly() && actionAllowed(this.form().schema()?.allowed_actions, 'create'));
-  /** A saved record nobody is changing. */
-  protected readonly atRest = computed(() => {
+  /** What happens to a record of this type is kept, and this person may see it. */
+  protected readonly keepsTime = computed(() => this.recordTabs() && this.tabs().some(tab => tab.id === 'timeline'));
+  /** The record is read, on its first tab, and there is something to put beside it. */
+  protected readonly hasAside = computed(() => {
     const form = this.form();
-    return form.isEdit() && !form.editing() && !form.unsaved();
+    return form.atRest() && form.activeTab() === this.tabPanels().at(0)?.xrmTab() && (this.besides().length > 0 || this.keepsTime());
   });
 
   /** What the record's type lets a person do with it. */
   protected readonly actions = new PageActions({
-    form: () => this.form(), atRest: () => this.atRest(), say: outcome => this.tell(outcome),
+    form: () => this.form(), atRest: () => this.form().atRest(), made: () => this.made.value() === true, say: outcome => this.tell(outcome),
   });
 
   private readonly shown = (field: string): boolean => !this.form().isHidden(field);
@@ -144,16 +173,41 @@ export class XrmBaseFormComponent {
   /** M7-T2: the entity holds a stage (it may have a published stage process). */
   protected readonly hasStage = computed(() => (this.form().schema()?.fields ?? []).some(field => field.name === 'stage'));
 
-  /** A17-T5: records of this type can stand above each other, as a lookup of the type leads to the type itself. */
-  protected readonly inTree = computed(() => (this.form().schema()?.fields ?? []).some(field => targetOf(field) === this.form().name()));
+  /** A17-T5: records of this type stand in a tree: its one link to its own type makes it, or the one of several that is marked. */
+  protected readonly inTree = computed(() => {
+    const own = (this.form().schema()?.fields ?? []).filter(field => targetOf(field) === this.form().name());
+    return own.length === 1 || own.some(field => (field.options as Partial<LookupOptions> | null)?.hierarchy);
+  });
 
   /** How far it is on the way its type declares. */
-  protected readonly steps = computed(() => {
+  private readonly way = computed(() => {
     const form = this.form();
     const values = form.savedValues();
-    const way = form.isEdit() ? this.registry.get(form.name())?.recordSteps?.(values) : null;
-    return way ? headSteps(way, form.schema()?.fields ?? [], values, this.lang.current(), this.shown) : null;
+    const declared = form.isEdit() ? this.registry.get(form.name())?.recordSteps?.(values) : null;
+    return declared ? headSteps(declared, form.schema()?.fields ?? [], values, this.lang.current(), this.shown) : null;
   });
+  private readonly becomes = computed(() => this.registry.get(this.form().name())?.becomes);
+  /** Whether what comes of it (a quote's order) is there, asked once it has come that far. */
+  private readonly made = answerTo(
+    () => {
+      const [becomes, id, version] = [this.becomes(), this.form().id(), this.form().loadedVersion()];
+      return becomes && id && this.way()?.at(-1)?.state === 'now' ? { ...becomes, id, version } : null;
+    },
+    ({ entity, via, id }) => this.injector.get(QueryService).execute({ entity, page: 1, page_size: 1, filters: [{ field: via, op: 'eq', value: id }] })
+      .pipe(map(({ data }) => data.records.length > 0)),
+  );
+  protected readonly steps = computed(() => {
+    const [way, becomes, made] = [this.way(), this.becomes(), this.made.value() === true];
+    if (!way || !becomes) return way;
+    const last: BarStep = { code: becomes.entity, label: this.lang.translate(becomes.stepKey), state: made ? 'now' : 'ahead' };
+    return [...(made ? way.map((step): BarStep => ({ ...step, state: 'done' })) : way), last];
+  });
+
+  /** The days until the one that stands under the record's name; null when it is far, or nobody waits for it. */
+  protected daysTo({ field }: HeadFact): number | null {
+    const days = daysLeft(this.form().savedValues(), fieldShape(field), this.format);
+    return days !== null && days <= FAR ? days : null;
+  }
 
   /** A field's name on the form. */
   readonly labelOf = (name: string): string => this.form().label(name);
@@ -180,9 +234,10 @@ export class XrmBaseFormComponent {
       const [first] = this.form().serverFieldErrors().keys();
       if (first) untracked(() => this.showField(first));
     });
-    effect(() => {
+    effect(onCleanup => {
       const tab = this.form().activeTab();
       untracked(() => { if (!this.opened().has(tab)) this.opened.update(all => new Set(all).add(tab)); });
+      if (isCounted(tab)) onCleanup(() => this.leftTabs.update(times => times + 1));
     });
     // Another record starts without the last one's message. A new one that is saved now stays the same record.
     let shown: string | null = null;

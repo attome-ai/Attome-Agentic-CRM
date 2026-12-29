@@ -29,7 +29,7 @@ describe('CustomerTestEditorComponent (Z15-T15)', () => {
     post = vi.fn((path: string, body: object | null) => of(path.endsWith('/run') ? { test_id: 't1', name: 'Discounts', run_id: 'r1', passed: false, failures: ['account Account 1.name is 1, expected 2'] } : { ...KEPT, ...body, id: 't9' }));
     patch = vi.fn((_: string, body: object) => of({ ...KEPT, ...body, row_version: 5 }));
     remove = vi.fn(() => of(undefined));
-    const schema = { id: 'e1', name: 'Account', fields: [testField('name', 'text'), testField('amount', 'number'), testLink('parent', 'account')], relationships: [] };
+    const schema = { id: 'e1', name: 'Account', plural_name: 'Accounts', fields: [testField('name', 'text'), testField('amount', 'number'), testLink('parent', 'account')], relationships: [] };
     const get = vi.fn((path: string) => of(path.includes('/admin/entities') ? [{ id: 'e1', logicalname: 'account', name: 'Account', is_active: true }] : path.includes('schema') || path.includes('/entities/') ? schema : { items: [], total: 0 }));
     TestBed.configureTestingModule({
       imports: [CustomerTestEditorComponent],

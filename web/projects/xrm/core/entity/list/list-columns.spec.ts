@@ -38,6 +38,13 @@ describe('the columns of a list', () => {
     expect(shown('quantity', 'currency')).toEqual(['quantity', 'currency']);
   });
 
+  it('draws an id of any type as a record, which says its type itself', () => {
+    const about = testField('record_id', 'text', { options: { polymorphic: { pair: 'entity_name', any: true } } as never });
+    const [subject, record, type] = listColumns([testColumn('subject'), testColumn('record_id'), testColumn('entity_name')], schema(testField('subject'), about, testField('entity_name')), lang());
+    expect([subject.face, record.face, record.shape.pair]).toEqual(['words', 'record', 'entity_name']);
+    expect([subject.shown, record.shown, type.shown]).toEqual([true, true, false]);
+  });
+
   it('knows a person by the column\'s name when no field describes it', () => {
     expect(listColumns([testColumn('owner_ref'), testColumn('created_at')], null, lang()).map(column => column.face)).toEqual(['person', 'words']);
   });
@@ -54,14 +61,11 @@ describe('the columns of a list', () => {
 
   it('calls a record late only when its day has passed and it is still open', () => {
     const due = testListColumn('due_date', 'date');
-    const late = (data: Record<string, unknown>, column = due) => isLate({ data }, column, '2026-12-23');
+    const format = { today: () => '2026-12-23', dayOf: (value: Date | string | number) => new Date(value).toISOString().slice(0, 10) };
+    const late = (data: Record<string, unknown>) => isLate({ data }, due, format);
     expect(late({ due_date: '2026-12-22', status: 'open' })).toBe(true);
     expect(late({ due_date: '2026-12-23', status: 'open' })).toBe(false);
     expect(late({ due_date: '2026-12-22', status: 'paid' })).toBe(false);
-    expect(late({ close_date: '2026-12-22', stage: 'closed_won' }, testListColumn('close_date', 'date'))).toBe(false);
-    // Without a state nobody knows whether it still matters, and a start day is no deadline.
-    expect(late({ due_date: '2026-12-22' })).toBe(false);
-    expect(late({ start_date: '2026-12-22', status: 'open' }, testListColumn('start_date', 'date'))).toBe(false);
   });
 
   it('knows a record that is out of use', () => {

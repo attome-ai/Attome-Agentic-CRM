@@ -1,8 +1,7 @@
 import { ChangeDetectionStrategy, Component, effect, signal } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
-import { TranslatePipe } from '@attome/base';
 import {
-  FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
+  FormSectionComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import { TemplatePreviewComponent } from '@attome/xrm/core/admin/template-preview';
@@ -14,7 +13,7 @@ import { TemplatePreviewComponent } from '@attome/xrm/core/admin/template-previe
   selector:   'attome-docgen-template-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent, TemplatePreviewComponent],
+  imports: [ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, FormSectionComponent, TemplatePreviewComponent],
   templateUrl: './docgen-template-form.component.html',
 })
 export class DocgenTemplateFormComponent extends EngineFormBase {
@@ -37,7 +36,7 @@ export class DocgenTemplateFormComponent extends EngineFormBase {
 
   protected override defineTabs(): XrmFormTabDef[] {
     return [
-      { id: 'details', label: 'Details', icon: 'las la-list-alt' },
+      { id: 'details', label: this.lang.translate('xrmForm.tabs.overview'), icon: 'las la-list-alt' },
       // D-773: the platform record tabs, rendered by <xrm-base-form>.
       ...recordTabDefs(this.name(), key => this.lang.translate(key)),
     ];

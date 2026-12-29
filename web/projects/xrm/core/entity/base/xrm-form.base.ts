@@ -2,7 +2,7 @@ import {
   computed, DestroyRef, Directive, effect, inject, Injector, input, OnInit, signal, untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, FormGroup, Validators } from '@angular/forms';
+import { FormBuilder, FormGroup, PristineChangeEvent, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import {
   Announcer, ApiError, CommandRegistry, CurrencyService, LangService, MetadataVersion, RulesEvaluatorService, VersionConflictState,
@@ -10,13 +10,13 @@ import {
 import { DialogService } from '@attome/base/dialog';
 import { DeviceSecurityService, NativeService } from '@attome/base/native';
 import { EMPTY, concat, firstValueFrom } from 'rxjs';
-import { BusinessRuleClient, ChoiceOptions, EntitySchema, FieldSchema } from '@attome/xrm';
+import { BusinessRuleClient, ChoiceOptions, EntitySchema, FieldSchema, pairOf } from '@attome/xrm';
 import { fieldKindResolver, rulesTypesOf } from '@attome/xrm/core/entity/kit';
 import {
   computeFieldPolicies, fieldErrorsFromApiError, isEmptyFieldValue, reconcileAllowed, ruleExpressions, writeWarnings,
   type FieldLockState, type FieldRuleMessage, type RuleWriteWarning,
 } from '@attome/xrm/core/entity/kit';
-import { textKind, withGoldenTab, type XrmFormTabDef } from '@attome/xrm/core/entity/data';
+import { textKind, withGoldenTab, withoutPairs, type XrmFormTabDef } from '@attome/xrm/core/entity/data';
 import { EntityRecordResponse, EntityService, type RecordPage, type SavedWithRecord } from '@attome/xrm/core/entity/data';
 import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
 import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
@@ -148,11 +148,14 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
   /** Somebody pressed "Edit" on a saved record. */
   readonly editing = signal(false);
 
+  /** A saved record nobody is changing, also one this person may only view. */
+  readonly atRest = computed(() => this.isEdit() && !this.editing() && !this.unsaved());
+
   /**
    * A saved record opens to be read: its values stand as text until `edit()`
    * turns them into fields. A new record is always edited.
    */
-  readonly reading = computed(() => this.isEdit() && !this.editing() && !this.unsaved() && !this.viewOnly());
+  readonly reading = computed(() => this.atRest() && !this.viewOnly());
 
   /**
    * Update is disabled while a save is in flight and while there is nothing to
@@ -659,10 +662,14 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
     });
   }
 
-  /** The named fields of the record type, in this order; one it does not have (its app is not installed) is left out. */
+  /**
+   * The named fields of the record type, in this order. One it does not have
+   * (its app is not installed) is left out, and so is the type of a record
+   * that the box beside it finds.
+   */
   fieldsIn(names: readonly string[]): FieldSchema[] {
     const all = this.schema()?.fields ?? [];
-    return names.map(name => all.find(f => f.name === name)).filter((f): f is FieldSchema => !!f);
+    return withoutPairs(names.map(name => all.find(f => f.name === name)).filter(f => !!f));
   }
 
   /** A form laid out from metadata says itself where every field goes. */
@@ -751,16 +758,22 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
    * there are unsaved changes again. `valueChanges` covers every user edit;
    * programmatic writes (`patchValue` on load and after a save) also emit, but
    * leave `fg.dirty` false, so reading the flag rather than assuming "changed
-   * means dirty" is what makes a freshly-loaded record read as pristine.
+   * means dirty" is what makes a freshly-loaded record read as pristine. A
+   * control that sets its value first and says "changed" after it is heard by
+   * the event of its own.
    */
   private trackDirtyState(fg: FormGroup): void {
+    const note = () => {
+      this.dirty.set(fg.dirty);
+      if (fg.dirty) this.clearSaved();
+    };
     this.dirty.set(fg.dirty);
     fg.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       this.syncRecordValue(fg);
-      this.dirty.set(fg.dirty);
+      note();
       if (fg.valid) this.validationError.set(false);
-      if (fg.dirty) this.clearSaved();
     });
+    fg.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(event => { if (event instanceof PristineChangeEvent) note(); });
   }
 
   /** Refreshes `recordValue` from the loaded record and the form's raw value. */
@@ -1035,7 +1048,8 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
    * A16-T3: the attributes an update sends: those whose value differs from
    * the record as loaded, so an automatic merge (`If-Match-Merge`) only
    * conflicts on what this person changed. All of them when nothing differs,
-   * as before.
+   * as before. A record's id goes with its type: the server takes them only
+   * together.
    */
   private changedValues(data: Record<string, unknown>, leaveOut: readonly string[]): Record<string, unknown> {
     const stored = (this.record?.data ?? {}) as Record<string, unknown>;
@@ -1044,6 +1058,12 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
     for (const [name, value] of Object.entries(data)) {
       if (leaveOut.includes(name)) continue;
       if (!same(value, stored[name])) changed[name] = value;
+    }
+    for (const field of this.schema()?.fields ?? []) {
+      const pair = pairOf(field);
+      if (pair && (field.name in changed || pair in changed)) {
+        for (const each of [field.name, pair]) changed[each] = data[each] ?? stored[each] ?? null;
+      }
     }
     if (Object.keys(changed).length) return changed;
     const all = { ...data };
@@ -1337,23 +1357,5 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
     const f = this.schema()?.fields.find(f => f.name === name);
     if (f?.field_type !== 'choice') return [];
     return (f.options as ChoiceOptions | null)?.choices ?? [];
-  }
-
-  /**
-   * Every schema field, sorted for display — the shape a form that renders
-   * its fields generically via `<attome-field-input>` (the generic dispatcher,
-   * and most per-entity forms whose fields don't need bespoke controls) wants
-   * as-is. Override `filterFields` to drop a field this form's UI
-   * deliberately hides (e.g. a self-referencing lookup with no supported
-   * picker workflow) — the field stays real and writable in metadata and the
-   * API, only the rendered list changes.
-   */
-  readonly sortedFields = computed<FieldSchema[]>(() => {
-    const fields = this.schema()?.fields ?? [];
-    return this.filterFields([...fields]).sort((a, b) => a.sort_order - b.sort_order);
-  });
-
-  protected filterFields(fields: FieldSchema[]): FieldSchema[] {
-    return fields;
   }
 }

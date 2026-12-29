@@ -4,7 +4,7 @@ import {
 import { ApiError, LangService, LocalFormat, TranslatePipe, UnsavedWork, VersionConflictState } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { ModalComponent } from '@attome/base/ui';
-import type { ChoiceOptions, EntityRecord, EntitySchema } from '@attome/xrm';
+import { pairedFields, type ChoiceOptions, type EntityRecord, type EntitySchema } from '@attome/xrm';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import { ConflictChoices, ConflictDialogComponent } from '@attome/xrm/core/entity/kit';
 import { fieldErrorsFromApiError } from '@attome/xrm/core/entity/rules';
@@ -106,12 +106,13 @@ export class EditableGridComponent {
   readonly cells = computed<readonly GridColumn[]>(() => {
     const schema = this.schema();
     const fields = new Map((schema?.fields ?? []).map(field => [field.name, field]));
+    const paired = pairedFields(schema?.fields ?? []);
     return this.columns().map(({ name, label, shape }) => {
       const field = fields.get(name);
       const several = !!(field?.options as Partial<ChoiceOptions> | null | undefined)?.multi;
       return {
         name, label, type: shape.type ?? 'text',
-        locked: !!schema && (!field || !!field.is_read_only || several),
+        locked: !!schema && (!field || !!field.is_read_only || several || paired.has(name)),
         choices: field && shape.type === 'choice' ? choicesOf(field, this.lang.current()) : undefined,
       };
     });

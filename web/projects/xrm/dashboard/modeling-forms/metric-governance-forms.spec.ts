@@ -1,26 +1,16 @@
 import { TestBed } from '@angular/core/testing';
-import { Component, Type, input } from '@angular/core';
+import { Type } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 import { ATTOME_CONFIG } from '@attome/base';
-import { EntityService, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
-import type { XrmFormTabDef } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity';
 import type { EntitySchema } from '@attome/xrm';
 import { pageProviders } from '../../testing/page-providers';
 import { MetricCommentFormComponent } from './metric-comment-form/metric-comment-form.component';
 import { MetricScorecardFormComponent } from './metric-scorecard-form/metric-scorecard-form.component';
 import { MetricScorecardItemFormComponent } from './metric-scorecard-item-form/metric-scorecard-item-form.component';
-
-@Component({ selector: 'xrm-record-tab-panels', standalone: true, template: '' })
-class RecordTabPanelsStubComponent {
-  readonly entityName = input.required<string>();
-  readonly recordId   = input<string | null>(null);
-  readonly tabs       = input.required<XrmFormTabDef[]>();
-  readonly activeTab  = input.required<string>();
-  readonly idPrefix   = input('entity');
-}
 
 function schema(entity: string, field: string): EntitySchema {
   return {
@@ -52,14 +42,11 @@ describe('metric governance forms (P9-T14)', () => {
             provide: EntityService,
             useValue: {
               getSchema: () => of(schema(entity, field)),
+              list: () => NEVER,
               get: () => of({ id: 'r1', row_version: 1, data: { [field]: value } }),
             },
           },
         ],
-      });
-      TestBed.overrideComponent(XrmBaseFormComponent, {
-        remove: { imports: [RecordTabPanelsComponent] },
-        add: { imports: [RecordTabPanelsStubComponent] },
       });
       const fixture = TestBed.createComponent(form);
       fixture.componentRef.setInput('name', entity);

@@ -25,7 +25,7 @@ describe('ViewEditorComponent', () => {
   const get = vi.fn((path: string) => {
     if (path === '/api/v1/admin/views/v1') return of(view);
     if (path === '/api/v1/admin/queries/q1') return of(QUERY);
-    if (path === '/api/v1/schema/deal') return of({ id: 'e-deal', name: 'Deal', fields: FIELDS, relationships: [], primary_name_attribute: 'name' });
+    if (path === '/api/v1/schema/deal') return of({ id: 'e-deal', name: 'Deal', plural_name: 'Deals', fields: FIELDS, relationships: [], primary_name_attribute: 'name' });
     if (path === '/api/v1/admin/entities') return of([{ id: 'e-deal', logicalname: 'deal', name: 'Deal' }]);
     return of([]);
   });

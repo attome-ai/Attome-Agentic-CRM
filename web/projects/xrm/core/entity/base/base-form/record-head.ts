@@ -24,7 +24,7 @@ const FOR_WHOM = [
 const HOW_MUCH = ['grand_total', 'total_amount', 'amount', 'total', 'total_contract_value', 'one_time_total', 'contract_value', 'value', 'budget', 'budget_amount'];
 const BY_WHEN = [
   'due_date', 'valid_until', 'expires_on', 'expected_close_date', 'close_date', 'end_date', 'scheduled_start', 'starts_at', 'expected_date',
-  'renewal_date', 'activity_date', 'target_end_date',
+  'renewal_date', 'due_at', 'target_end_date',
 ];
 const WHOSE = ['owner_ref', 'owner_id', 'assigned_to', 'assignee_ref', 'assignee_id', 'relationship_manager_ref', 'buyer', 'submitted_by'];
 

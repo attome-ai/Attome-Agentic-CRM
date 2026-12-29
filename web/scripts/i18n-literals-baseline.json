@@ -1,10 +1,7 @@
 {
   "projects/xrm/ai/chat/chat-message/chat-message.component.html": 1,
-  "projects/xrm/ai/playground/ai-playground.component.html": 1,
-  "projects/xrm/content/content-page/list/content-page-list/content-page-list.component.html": 1,
   "projects/xrm/core/approvals/policy/list/approval-policy-list/approval-policy-list.component.html": 1,
   "projects/xrm/core/entity/fields/field/field-input/field-input.component.html": 2,
-  "projects/xrm/model/agent-designer/agent-designer.component.html": 1,
   "projects/xrm/project/tab/project-overview-tab/project-overview-tab.component.html": 1,
   "projects/xrm/shell/notification-bell/notification-bell.component.html": 1,
   "src/index.html": 1

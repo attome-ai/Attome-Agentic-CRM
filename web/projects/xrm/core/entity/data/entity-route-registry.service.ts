@@ -2,7 +2,7 @@ import { Injectable, Type, signal, untracked } from '@angular/core';
 import type { Observable } from 'rxjs';
 
 import type { LineRulesFactory } from './line-rules';
-import type { RecordActionsFactory, RecordStep } from './record-actions';
+import type { RecordActionsFactory, RecordOutcome, RecordStep } from './record-actions';
 import type { RecordValues } from './record-page';
 
 /**
@@ -62,6 +62,8 @@ export interface EntityRouteOverride {
   recordActions?: () => Promise<RecordActionsFactory>;
   /** The way of a record when all goes well, from the first step to the last. One that left it (cancelled) shows no bar. */
   recordSteps?(values: RecordValues): readonly RecordStep[];
+  /** What is made of such a record once it has come to the last of its steps. */
+  becomes?: RecordOutcome;
   /** Extra bulk actions for this entity's selection toolbar. */
   selectionActions?: SelectionAction[];
   /**

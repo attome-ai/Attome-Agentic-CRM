@@ -1,7 +1,7 @@
 import { Injectable, Pipe, PipeTransform, inject } from '@angular/core';
 import { LangService, LocalFormat } from '@attome/base';
 import {
-  ChoiceOptions, FieldSchema, FormulaOptions, LookupOptions, TextOptions, choiceText, dayOf, isDayField,
+  ChoiceOptions, FieldSchema, FormulaOptions, LookupOptions, TextOptions, choiceText, dayOf, isDayField, pairOf,
 } from '@attome/xrm';
 import { PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
 
@@ -14,6 +14,8 @@ export interface FieldShape {
   labels?: Readonly<Record<string, string>> | null;
   /** The record type a lookup points at. */
   target?: string | null;
+  /** The field beside it that says of which type its record is (`record_id` and `entity_name`). */
+  pair?: string | null;
 }
 
 /** A field as the record type's schema describes it. */
@@ -25,7 +27,14 @@ export function fieldShape(field: Pick<FieldSchema, 'name' | 'field_type' | 'opt
     type: type === 'formula' ? options?.result_type ?? null : type === 'rollup' ? options?.result_type ?? type : type,
     labels: options?.option_labels ?? null,
     target: options?.target_entity_name ?? null,
+    pair: pairOf(field),
   };
+}
+
+/** The fields a person sees of these: the type of a record goes with the record they pick, so it is not asked for by itself. */
+export function withoutPairs(fields: readonly FieldSchema[]): FieldSchema[] {
+  const said = new Set(fields.map(pairOf));
+  return fields.filter(field => !said.has(field.name));
 }
 
 /** What a text holds, so it can be opened: an email address, a phone number, a web address. */
@@ -72,11 +81,13 @@ export function holdsAmount(field: Pick<FieldShape, 'name'>): boolean {
  * `regarding_entity`), or a person for a field like `assigned_to`.
  */
 export function targetOf(field: Pick<FieldSchema, 'name' | 'field_type' | 'options'>, row?: Readonly<Record<string, unknown>> | null): string | null {
-  const options = field.options as { target_entity_name?: string | null; polymorphic?: { pair?: string } | null } | null;
-  if (options?.target_entity_name) return options.target_entity_name;
-  const paired = options?.polymorphic?.pair ? row?.[options.polymorphic.pair] : null;
-  if (typeof paired === 'string' && paired) return paired;
-  return field.field_type === 'lookup' && PERSON_FIELD.test(field.name) ? PERSON : null;
+  return targetIn(fieldShape(field), row) ?? (field.field_type === 'lookup' && PERSON_FIELD.test(field.name) ? PERSON : null);
+}
+
+/** The record type an id belongs to, as far as its field or its record says so. */
+export function targetIn({ target, pair }: FieldShape, row?: Readonly<Record<string, unknown>> | null): string | null {
+  const paired = pair ? row?.[pair] : null;
+  return target ?? (typeof paired === 'string' && paired ? paired : null);
 }
 
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -122,29 +133,29 @@ export class FieldText {
     switch (field.type) {
       case 'bool': return this.yesNo(text);
       case 'choice': return choiceText(text, field.labels, this.lang.current());
-      case 'lookup': return ID.test(text) ? this.name(text, field) : text;
+      case 'lookup': return ID.test(text) ? this.name(text, field, row) : text;
       case 'currency': return this.format.money(text, this.currency(field.name, row)) || text;
       case 'number':
       case 'rollup': return this.number(text, field, row);
       case 'rich_text': return shorten(richTextToPlainText(text));
       case 'date': return this.format.day(dayOf(text) ?? text) || text;
       case 'time': return /^\d{2}:\d{2}/.test(text) ? text.slice(0, 5) : text;
-      default: return typeof value === 'boolean' ? this.yesNo(text) : this.guess(text, field);
+      default: return typeof value === 'boolean' ? this.yesNo(text) : this.guess(text, field, row);
     }
   }
 
   /** A value whose field type is not known, or is plain text. */
-  private guess(text: string, field: FieldShape): string {
+  private guess(text: string, field: FieldShape, row?: Readonly<Record<string, unknown>> | null): string {
     if (DATE.test(text)) {
       const day = dayOf(text);
       return day && (text.length === 10 || isDayField(field.name)) ? this.format.day(day) : this.format.moment(text);
     }
-    if (ID.test(text)) return this.name(text, field);
+    if (ID.test(text)) return this.name(text, field, row);
     return field.labels ? choiceText(text, field.labels, this.lang.current()) : shorten(text);
   }
 
-  private name(id: string, field: FieldShape): string {
-    const target = field.target ?? (PERSON_FIELD.test(field.name) ? PERSON : null);
+  private name(id: string, field: FieldShape, row?: Readonly<Record<string, unknown>> | null): string {
+    const target = targetIn(field, row) ?? (PERSON_FIELD.test(field.name) ? PERSON : null);
     return this.names.record(target, id) ?? '';
   }
 

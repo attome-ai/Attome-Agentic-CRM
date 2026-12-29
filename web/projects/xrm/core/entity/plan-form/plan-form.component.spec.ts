@@ -1,12 +1,10 @@
-import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { EMPTY, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ATTOME_CONFIG, SdkService } from '@attome/base';
 import type { EntitySchema } from '@attome/xrm';
 import { MenuService } from '@attome/xrm/core/admin/data';
-import { EntityService, RecordTabPanelsComponent, XrmBaseFormComponent } from '@attome/xrm/core/entity';
-import type { XrmFormTabDef } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity';
 import { RecordNames } from '@attome/xrm/core/shipped-names';
 
 import { pageProviders } from '../../../testing/page-providers';
@@ -45,15 +43,6 @@ const INERT = [
   'lookupSearch', 'restore', 'transition', 'unlinkRelated', 'update', 'create',
 ] as const;
 
-@Component({ selector: 'xrm-record-tab-panels', standalone: true, template: '' })
-class RecordTabPanelsStubComponent {
-  readonly entityName = input.required<string>();
-  readonly recordId   = input<string | null>(null);
-  readonly tabs       = input.required<XrmFormTabDef[]>();
-  readonly activeTab  = input.required<string>();
-  readonly idPrefix   = input('entity');
-}
-
 describe('PlanFormComponent (A12-T5)', () => {
   let get: ReturnType<typeof vi.fn>;
   let post: ReturnType<typeof vi.fn>;
@@ -80,10 +69,6 @@ describe('PlanFormComponent (A12-T5)', () => {
         { provide: MenuService, useValue: { listName: (entity: string) => (entity === 'quote_line' ? 'Quote lines' : null) } },
         { provide: RecordNames, useValue: { type: (entity: string) => ({ name: `type ${entity}`, given_name: entity }) } },
       ],
-    });
-    TestBed.overrideComponent(XrmBaseFormComponent, {
-      remove: { imports: [RecordTabPanelsComponent] },
-      add: { imports: [RecordTabPanelsStubComponent] },
     });
   });
 
@@ -156,6 +141,36 @@ describe('PlanFormComponent (A12-T5)', () => {
     expect(html.querySelector('.xf-section-title')?.textContent?.trim()).toBe('Lines');
     expect(html.querySelector('xrm-plan-related h3')).toBeNull();
     expect(html.textContent).not.toContain('xrmForm.saveBeforeList');
+  });
+
+  describe('a record made of lines', () => {
+    const quote: FormPlanShape = { ...PLAN, sections: [
+      { label: 'Customer and terms', columns: 4, fields: [{ attribute: 'name' }, { attribute: 'amount' }] },
+      { label: 'Lines', fields: [], related: [{ entity: 'quote_line', via: 'quote_ref', fields: ['quantity'] }] },
+      { label: 'Answer', visible_when: 'any_filled', fields: [{ attribute: 'notes' }] },
+      { label: 'More', folded: true, fields: [{ attribute: 'industry' }] },
+    ] };
+    const named = (html: HTMLElement, names: string) => [...html.querySelectorAll(names)].map(name => name.textContent?.trim());
+    const [IN_TAB, BESIDE] = ['.xf-section-title', 'xrm-record-facts h2'];
+
+    it('is read by them, with what is filled in on cards beside them, but for its name', async () => {
+      get.mockImplementation((path: string) => (path.endsWith('/plan') ? of(quote) : EMPTY));
+      const { html } = await render('d-1');
+      expect(named(html, IN_TAB)).toEqual(['Lines']);
+      expect(named(html, BESIDE)).toEqual(['Customer and terms']);
+      expect(named(html, 'xrm-record-facts dt')).toEqual(['amount']);
+    });
+
+    it('has everything in its planned place while it is changed, and the same table', async () => {
+      get.mockImplementation((path: string) => (path.endsWith('/plan') ? of(quote) : EMPTY));
+      const { fixture, html } = await render('d-1');
+      const lines = html.querySelector('xrm-plan-section');
+      fixture.componentInstance.edit();
+      fixture.detectChanges();
+      expect(named(html, IN_TAB)).toEqual(['Customer and terms', 'Lines', 'More']);
+      expect(named(html, BESIDE)).toEqual([]);
+      expect(html.querySelectorAll('xrm-plan-section')[1]).toBe(lines);
+    });
   });
 
   it('opens the details tab first and keeps the platform record tabs', async () => {

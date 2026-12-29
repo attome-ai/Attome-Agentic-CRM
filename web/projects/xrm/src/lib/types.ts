@@ -42,6 +42,8 @@ export interface LookupOptions {
   target_entity_id:   string | null;
   target_entity_name: string | null;  // resolved server-side from target_entity_id
   display_field:      string | null;
+  /** Of several links to its own type, the one that makes the type's tree. */
+  hierarchy?:         boolean;
 }
 // Mirrors attome_field::FileOptions. `multi: true` -> JSONB array-of-keys column
 // (multi-attachment.component.ts); `multi: false`/absent -> the original

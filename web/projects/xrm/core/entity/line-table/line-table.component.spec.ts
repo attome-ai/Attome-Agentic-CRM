@@ -89,6 +89,17 @@ describe('the lines of a document', () => {
     expect(page.reads).toMatchObject([{ entity: 'quote_line', where: { all: [{ field: 'quote_ref', value: 'q1' }] }, select: [...LIST.fields, 'product_ref.sku', 'row_version'] }]);
   });
 
+  it('marks what a phone leaves out of a line: an empty value, while nobody types', async () => {
+    const page = await open();
+    const empty = () => [...page.page.querySelectorAll('.line-empty')].map(cell => `${cell.parentElement!.querySelector('.line-no')!.textContent} ${cell.getAttribute('data-field')}`);
+    expect(empty()).toEqual(['2 quantity']);
+    expect(page.find('[data-testid="lines"]').hasAttribute('data-read')).toBe(true);
+    page.given.edit();
+    await page.settle();
+    expect(empty()).toEqual([]);
+    expect(page.find('[data-testid="lines"]').hasAttribute('data-read')).toBe(false);
+  });
+
   it('says that there are none yet', async () => {
     const page = await open({ lines: [] });
     expect(page.text('[data-testid="lines-none"]')).toBe('xrmLines.none');

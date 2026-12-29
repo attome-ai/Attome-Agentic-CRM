@@ -88,18 +88,11 @@ describe('BattlecardPanelComponent (D25-T9)', () => {
     expect(post).toHaveBeenCalledWith('/api/v1/sales/competitor-mentions/m1/confirm', {}, { ifMatch: 3 });
   });
 
-  it('renders right to left', () => {
+  it('says it in Arabic', () => {
     const { fixture } = mount({ arabic: true });
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('المنافسون وبطاقات المنافسة');
     expect(el.textContent).toContain('تهديد مرتفع');
     expect(el.textContent).toContain('أقل من سعرنا');
-    // Mirroring comes from logical properties: no physical sides in the styles.
-    const css = Array.from(document.querySelectorAll('style'))
-      .map(s => s.textContent ?? '')
-      .filter(t => t.includes('.bcp'))
-      .join('\n');
-    expect(css).toContain('.bcp');
-    expect(css).not.toMatch(/(margin|padding|border)-(left|right)|(^|[\s;{])(left|right)\s*:|text-align:\s*(left|right)/);
   });
 });

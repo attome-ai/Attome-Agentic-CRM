@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiError, SdkService } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity/data';
-import { Observable, switchMap, throwError } from 'rxjs';
+import { Observable, throwError } from 'rxjs';
 import type { WorkItem } from './work-item';
 
 /** Everything that waits, the most pressing first, and how many each source has. */
@@ -71,14 +71,8 @@ export class WorkService {
     });
   }
 
-  /** Marks an activity as done. The CRM app keeps a second, plain yes/no for it. */
+  /** Marks an activity as done. */
   finish(item: WorkItem): Observable<unknown> {
-    return this.entities.getSchema(item.source_entity).pipe(
-      switchMap(schema => this.entities.update(item.source_entity, item.record_id, {
-        status: 'completed',
-        completed_at: new Date().toISOString(),
-        ...(schema.fields.some(field => field.name === 'is_completed') ? { is_completed: true } : {}),
-      }, item.row_version ?? undefined)),
-    );
+    return this.entities.update(item.source_entity, item.record_id, { status: 'completed', completed_at: new Date().toISOString() }, item.row_version ?? undefined);
   }
 }

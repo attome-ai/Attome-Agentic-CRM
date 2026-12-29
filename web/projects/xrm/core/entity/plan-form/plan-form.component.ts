@@ -3,8 +3,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
 import { ApiError, SdkService } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
-import { EngineFormBase, XrmBaseFormComponent, XrmTabDirective, recordTabDefs } from '@attome/xrm/core/entity';
+import { EngineFormBase, RecordFactsComponent, XrmAsideDirective, XrmBaseFormComponent, XrmTabDirective, recordTabDefs } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
+import { withoutPairs } from '@attome/xrm/core/entity/data';
 import type { FieldSchema } from '@attome/xrm';
 
 import {
@@ -28,7 +29,7 @@ import { PlanSectionComponent } from './plan-section.component';
   selector: 'xrm-plan-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, MessageComponent, PlanSectionComponent, XrmBaseFormComponent, XrmTabDirective],
+  imports: [ReactiveFormsModule, MessageComponent, PlanSectionComponent, RecordFactsComponent, XrmAsideDirective, XrmBaseFormComponent, XrmTabDirective],
   templateUrl: './plan-form.component.html',
 })
 export class PlanFormComponent extends EngineFormBase {
@@ -60,12 +61,30 @@ export class PlanFormComponent extends EngineFormBase {
     super.ngOnInit();
   }
 
-  /** What each tab shows: its sections with something in them, their names and fields. */
-  protected readonly drawn = computed(() => this.planTabs().map(tab => ({
+  /** The sections of each tab with something in them, their names and fields. */
+  private readonly filled = computed(() => this.planTabs().map(tab => ({
     id: tab.id,
     sections: tab.sections
       .map(section => ({ section, heading: this.labelOf(section), fields: this.fieldsOf(section) }))
       .filter(drawn => drawn.fields.length > 0 || !!drawn.section.related?.length),
+  })));
+  /**
+   * A record that is made of lines is read by them: they have the page, and
+   * the sections of fields stand beside them. While it is changed, everything
+   * stands in the tab as planned.
+   */
+  private readonly beside = computed(() => {
+    const first = this.filled().at(0)?.sections ?? [];
+    const lines = first.some(({ section }) => section.related?.some(list => list.fields?.length));
+    return lines && this.atRest() ? first.filter(({ section }) => !section.related?.length) : [];
+  });
+  /** Those sections as cards. What the record is called stands over its page already. */
+  protected readonly cards = computed(() => {
+    const name = this.schema()?.primary_name_attribute ?? 'name';
+    return this.beside().map(part => ({ ...part, fields: part.fields.filter(field => field.name !== name) }));
+  });
+  protected readonly drawn = computed(() => this.filled().map(tab => ({
+    id: tab.id, sections: tab.sections.filter(part => !this.beside().includes(part)),
   })));
 
   protected reloadPlan(): void {
@@ -106,9 +125,7 @@ export class PlanFormComponent extends EngineFormBase {
   /** The schema fields a section shows, in the plan's order; one the schema lacks (its pack is not here) is skipped. */
   private fieldsOf(section: PlanSection): FieldSchema[] {
     const all = this.schema()?.fields ?? [];
-    return section.fields
-      .map(field => all.find(f => f.name === field.attribute))
-      .filter((f): f is FieldSchema => !!f);
+    return withoutPairs(section.fields.map(field => all.find(f => f.name === field.attribute)).filter(f => !!f));
   }
 
   /** D24-T11: whether an `any_filled` section shows for the values on the form. */

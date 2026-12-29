@@ -51,7 +51,7 @@ export const xrmEnFirst = {
     recordChangedReload: 'Load their version',
     cmdSave: 'Save this record', cmdDuplicate: 'Duplicate this record', cmdReload: 'Reload this record',
     loadingRecord: 'Loading record…', editRecord: 'Edit record', newRecord: 'New record',
-    edit: 'Edit', new: 'New', save: 'Save', cancel: 'Cancel',
+    edit: 'Edit', new: 'New', save: 'Save', cancel: 'Cancel', aside: 'More about this record',
     saving: 'Saving…', saved: 'Saved', update: 'Update', create: 'Create',
     conflict: 'This record was changed by another user. Reload to review the latest version.',
     mergedOver: 'Saved. Someone else had changed {fields}; their changes were kept.',
@@ -104,9 +104,11 @@ export const xrmEnFirst = {
     formSections: {
       companyDetails: 'Company details', profile: 'Profile',
       customerTerms: 'Customer and terms', customerDelivery: 'Customer and delivery', answer: 'The customer’s answer',
+      whereItIs: 'Where it is', purchaseWarranty: 'Purchase and warranty', valueTerm: 'Value and term',
+      fitCost: 'Fit and cost', personal: 'Personal', qualification: 'Qualification',
     },
     tabs: {
-      details: 'Details',
+      overview: 'Overview', details: 'Details',
       documents: 'Documents', communications: 'Communications', notes: 'Notes', activities: 'Activities',
       tags: 'Tags', consent: 'Consent', relationships: 'Relationships',
       timeline: 'Timeline', history: 'History', approvals: 'Approvals', sharing: 'Sharing', golden: 'Sources',
@@ -121,12 +123,7 @@ export const xrmEnFirst = {
       knowledgeDataItem: 'Knowledge Data Item', knowledgeDataSource: 'Knowledge Data Source', workflow: 'Workflow',
       dashboard: 'Dashboard',
     },
-    entities: {
-      document: 'Documents', note: 'Notes', organization: 'Organizations', privilege: 'Privileges',
-      team: 'Teams', user: 'Users', role: 'Roles',
-      knowledgeDataItem: 'Knowledge Data Items', knowledgeDataSource: 'Knowledge Data Sources', workflow: 'Workflows',
-      dashboard: 'Dashboards',
-    },
+    entities: { team: 'Teams', user: 'Users', workflow: 'Workflows', knowledgeDataItem: 'Knowledge items' },
     saveBeforeList: 'Save the record first, then add to this list.',
     unsavedText: 'What you changed since the last save will be lost.',
     leave: 'Leave',
@@ -324,11 +321,11 @@ export const xrmEnFirst = {
   },
   // G15-T1 — a customer's 360 view.
   customer360: {
-    title: 'Customer 360', openPage: 'Open the 360 page', summarise: 'AI summary', summarising: 'Summarising…', loading: 'Loading…',
-    none: 'Nothing here.',
+    title: 'At a glance', openPage: 'Open the customer’s page', summarise: 'AI summary', summarising: 'Summarising…',
+    none: 'Nothing is open.', all: 'Show all {count}', noSummary: 'There is no summary of this record yet.',
     sections: {
       deals: 'Open deals', tasks: 'Open tasks', invoices: 'Unpaid invoices', entitlements: 'Active entitlements',
-      assets: 'Assets', contacts: 'People', timeline: 'Recent activity',
+      assets: 'Assets', contacts: 'People',
     },
   },
   // B18-T9: offline conflicts and refused changes.
@@ -674,6 +671,7 @@ export const xrmEnFirst = {
     quickLinks: 'Quick links',
     menuFailed: 'The menu could not be loaded.',
     backToWork: 'Back to work',
+    backTo: 'Back to {name}',
     overview: 'Overview',
     administration: 'Administration',
     notificationsUnread: 'Notifications, {count} unread',
@@ -2150,7 +2148,7 @@ export const xrmEnFirst = {
     sent: 'The quote is sent.', needsApproval: 'The discount is more than you may give, so it needs an approval first. Press Send again once it is approved.',
     customerPage: 'Customer link', link: 'Give the customer this address. They can read, accept or decline the quote there until {until}.',
     expired: 'This quote has expired, so its page no longer opens for the customer. Make a new version to offer it again.',
-    order: 'Turn into order', orderText: 'An order needs the customer’s agreement. Who accepted the quote?', orderGo: 'Make the order',
+    order: 'Turn into order', openOrder: 'Open the order', ordered: 'Ordered', orderText: 'An order needs the customer’s agreement. Who accepted the quote?', orderGo: 'Make the order',
     markAccepted: 'Customer accepted', acceptAsk: 'The customer accepted', acceptText: 'The name stays with the quote.', acceptGo: 'Accept',
     acceptedBy: 'Who accepted it', acceptedByNeeded: 'Write who accepted the quote.', accepted: 'The quote is accepted. It can become an order now.',
     markDeclined: 'Customer declined', declineAsk: 'The customer declined', declineText: 'The quote is closed. A new version of it can still be made.',

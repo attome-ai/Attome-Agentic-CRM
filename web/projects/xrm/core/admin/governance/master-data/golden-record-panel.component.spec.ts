@@ -13,7 +13,7 @@ const from = (attribute: string, more: Record<string, unknown> = {}) => ({
 
 async function open(more: Record<string, unknown> = {}) {
   const answers: Record<string, unknown> = {
-    '/api/v1/schema/account': { fields: [field('name', 'Name'), field('name_ar', 'Arabic name'), field('phone', 'Phone'), field('notes', 'Notes')], relationships: [] },
+    '/api/v1/schema/account': { name: 'Account', plural_name: 'Accounts', fields: [field('name', 'Name'), field('name_ar', 'Arabic name'), field('phone', 'Phone'), field('notes', 'Notes')], relationships: [] },
     '/api/v1/account/a-1': { data: { name: 'Acme Trading', name_ar: 'أكمي للتجارة', phone: '+966 11 000 0001', notes: 'not from elsewhere' } },
     '/api/v1/master/account/a-1/provenance': { items: [from('name'), from('name_ar', { source_system: 'crm', external_id: 'C-9', rule: 'most_recent' }), from('phone', { pinned: true, source_system: null, external_id: null, received_at: null })] },
     '/api/v1/master/account/a-1/xref': { items: [

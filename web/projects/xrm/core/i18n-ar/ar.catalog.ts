@@ -58,7 +58,7 @@ export const xrmAr = {
     recordChangedReload: 'تحميل نسختهم',
     cmdSave: 'حفظ هذا السجل', cmdDuplicate: 'تكرار هذا السجل', cmdReload: 'إعادة تحميل هذا السجل',
     loadingRecord: 'جاري تحميل السجل…', editRecord: 'تعديل السجل', newRecord: 'سجل جديد',
-    edit: 'تعديل', new: 'جديد', save: 'حفظ', cancel: 'إلغاء',
+    edit: 'تعديل', new: 'جديد', save: 'حفظ', cancel: 'إلغاء', aside: 'المزيد عن هذا السجل',
     saving: 'جاري الحفظ…', saved: 'تم الحفظ', update: 'تحديث', create: 'إنشاء',
     conflict: 'تم تغيير هذا السجل بواسطة مستخدم آخر. أعد التحميل لمراجعة أحدث نسخة.',
     mergedOver: 'تم الحفظ. كان شخص آخر قد غيّر {fields}، وأُبقيت تغييراته.',
@@ -104,9 +104,11 @@ export const xrmAr = {
     formSections: {
       companyDetails: 'بيانات الشركة', profile: 'الملف المهني',
       customerTerms: 'العميل والشروط', customerDelivery: 'العميل والتوصيل', answer: 'رد العميل',
+      whereItIs: 'مكانه', purchaseWarranty: 'الشراء والضمان', valueTerm: 'القيمة والمدة',
+      fitCost: 'الملاءمة والتكلفة', personal: 'بيانات شخصية', qualification: 'التأهيل',
     },
     tabs: {
-      details: 'التفاصيل',
+      overview: 'نظرة عامة', details: 'التفاصيل',
       documents: 'المستندات', communications: 'المراسلات', notes: 'الملاحظات', activities: 'الأنشطة',
       tags: 'الوسوم', consent: 'الموافقة', relationships: 'العلاقات',
       timeline: 'الخط الزمني', history: 'سجل التغييرات', approvals: 'الموافقات', sharing: 'المشاركة', golden: 'المصادر',
@@ -121,12 +123,7 @@ export const xrmAr = {
       knowledgeDataItem: 'عنصر بيانات معرفية', knowledgeDataSource: 'مصدر بيانات معرفية', workflow: 'سير عمل',
       dashboard: 'لوحة معلومات',
     },
-    entities: {
-      document: 'المستندات', note: 'الملاحظات', organization: 'المؤسسات', privilege: 'الصلاحيات',
-      team: 'الفرق', user: 'المستخدمون', role: 'الأدوار',
-      knowledgeDataItem: 'عناصر البيانات المعرفية', knowledgeDataSource: 'مصادر البيانات المعرفية', workflow: 'سير العمل',
-      dashboard: 'لوحات المعلومات',
-    },
+    entities: { team: 'الفرق', user: 'المستخدمون', workflow: 'سير العمل', knowledgeDataItem: 'عناصر المعرفة' },
     saveBeforeList: 'احفظ السجل أولًا، ثم أضف إلى هذه القائمة.',
     unsavedText: 'ستفقد ما غيّرته منذ آخر حفظ.',
     leave: 'مغادرة',
@@ -611,7 +608,7 @@ export const xrmAr = {
     sent: 'أُرسل عرض السعر.', needsApproval: 'الخصم أكبر مما يحق لك منحه، لذلك يحتاج إلى موافقة أولًا. اضغط «إرسال» مرة أخرى بعد الموافقة.',
     customerPage: 'رابط العميل', link: 'أعطِ العميل هذا العنوان. يمكنه قراءة العرض وقبوله أو رفضه هناك حتى {until}.',
     expired: 'انتهت صلاحية هذا العرض، لذلك لم تعد صفحته تفتح للعميل. أنشئ إصدارًا جديدًا لتعرضه مرة أخرى.',
-    order: 'تحويل إلى طلب', orderText: 'يحتاج الطلب إلى موافقة العميل. من الذي قبل العرض؟', orderGo: 'إنشاء الطلب',
+    order: 'تحويل إلى طلب', openOrder: 'فتح الطلب', ordered: 'صدر الطلب', orderText: 'يحتاج الطلب إلى موافقة العميل. من الذي قبل العرض؟', orderGo: 'إنشاء الطلب',
     markAccepted: 'العميل قبل العرض', acceptAsk: 'العميل قبل العرض', acceptText: 'يبقى الاسم مع عرض السعر.', acceptGo: 'قبول',
     acceptedBy: 'من الذي قبله', acceptedByNeeded: 'اكتب اسم من قبل العرض.', accepted: 'قُبل عرض السعر. يمكن تحويله إلى طلب الآن.',
     markDeclined: 'العميل رفض العرض', declineAsk: 'العميل رفض العرض', declineText: 'يُغلق عرض السعر. لا يزال من الممكن إنشاء إصدار جديد منه.',
@@ -1858,11 +1855,11 @@ export const xrmAr = {
   },
   // G15-T1 — نظرة شاملة على العميل.
   customer360: {
-    title: 'نظرة شاملة على العميل', openPage: 'فتح صفحة النظرة الشاملة', summarise: 'ملخص بالذكاء الاصطناعي', summarising: 'جارٍ التلخيص…',
-    loading: 'جارٍ التحميل…', none: 'لا شيء هنا.',
+    title: 'لمحة سريعة', openPage: 'فتح صفحة العميل', summarise: 'ملخص بالذكاء الاصطناعي', summarising: 'جارٍ التلخيص…',
+    none: 'لا يوجد شيء مفتوح.', all: 'عرض الكل ({count})', noSummary: 'لا يوجد ملخص لهذا السجل بعد.',
     sections: {
       deals: 'الصفقات المفتوحة', tasks: 'المهام المفتوحة', invoices: 'الفواتير غير المسددة',
-      entitlements: 'الاستحقاقات السارية', assets: 'الأصول', contacts: 'الأشخاص', timeline: 'آخر النشاط',
+      entitlements: 'الاستحقاقات السارية', assets: 'الأصول', contacts: 'الأشخاص',
     },
   },
   // AI7-T6 — تحويل التذاكر بين الوكلاء والموظفين.
@@ -3367,6 +3364,7 @@ export const xrmAr = {
     quickLinks: 'روابط سريعة',
     menuFailed: 'تعذّر تحميل القائمة.',
     backToWork: 'العودة إلى العمل',
+    backTo: 'العودة إلى {name}',
     overview: 'نظرة عامة',
     administration: 'الإدارة',
     notificationsUnread: 'الإشعارات، {count} غير مقروءة',

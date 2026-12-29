@@ -8,6 +8,8 @@ export { EngineFormBase, SAVED_CONFIRMATION_MS } from './base/xrm-form.base';
 export type { XrmFormTabDef } from './base/xrm-form.base';
 export { XrmBaseFormComponent }       from './base/base-form/xrm-base-form.component';
 export { XrmTabDirective }            from './base/base-form/xrm-tab.directive';
+export { XrmAsideDirective }          from './base/base-form/xrm-aside.directive';
+export { RecordFactsComponent }       from './base/base-form/record-facts.component';
 export { FormSectionComponent }       from './base/base-form/form-section.component';
 export { recordTabDefs, RECORD_TAB_IDS, withGoldenTab } from '@attome/xrm/core/entity/data';
 export type { RecordTabId }           from '@attome/xrm/core/entity/data';

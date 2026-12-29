@@ -6,6 +6,8 @@
 .line-no { inline-size: 2.5rem; color: var(--color-text-secondary); font-weight: 400; }
 .line-strong { font-weight: 600; }
 .line-words { display: block; overflow-wrap: anywhere; }
+/* A code goes to the next line as a whole. */
+.line-code { display: inline-block; }
 .line-blank { color: var(--color-text-secondary); font-weight: 400; }
 
 /* Boxes stand closer together than words do. */
@@ -30,4 +32,13 @@ tr:has(+ .line-notes) > * { border-block-end: 0; padding-block-end: .125rem; }
   td[data-box='number'], td[data-box='choice'] { inline-size: auto; }
   td[data-box]:not(.line-about) > :is(base-amount, xrm-record-picker, select, input:not([type='checkbox'])) { flex: 0 1 11rem; }
   .line-notes > td { display: block; padding-inline-start: 0; text-align: start; }
+
+  /* While it is read: what it is and what it comes to, and how in the row below. */
+  [data-read] > tbody > tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .75rem; }
+  [data-read] > tbody > tr::after { content: ''; order: 1; flex-basis: 100%; }
+  [data-read] > tbody > tr > td { order: 2; gap: .25rem; color: var(--color-text-secondary); font-size: var(--text-label); }
+  [data-read] > tbody > tr > td.line-about { order: 0; flex: 1 1 50%; padding-block: 0; color: inherit; font-size: inherit; }
+  [data-read] > tbody > tr > td:is(.line-strong, .actions) { order: 0; padding-block: 0; color: inherit; font-size: inherit; }
+  [data-read] > tbody > tr > td.line-strong::before { content: none; }
+  [data-read] > tbody > tr > td.line-empty { display: none; }
 }

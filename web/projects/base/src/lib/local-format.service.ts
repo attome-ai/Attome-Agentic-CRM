@@ -151,7 +151,12 @@ export class LocalFormat {
     if (far < MINUTE) return text.format(0, 'second');
     if (far < HOUR) return text.format(-Math.round(gone / MINUTE), 'minute');
     if (far < DAY) return text.format(-Math.round(gone / HOUR), 'hour');
-    return text.format(-Math.round(gone / DAY), 'day');
+    return this.inDays(-Math.round(gone / DAY));
+  }
+
+  /** A day by how far it is from today: "in 30 days", "tomorrow", "3 days ago". */
+  inDays(days: number): string {
+    return new Intl.RelativeTimeFormat(this.locale(), { numeric: 'auto' }).format(days, 'day');
   }
 
   /** A length of time in its two largest units: 2 days 4 hrs, 3 hrs 20 mins, 5 mins. */

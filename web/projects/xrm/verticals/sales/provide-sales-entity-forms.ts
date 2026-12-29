@@ -25,6 +25,7 @@ export function registerSalesEntityForms(registry: EntityRouteRegistry): void {
   registry.register('quote', {
     recordActions: () => import('./documents/quote-actions').then(m => m.quoteActions),
     recordSteps: () => stepsOf('status', 'draft', 'sent', 'accepted'),
+    becomes: { entity: 'order', via: 'quote_ref', stepKey: 'quoteActions.ordered' },
   });
   registry.register('order', {
     recordActions: () => import('./documents/order-actions').then(m => m.orderActions),

@@ -39,10 +39,10 @@ describe('the default form', () => {
 });
 
 describe('plan layout (A12-T5)', () => {
-  it('puts every section on one Details tab when the plan has no tabs', () => {
+  it('puts every section on one Overview tab when the plan has no tabs', () => {
     const tabs = layOut(plan(), named => `t:${named.label}`);
     expect(tabs).toHaveLength(1);
-    expect(tabs[0]).toMatchObject({ id: 'plan-0', label: 't:xrmForm.tabs.details' });
+    expect(tabs[0]).toMatchObject({ id: 'plan-0', label: 't:xrmForm.tabs.overview' });
     expect(tabs[0].sections).toHaveLength(3);
   });
 

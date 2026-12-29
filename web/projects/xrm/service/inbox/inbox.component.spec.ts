@@ -1,6 +1,5 @@
-import { Component, input, signal } from '@angular/core';
+import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { SdkService, AuthService } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity';
 import { NotesPanelComponent } from '@attome/xrm/core/entity/tabs';
 import { PresenceComponent, RecordViewersComponent } from '@attome/xrm/service/workspace';
@@ -9,7 +8,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { pageProviders } from '../../testing/page-providers';
 import { InboxComponent, InboxRow, filterRows, toRow } from './inbox.component';
-import { sdkFromApi } from '../../testing/sdk-from-api';
 
 @Component({ selector: 'xrm-service-presence', standalone: true, template: '' })
 class FakePresence {}
@@ -73,10 +71,8 @@ describe('InboxComponent (C8-T1)', () => {
     TestBed.configureTestingModule({
       imports: [InboxComponent],
       providers: [
-        ...pageProviders({}),
-        { provide: SdkService, useValue: sdkFromApi(api) },
+        ...pageProviders(api, 'u1'),
         { provide: EntityService, useValue: entities },
-        { provide: AuthService, useValue: { userId: signal('u1') } },
       ],
     });
     TestBed.overrideComponent(InboxComponent, {

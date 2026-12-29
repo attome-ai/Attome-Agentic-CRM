@@ -38,7 +38,7 @@ const WHOLE = {
 };
 const field = (name: string, display_name: string, field_type: string, options: unknown = null) => ({ id: name, entity_id: 'e', name, display_name, field_type, options, is_required: false });
 const SCHEMA = {
-  name: 'Invoice', relationships: [], fields: [
+  name: 'Invoice', plural_name: 'Invoices', relationships: [], fields: [
     field('status', 'Status', 'choice', { choices: ['draft', 'sent', 'checking', 'paid', 'void'], option_labels: { draft: 'Draft', sent: 'Sent', checking: 'Being checked', paid: 'Paid', void: 'Void' } }),
     field('void_reason', 'Why void', 'choice', { choices: ['mistake', 'double'], option_labels: { mistake: 'A mistake', double: 'Written twice' } }),
     field('note', 'Note', 'text'),

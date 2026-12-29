@@ -3,7 +3,7 @@ import { Router, RouterLink } from '@angular/router';
 import { LocalFormat, TranslatePipe } from '@attome/base';
 import { StatusComponent } from '@attome/base/ui';
 import type { EntityRecord } from '@attome/xrm';
-import { entityFormRoute } from '@attome/xrm/core/entity/data';
+import { entityFormRoute, targetIn } from '@attome/xrm/core/entity/data';
 import { ChoicePillComponent } from '@attome/xrm/core/generic/components';
 import { resolveRouteTemplate } from '@attome/xrm/core/query/data';
 import { EntityNamePipe, RecordNameComponent } from '@attome/xrm/core/shipped-names';
@@ -69,7 +69,7 @@ export class ListCellComponent {
     return (Array.isArray(value) ? value : value === null || value === undefined || value === '' ? [] : [value]).map(String);
   });
   protected readonly first = computed(() => this.values().at(0) ?? '');
-  protected readonly late = computed(() => isLate(this.record(), this.column(), this.format.today()));
+  protected readonly late = computed(() => isLate(this.record(), this.column(), this.format));
 
   /** Where the cell leads: where the view says, to the record itself, or to the record it names. */
   protected readonly leads = computed(() => {
@@ -78,7 +78,8 @@ export class ListCellComponent {
     const own = route ? resolveRouteTemplate(route, record.data) : null;
     if (own) return { to: this.router.parseUrl(own), id: null };
     if (this.opens()) return record.id ? { to: entityFormRoute(this.entity()), id: record.id } : null;
-    return face === 'record' && shape.target && this.first() ? { to: entityFormRoute(shape.target), id: this.first() } : null;
+    const type = face === 'record' ? targetIn(shape, record.data) : null;
+    return type && this.first() ? { to: entityFormRoute(type), id: this.first() } : null;
   });
 
   protected word(value: string): string {

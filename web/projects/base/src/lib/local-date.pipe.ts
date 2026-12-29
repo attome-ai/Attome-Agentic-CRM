@@ -90,7 +90,8 @@ export function dateText(
       if (calendar === 'hijri') return hijriText(date, reader, wanted);
       const day = besideText(date, reader, wanted);
       const first = new Intl.DateTimeFormat(localeTag(locale, 'gregorian', digits), wanted).format(date);
-      return day ? `${first} (${day})` : first;
+      // A line may break between the two calendars, not within the second one.
+      return day ? `${first} (${day.replaceAll(' ', '\u00a0')})` : first;
     }
     return new Intl.DateTimeFormat(localeTag(locale, calendar, digits), wanted).format(date);
   } catch {

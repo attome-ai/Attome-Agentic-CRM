@@ -96,6 +96,11 @@ describe('LocalFormat', () => {
     expect(plain(format.ago('2027-03-01', now))).toBe('1 Mar 2027');
   });
 
+  it('says how far a day is from today, in the reader\'s language', () => {
+    const { format } = setUp();
+    expect([30, 1, 0, -1, -3].map(days => plain(format.inDays(days)))).toEqual(['in 30 days', 'tomorrow', 'today', 'yesterday', '3 days ago']);
+  });
+
   it('puts the currency in front and drops decimals that say nothing', () => {
     const { format } = setUp();
     expect(plain(format.money(139000, 'SAR'))).toBe('SAR 139,000');

@@ -104,7 +104,7 @@ export class WorkflowDefinitionFormComponent extends EngineFormBase {
 
   protected override defineTabs(): XrmFormTabDef[] {
     return [
-      { id: 'general', label: 'General', icon: 'las la-list-alt' },
+      { id: 'general', label: this.lang.translate('xrmForm.tabs.overview'), icon: 'las la-list-alt' },
       ...recordTabDefs(this.name(), key => this.lang.translate(key)),
     ];
   }

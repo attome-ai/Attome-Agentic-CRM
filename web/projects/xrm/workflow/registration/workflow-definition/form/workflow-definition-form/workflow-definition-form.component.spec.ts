@@ -1,11 +1,9 @@
-import type { XrmFormTabDef } from '@attome/xrm/core/entity';
-import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { EMPTY, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ATTOME_CONFIG } from '@attome/base';
 import type { EntitySchema } from '@attome/xrm';
-import { EntityService, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity';
 import { WorkflowDefinitionFormComponent } from './workflow-definition-form.component';
 import { pageProviders } from '../../../../../testing/page-providers';
 
@@ -62,33 +60,6 @@ function inertEntityServiceMethods(): Record<string, unknown> {
   return out;
 }
 
-// The form's side panels (documents, notes, related grids, ...) fetch on init
-// and are not what these tests are about; blanking their templates keeps the
-// component under test rendering its OWN real template -- which is where the
-// conflict banner lives and is therefore the only thing worth asserting here.
-// D-773: the record tabs render inside <xrm-base-form>; each panel has its own
-// spec and fetches on init, so a stub with the same selector and inputs
-// stands in for them here.
-@Component({ selector: 'xrm-record-tab-panels', standalone: true, template: '' })
-class RecordTabPanelsStubComponent {
-  readonly entityName = input.required<string>();
-  readonly recordId   = input<string | null>(null);
-  readonly tabs       = input.required<XrmFormTabDef[]>();
-  readonly activeTab  = input.required<string>();
-  readonly idPrefix   = input('entity');
-}
-
-function stubRecordTabs(): void {
-  TestBed.overrideComponent(XrmBaseFormComponent, {
-    remove: { imports: [RecordTabPanelsComponent] },
-    add: { imports: [RecordTabPanelsStubComponent] },
-  });
-}
-
-function blankSidePanels(): void {
-  stubRecordTabs();
-}
-
 describe('WorkflowDefinitionFormComponent — version-conflict surfacing', () => {
   let svc: {
     getSchema: ReturnType<typeof vi.fn>;
@@ -119,7 +90,6 @@ describe('WorkflowDefinitionFormComponent — version-conflict surfacing', () =>
   });
 
   function render() {
-    blankSidePanels();
     const fixture = TestBed.createComponent(WorkflowDefinitionFormComponent);
     fixture.componentRef.setInput('name', 'workflow_definition');
     fixture.componentRef.setInput('id', 'wf-1');

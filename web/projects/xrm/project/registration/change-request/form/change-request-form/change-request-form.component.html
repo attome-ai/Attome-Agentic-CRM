@@ -1,19 +1,6 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="cr">
   <ng-template xrmTab="general">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
-        <div class="xf-section-meta">
-          <h2 class="xf-section-title">{{ 'formPages.details' | translate }}</h2>
-        </div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of sortedFields(); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
+    <xrm-form-section [form]="this" heading="xrmForm.tabs.details" [names]="['title', 'project_id', 'status', 'requested_date', 'requested_by', 'is_customer_facing', 'impact_budget', 'impact_schedule_days', 'description']" />
+    <xrm-form-section folded [form]="this" heading="xrmForm.moreDetails" [names]="['signoff_status', 'signoff_requested_by']" />
   </ng-template>
 </xrm-base-form>

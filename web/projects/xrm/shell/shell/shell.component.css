@@ -45,6 +45,7 @@ kbd {
 }
 /* The room the bell, help and the person's menu take once they load, so nothing moves. */
 .tools-room { flex: none; inline-size: 7.5rem; }
+.xrm-nav > [data-testid='way-back'] { margin-inline-start: -.5rem; }
 .place { flex: 1; min-inline-size: 0; overflow: hidden; font-size: 1.0625rem; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Page ────────────────────────────────────────────────────── */

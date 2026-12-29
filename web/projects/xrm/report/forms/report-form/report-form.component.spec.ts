@@ -1,26 +1,12 @@
 import { TestBed } from '@angular/core/testing';
-import { Component, input } from '@angular/core';
-import { EMPTY, Observable, Subject, of, throwError } from 'rxjs';
+import { EMPTY, NEVER, Observable, Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ATTOME_CONFIG } from '@attome/base';
-import { EntityService, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
-import type { XrmFormTabDef } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity';
 import type { EntitySchema } from '@attome/xrm';
 import { ReportFormComponent } from './report-form.component';
 import { ReportRunService, ReportRunStatus } from '../../services/report-run.service';
 import { pageProviders } from '../../../testing/page-providers';
-
-// The record tabs (D-773: rendered by <xrm-base-form>) have their own specs
-// and each fetches on init; a stub with the same selector and inputs keeps
-// this spec on the Run behaviour.
-@Component({ selector: 'xrm-record-tab-panels', standalone: true, template: '' })
-class RecordTabPanelsStubComponent {
-  readonly entityName = input.required<string>();
-  readonly recordId   = input<string | null>(null);
-  readonly tabs       = input.required<XrmFormTabDef[]>();
-  readonly activeTab  = input.required<string>();
-  readonly idPrefix   = input('entity');
-}
 
 const SCHEMA = {
   id: 'e1', name: 'Report', logical_name: 'attome_report',
@@ -50,15 +36,12 @@ describe('ReportFormComponent — Run (U16)', () => {
           provide: EntityService,
           useValue: {
             getSchema: () => of(SCHEMA),
+            list: () => NEVER,
             get: () => of({ id: 'rep-1', row_version: 1, data: { name: 'Pipeline', format: 'xlsx' } }),
           },
         },
         { provide: ReportRunService, useValue: { runAndWait } },
       ],
-    });
-    TestBed.overrideComponent(XrmBaseFormComponent, {
-      remove: { imports: [RecordTabPanelsComponent] },
-      add: { imports: [RecordTabPanelsStubComponent] },
     });
   });
 

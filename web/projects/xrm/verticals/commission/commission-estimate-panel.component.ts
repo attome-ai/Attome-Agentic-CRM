@@ -22,27 +22,22 @@ export interface CommissionEstimate {
   imports: [LocalNumberPipe, TranslatePipe],
   template: `
     @if (available()) {
-      <section class="ce" aria-labelledby="ce-title">
-        <h3 id="ce-title">{{ 'commission.estimate.title' | translate }}</h3>
+      <section class="card">
+        <div class="section-header"><h2>{{ 'commission.estimate.title' | translate }}</h2></div>
         @if (estimate(); as e) {
-          <dl>
+          <dl class="facts">
             <dt>{{ 'commission.estimate.payout' | translate }}</dt><dd data-payout>{{ +e.payout | localNumber }}</dd>
             <dt>{{ 'commission.estimate.change' | translate }}</dt><dd>{{ +e.period_change | localNumber }}</dd>
           </dl>
         } @else {
-          <button type="button" (click)="run()" [disabled]="busy()">{{ 'commission.estimate.run' | translate }}</button>
+          <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="run()">
+            @if (busy()) { <i class="las la-circle-notch spin" aria-hidden="true"></i> }{{ 'commission.estimate.run' | translate }}
+          </button>
         }
       </section>
     }
   `,
-  styles: [`
-    :host { display: block; }
-    .ce { display: flex; flex-direction: column; gap: 0.5rem; padding-block: 0.75rem;
-      border-block-start: 1px solid var(--color-border); }
-    .ce h3 { margin-block: 0; font-size: var(--text-section); }
-    .ce dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; margin: 0; }
-    .ce dd { margin: 0; }
-  `],
+  styles: ':host { display: contents; }',
 })
 export class CommissionEstimatePanelComponent {
   private readonly sdk = inject(SdkService);

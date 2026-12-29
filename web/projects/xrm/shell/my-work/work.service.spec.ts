@@ -12,13 +12,13 @@ const REQUEST: WorkItem = {
 };
 
 describe('WorkService', () => {
-  function setUp(fields: string[] = []) {
+  function setUp() {
     const post = vi.fn((..._: unknown[]) => of({ results: [] }));
     const update = vi.fn((..._: unknown[]) => of({}));
     TestBed.configureTestingModule({
       providers: [
         ...pageProviders({ post }),
-        { provide: EntityService, useValue: { update, getSchema: () => of({ fields: fields.map(name => ({ name })) }) } },
+        { provide: EntityService, useValue: { update } },
       ],
     });
     return { work: TestBed.inject(WorkService), post, update };
@@ -47,14 +47,9 @@ describe('WorkService', () => {
       { items: [{ id: 'r1', row_version: 4 }, { id: 'r2', row_version: 1 }], decision: 'approve' });
   });
 
-  it('finishes an activity, with the CRM app\'s own mark where there is one', () => {
-    const activity = { ...REQUEST, provider: 'activities', source_entity: 'activity' };
-    const plain = setUp();
-    plain.work.finish(activity).subscribe();
-    expect(plain.update.mock.lastCall?.[2]).toEqual({ status: 'completed', completed_at: expect.any(String) });
-    TestBed.resetTestingModule();
-    const crm = setUp(['is_completed']);
-    crm.work.finish(activity).subscribe();
-    expect(crm.update).toHaveBeenCalledWith('activity', 'r1', expect.objectContaining({ is_completed: true }), 4);
+  it('finishes an activity at its version', () => {
+    const { work, update } = setUp();
+    work.finish({ ...REQUEST, provider: 'activities', source_entity: 'activity' }).subscribe();
+    expect(update).toHaveBeenCalledWith('activity', 'r1', { status: 'completed', completed_at: expect.any(String) }, 4);
   });
 });

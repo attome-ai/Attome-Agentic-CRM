@@ -49,20 +49,19 @@ export function zatcaMessages(doc: EinvoiceDocument): ZatcaMessage[] {
   imports: [StatusComponent, TranslatePipe],
   template: `
     @if (document(); as doc) {
-      <section class="eis" aria-labelledby="eis-title" [attr.data-status]="doc.status">
-        <h3 id="eis-title">{{ 'einvoiceStatus.title' | translate }}</h3>
-        <p>
+      <section class="card" [attr.data-status]="doc.status">
+        <div class="section-header">
+          <h2>{{ 'einvoiceStatus.title' | translate }}</h2>
           <base-status [state]="doc.status" [label]="'einvoiceStatus.status.' + doc.status | translate" />
-          <small>{{ 'einvoiceStatus.profile.' + doc.profile | translate }}</small>
-          <small>{{ 'einvoiceStatus.counter' | translate: { icv: doc.icv } }}</small>
-        </p>
+        </div>
+        <p class="hint">{{ 'einvoiceStatus.profile.' + doc.profile | translate }} · {{ 'einvoiceStatus.counter' | translate: { icv: doc.icv } }}</p>
         @if (doc.status === 'pending' && doc.last_error) {
-          <p class="eis-muted">{{ 'einvoiceStatus.retrying' | translate: { attempts: doc.attempts } }} {{ doc.last_error }}</p>
+          <p class="hint" dir="auto">{{ 'einvoiceStatus.retrying' | translate: { attempts: doc.attempts } }} {{ doc.last_error }}</p>
         }
         @if (messages().length) {
-          <ul class="eis-messages">
+          <ul>
             @for (m of messages(); track $index) {
-              <li [attr.data-kind]="m.type"><code>{{ m.code }}</code> {{ m.message }}</li>
+              <li dir="auto" [attr.data-kind]="m.type"><code>{{ m.code }}</code> {{ m.message }}</li>
             }
           </ul>
         }
@@ -70,16 +69,10 @@ export function zatcaMessages(doc: EinvoiceDocument): ZatcaMessage[] {
     }
   `,
   styles: [`
-    :host { display: block; }
-    .eis { display: flex; flex-direction: column; gap: 0.375rem; padding-block: 0.75rem;
-      border-block-start: 1px solid var(--color-border); }
-    .eis h3 { margin-block: 0; font-size: var(--text-section); }
-    .eis p { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: baseline; margin-block: 0; }
-    .eis[data-status="rejected"] strong { color: var(--color-danger); }
-    .eis[data-status="cleared"] strong, .eis[data-status="reported"] strong { color: var(--color-success); }
-    .eis-messages { margin-block: 0; padding-inline-start: 1.25rem; }
-    .eis-messages li[data-kind="ERROR"] { color: var(--color-danger); }
-    .eis-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
+    :host { display: contents; }
+    p { margin: 0; }
+    ul { margin: .5rem 0 0; padding-inline-start: 1.25rem; }
+    li[data-kind='ERROR'] { color: var(--color-danger); }
   `],
 })
 export class EinvoiceStatusComponent {

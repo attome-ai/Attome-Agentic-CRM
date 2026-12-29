@@ -1,25 +1,14 @@
 import { TestBed } from '@angular/core/testing';
-import { Component, input } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ATTOME_CONFIG, SdkService } from '@attome/base';
 import { AccessService } from '@attome/xrm/core/access/data';
-import { EntityService, XrmBaseFormComponent, RecordTabPanelsComponent } from '@attome/xrm/core/entity';
-import type { XrmFormTabDef } from '@attome/xrm/core/entity';
+import { EntityService } from '@attome/xrm/core/entity';
 import type { EntitySchema } from '@attome/xrm';
 import { pageProviders } from '../../../testing/page-providers';
 import { CERTIFY_PRIVILEGE, DashboardMetricDefinitionFormComponent } from './dashboard-metric-definition-form.component';
-
-@Component({ selector: 'xrm-record-tab-panels', standalone: true, template: '' })
-class RecordTabPanelsStubComponent {
-  readonly entityName = input.required<string>();
-  readonly recordId   = input<string | null>(null);
-  readonly tabs       = input.required<XrmFormTabDef[]>();
-  readonly activeTab  = input.required<string>();
-  readonly idPrefix   = input('entity');
-}
 
 const SCHEMA = {
   id: 'e1', name: 'Metric', logical_name: 'dashboard_metric_definition',
@@ -43,14 +32,11 @@ function setUp(privileged: boolean): void {
         provide: EntityService,
         useValue: {
           getSchema: () => of(SCHEMA),
+          list: () => NEVER,
           get: () => of({ id: 'm1', row_version: 1, data: { name: 'Win rate', certified: false } }),
         },
       },
     ],
-  });
-  TestBed.overrideComponent(XrmBaseFormComponent, {
-    remove: { imports: [RecordTabPanelsComponent] },
-    add: { imports: [RecordTabPanelsStubComponent] },
   });
   vi.spyOn(TestBed.inject(AccessService), 'hasPrivilege')
     .mockImplementation((key: string) => privileged && key === CERTIFY_PRIVILEGE);

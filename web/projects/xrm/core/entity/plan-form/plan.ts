@@ -84,20 +84,23 @@ export function labelIn(named: Partial<Labelled>, lang: string, translate: (key:
   return isLabelKey(label) ? translate(label) : label;
 }
 
+/** What the first tab is called: it holds the details, and what else is worth knowing stands beside them. */
+const OVERVIEW: Labelled = { label: 'xrmForm.tabs.overview' };
+
 /**
  * The plan's tabs, each with its sections; a plan without tabs is one
- * "Details" tab holding every section. `label` says what a tab is called.
- * Pure.
+ * "Overview" tab holding every section, and so is a tab the plan calls
+ * "Details". `label` says what a tab is called. Pure.
  */
 export function layOut(plan: FormPlanShape, label: (named: Labelled) => string): LaidOutTab[] {
   const tabs = plan.tabs ?? [];
   if (!tabs.length) {
-    return [{ id: 'plan-0', label: label({ label: 'xrmForm.tabs.details' }), sections: plan.sections }];
+    return [{ id: 'plan-0', label: label(OVERVIEW), sections: plan.sections }];
   }
   const out: LaidOutTab[] = [];
   let next = 0;
   tabs.forEach((tab, index) => {
-    out.push({ id: `plan-${index}`, label: label(tab), sections: plan.sections.slice(next, next + tab.sections) });
+    out.push({ id: `plan-${index}`, label: label(tab.label === 'xrmForm.tabs.details' ? OVERVIEW : tab), sections: plan.sections.slice(next, next + tab.sections) });
     next += tab.sections;
   });
   return out;

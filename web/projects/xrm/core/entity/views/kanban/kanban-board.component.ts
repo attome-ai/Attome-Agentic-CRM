@@ -139,7 +139,7 @@ export class KanbanBoardComponent {
 
   protected title(record: EntityRecord): string { return this.says(record, this.parts().title) || this.lang.translate('names.unnamed'); }
 
-  protected late(record: EntityRecord, column: ListColumn): boolean { return isLate({ data: { ...record.data, status: this.stateOf(record) } }, column, this.format.today()); }
+  protected late(record: EntityRecord, column: ListColumn): boolean { return isLate({ data: { ...record.data, status: this.stateOf(record) } }, column, this.format); }
 
   /** A state in the reader's words. */
   protected nameOf(value: string): string {

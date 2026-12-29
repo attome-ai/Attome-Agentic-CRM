@@ -1,22 +1,12 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="account">
   <ng-template xrmTab="details">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'xrmForm.tabs.details' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['name', 'legal_name_ar', 'cr_number', 'vat_number', 'account_type', 'industry', 'phone', 'website', 'annual_revenue', 'email_domain', 'parent_account_ref']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
-    @if (id(); as recordId) {
-      <!-- G15-T1 — the customer's open work, timeline and AI summary. -->
-      <!-- AA14-T6: after the form has rendered. -->
-      @defer (on idle) { <xrm-customer-360 entity="account" [recordId]="recordId" /> }
-    }
+    <xrm-form-section [form]="this" heading="xrmForm.tabs.details"
+                      [names]="['name', 'legal_name_ar', 'account_type', 'industry', 'phone', 'website', 'cr_number', 'vat_number', 'annual_revenue', 'email_domain', 'parent_account_ref']" />
   </ng-template>
+  @if (id(); as recordId) {
+    <ng-template xrmAside>
+      <!-- AA14-T6: after the form has rendered. -->
+      @defer (on idle) { <xrm-customer-360 entity="account" [recordId]="recordId" [version]="loadedVersion()" /> }
+    </ng-template>
+  }
 </xrm-base-form>

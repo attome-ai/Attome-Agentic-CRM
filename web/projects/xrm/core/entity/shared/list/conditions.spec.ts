@@ -24,8 +24,8 @@ const CLOCK: DayClock = { today: '2026-12-23', startOf: day => new Date(`${day}T
 describe('the conditions of a list', () => {
   it('takes as many as the server does', () => expect(MAX_CONDITIONS).toBe(50));
 
-  it('offers every field but a file, by name, and only the returned columns of a mixed list', () => {
-    const fields = [TITLE, field('contract', 'file'), AMOUNT];
+  it('offers every field but a file and an id to type, by name, and only the returned columns of a mixed list', () => {
+    const fields = [TITLE, field('contract', 'file'), AMOUNT, field('entity_name', 'text'), field('record_id', 'text', { polymorphic: { pair: 'entity_name', any: true } })];
     expect(conditionFields(fields, null).map(each => each.name)).toEqual(['amount', 'title']);
     expect(conditionFields(fields, ['title']).map(each => each.name)).toEqual(['title']);
   });

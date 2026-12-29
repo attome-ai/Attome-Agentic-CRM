@@ -1,15 +1,18 @@
-/* What a record's page adds to the shared page look (styles/ui.css) and form look (styles/forms.css). */
-form { display: contents; }
+/* What a record's page adds to the shared page look (styles/ui.css) and form look (styles/forms.css).
+   The tab that is open stands in the page by itself, or in the first of two columns. */
+.record-body:not(.with-aside), form { display: contents; }
+.with-aside .xf-tab-panel { min-inline-size: 0; }
 
 .record-name { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .625rem; }
 .record-name .page-title { min-inline-size: 0; }
 .page-crumb { display: flex; flex-wrap: wrap; }
 
-/* Who it is for, how much, by when: one line, a point between two of them. */
-.record-facts { display: flex; flex-wrap: wrap; gap: .125rem 0; margin: .25rem 0 0; padding: 0; color: var(--color-text-secondary); list-style: none; }
-.record-facts > li { display: flex; align-items: baseline; gap: .375rem; min-inline-size: 0; }
-.record-facts > li + li::before { content: '·'; margin-inline: .5rem .125rem; }
-.record-facts xrm-field-value { color: var(--color-text-primary); }
+/* Who it is for, how much, by when: one line, a point between two of them. The point before
+   the first one of a line stands outside the box, which cuts it off. */
+.record-facts { display: flex; flex-wrap: wrap; gap: .125rem 0; margin: .25rem -.25rem 0; padding: 0 .25rem; overflow-x: clip; color: var(--color-text-secondary); list-style: none; }
+.record-facts > li { position: relative; min-inline-size: 0; margin-inline-end: 1rem; overflow-wrap: anywhere; }
+.record-facts > li::before { content: '·'; position: absolute; inset-inline-start: -1rem; inline-size: 1rem; text-align: center; }
+.record-facts xrm-field-value { display: inline; color: var(--color-text-primary); }
 xrm-record-tags { display: block; margin-block-start: .5rem; }
 
 /* While the record is being changed, its name and "Save" stay in sight. */
@@ -26,4 +29,8 @@ xrm-record-tags { display: block; margin-block-start: .5rem; }
 .outcome-link { display: flex; align-items: center; gap: .25rem; margin-block-start: .25rem; }
 .outcome-link > a { min-inline-size: 0; overflow-wrap: anywhere; }
 
+@media (max-width: 720px) {
+  .record-head > .page-actions { flex: 1 1 100%; }
+  .record-head > .page-actions > .btn-primary { flex: 1; }
+}
 @media print { .record-head[data-editing] { position: static; } }

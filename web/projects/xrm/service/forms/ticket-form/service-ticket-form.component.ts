@@ -87,7 +87,7 @@ export class ServiceTicketFormComponent extends EngineFormBase {
 
   protected override defineTabs(): XrmFormTabDef[] {
     return [
-      { id: 'details', label: 'Details', icon: 'las la-list-alt' },
+      { id: 'details', label: this.lang.translate('xrmForm.tabs.overview'), icon: 'las la-list-alt' },
       ...recordTabDefs(this.name(), key => this.lang.translate(key), TICKET_RECORD_TABS),
     ];
   }

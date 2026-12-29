@@ -1,26 +1,14 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="opportunity">
   <ng-template xrmTab="details">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'xrmForm.tabs.details' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['account_ref', 'amount', 'close_date', 'currency', 'name', 'stage']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
+    <xrm-form-section [form]="this" heading="xrmForm.tabs.details" [names]="['name', 'account_ref', 'stage', 'close_date', 'amount', 'currency']" />
     @if (playsPanel(); as m) {
       <ng-container *ngComponentOutlet="m.PlaysPanelComponent; inputs: { opportunityId: id(), stage: savedStage() }" />
-    }
-    @if (commissionPanel(); as m) {
-      <ng-container *ngComponentOutlet="m.CommissionEstimatePanelComponent; inputs: { opportunityId: id() }" />
     }
     @if (competitorsPanel(); as m) {
       <ng-container *ngComponentOutlet="m.BattlecardPanelComponent; inputs: { opportunityId: id() }" />
     }
   </ng-template>
+  @if (commissionPanel(); as m) {
+    <ng-template xrmAside><ng-container *ngComponentOutlet="m.CommissionEstimatePanelComponent; inputs: { opportunityId: id() }" /></ng-template>
+  }
 </xrm-base-form>

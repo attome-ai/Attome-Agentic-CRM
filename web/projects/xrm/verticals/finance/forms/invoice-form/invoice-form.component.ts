@@ -5,7 +5,7 @@ import { ReactiveFormsModule } from '@angular/forms';
 import { LocalFormat, TranslatePipe } from '@attome/base';
 import { AccessService } from '@attome/xrm/core/access/data';
 import {
-  EngineFormBase, FormSectionComponent, XrmBaseFormComponent, XrmTabDirective, recordTabDefs,
+  EngineFormBase, FormSectionComponent, RecordFactsComponent, XrmAsideDirective, XrmBaseFormComponent, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 import { FieldValueComponent } from '@attome/xrm/core/entity/fields';
@@ -23,18 +23,27 @@ const LINES: PlanRelated = {
   totals: ['net_total', 'vat_total', 'grand_total'],
 };
 
+/** Some of an invoice's fields, under one name (a catalog key). */
+interface Part {
+  heading: string;
+  names: readonly string[];
+  columns?: 4;
+  folded?: boolean;
+}
+
 /**
  * An invoice. With the billing app it is made of its lines: a draft asks for
  * the customer, the terms and what is sold, and issuing gives it its number
- * and its dates. Without that app it is one amount, filled in by hand.
+ * and its dates. Read, the lines have the page and the rest stands beside
+ * them. Without that app it is one amount, filled in by hand.
  */
 @Component({
   selector: 'xrm-invoice-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    FieldValueComponent, FormSectionComponent, NgComponentOutlet, PlanSectionComponent, ReactiveFormsModule, TranslatePipe,
-    XrmBaseFormComponent, XrmTabDirective,
+    FieldValueComponent, FormSectionComponent, NgComponentOutlet, PlanSectionComponent, ReactiveFormsModule, RecordFactsComponent, TranslatePipe,
+    XrmAsideDirective, XrmBaseFormComponent, XrmTabDirective,
   ],
   templateUrl: './invoice-form.component.html',
 })
@@ -57,8 +66,36 @@ export class InvoiceFormComponent extends EngineFormBase {
     const kind = this.savedValues()['kind'];
     return kind && kind !== 'invoice' ? this.fieldsIn(['kind']).at(0) ?? null : null;
   });
-  /** The parts whose fields may all be empty show with the first that is not. */
-  protected readonly corrects = computed(() => ['original_invoice_ref', 'reason'].some(name => !isEmptyFieldValue(this.savedValues()[name])));
+  /** Over the lines: which invoice it corrects, whose it is and by when. */
+  protected readonly over = computed<Part[]>(() => {
+    const corrections = { heading: 'invoiceForm.corrections', names: ['original_invoice_ref', 'reason'] };
+    const dates = this.draft() ? ['supply_date', 'payment_terms_days'] : ['issued_date', 'due_date'];
+    return [
+      ...(corrections.names.some(name => !isEmptyFieldValue(this.savedValues()[name])) ? [corrections] : []),
+      { heading: 'invoiceForm.customerDates', names: ['account_ref', ...dates, 'currency'], columns: 4 },
+    ];
+  });
+  /** Under them: what was paid, the document, and what is seldom asked for. */
+  protected readonly under = computed<Part[]>(() => this.draft()
+    ? [{
+      heading: 'xrmForm.moreDetails', folded: true,
+      names: ['billing_address', 'buyer_vat_number', 'contact_ref', 'project_ref', 'cost_center_ref', 'language', 'kind', 'series_key', 'fx_rate'],
+    }]
+    : [
+      { heading: 'invoiceForm.payment', names: ['payment_status', 'open_total', 'paid_total', 'written_off_total'], columns: 4 },
+      { heading: 'invoiceForm.document', names: ['document', 'einvoice_status'] },
+      {
+        heading: 'xrmForm.moreDetails', folded: true,
+        names: [
+          'billing_address', 'buyer_vat_number', 'contact_ref', 'project_ref', 'cost_center_ref', 'supply_date', 'payment_terms_days', 'language',
+          'series_key', 'fx_rate', 'external_system_id',
+        ],
+      },
+    ]);
+  /** The same beside the lines, while it is read. */
+  protected readonly beside = computed(() => this.billed() && this.atRest()
+    ? [...this.over(), ...this.under()].map(part => ({ ...part, fields: this.fieldsIn(part.names) }))
+    : []);
 
   private readonly rightsKnown = toSignal(this.rights.ready().pipe(map(() => true)), { initialValue: false });
   protected readonly lines = computed<PlanRelated[]>(() => [{
@@ -88,7 +125,7 @@ export class InvoiceFormComponent extends EngineFormBase {
 
   protected override defineTabs(): XrmFormTabDef[] {
     return [
-      { id: 'details', label: this.lang.translate('xrmForm.tabs.details'), icon: 'las la-list-alt' },
+      { id: 'details', label: this.lang.translate('xrmForm.tabs.overview'), icon: 'las la-list-alt' },
       // D-773: the platform record tabs, rendered by <xrm-base-form>.
       ...recordTabDefs(this.name(), key => this.lang.translate(key)),
     ];

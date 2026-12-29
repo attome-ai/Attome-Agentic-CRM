@@ -5,7 +5,7 @@
  * person may see: the server checks every filter against whoever asks.
  */
 import { addDays, compareText } from '@attome/base';
-import { choiceText, isDayField, type ChoiceOptions, type FieldSchema, type FormulaOptions } from '@attome/xrm';
+import { choiceText, isDayField, pairedFields, type ChoiceOptions, type FieldSchema, type FormulaOptions } from '@attome/xrm';
 import type { QueryFilter } from '@attome/xrm/core/query/data';
 
 export type ConditionValue = string | number | boolean | readonly string[] | null;
@@ -93,12 +93,14 @@ export function operatorsOf(field: Described): readonly string[] {
 
 /**
  * The fields a list can be narrowed by, by name in the reader's language:
- * every one but a file. `columns` limits them to those, for a list over
- * several record types, which the server can only filter by its own columns.
+ * every one but a file, and an id somebody would have to type. `columns`
+ * limits them to those, for a list over several record types, which the
+ * server can only filter by its own columns.
  */
 export function conditionFields(fields: readonly FieldSchema[], columns: readonly string[] | null, locale?: string): FieldSchema[] {
+  const paired = pairedFields(fields);
   return fields
-    .filter(field => field.field_type !== 'file' && (!columns || columns.includes(field.name)))
+    .filter(field => field.field_type !== 'file' && !paired.has(field.name) && (!columns || columns.includes(field.name)))
     .sort((a, b) => compareText(a.display_name || a.name, b.display_name || b.name, locale));
 }
 

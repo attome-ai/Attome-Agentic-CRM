@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { pageProviders } from '../../../testing/page-providers';
 import { FieldsPickerComponent, PrivilegePickerComponent } from './type-pickers.component';
 
-const SCHEMA = { name: 'Contact', relationships: [], fields: ['first_name', 'email'].map(name => ({ name, display_name: name === 'email' ? 'Email address' : 'First name', field_type: 'text', options: null })) };
+const SCHEMA = { name: 'Contact', plural_name: 'Contacts', relationships: [], fields: ['first_name', 'email'].map(name => ({ name, display_name: name === 'email' ? 'Email address' : 'First name', field_type: 'text', options: null })) };
 
 describe('FieldsPickerComponent', () => {
   it('collects fields by their labels, each once, and takes them out again', async () => {

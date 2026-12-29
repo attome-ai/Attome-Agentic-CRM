@@ -11,11 +11,12 @@ import {
 } from './bulk-edit-dialog.component';
 
 describe('bulk edit (PROD-12, B5-T4)', () => {
-  it('offers every field but files, what is worked out, and the mark of deleted records', () => {
+  it('offers every field but files, what is worked out, what a record is about, and the mark of deleted records', () => {
     const at = (field: FieldSchema, sort_order: number) => ({ ...field, sort_order });
     const offered = bulkEditableFields([
       at(testField('notes'), 3), at(testField('attachment', 'file'), 1), at(testField('is_active', 'bool'), 0), at(testChoice('status', ['open']), 2),
       at(testField('photo', 'image'), 4), at(testField('total', 'formula'), 5),
+      at(testField('entity_name'), 6), at(testField('record_id', 'text', { options: { polymorphic: { pair: 'entity_name' } } as never }), 7),
     ]);
     expect(offered.map(field => field.name)).toEqual(['status', 'notes']);
   });

@@ -1,6 +1,6 @@
-import type { LangService } from '@attome/base';
+import type { LangService, LocalFormat } from '@attome/base';
 import { EntityRecord, EntitySchema, LookupMeta, choiceText } from '@attome/xrm';
-import { FieldShape, fieldShape, holdsAmount, holdsState, targetOf } from '@attome/xrm/core/entity/data';
+import { FieldShape, daysLeft, fieldShape, holdsAmount, holdsState, targetOf } from '@attome/xrm/core/entity/data';
 import type { ChoicePillStyle } from '@attome/xrm/core/generic/components';
 import type { QueryColumnDef } from '@attome/xrm/core/query/data';
 import { PERSON } from '@attome/xrm/core/shipped-names';
@@ -36,8 +36,8 @@ const UNDECLARED: ReadonlySet<string> = new Set(['', 'text', 'formula', 'rollup'
 
 /**
  * The columns a query returned, as a list draws them. A column that only says
- * which currency the amounts beside it are in steps back: they say it
- * themselves. Pure.
+ * in which currency the amounts beside it are, or of which type the record
+ * beside it is, steps back: they say it themselves. Pure.
  */
 export function listColumns(returned: readonly QueryColumnDef[], schema: EntitySchema | null, lang: LangService): ListColumn[] {
   const fields = new Map((schema?.fields ?? []).map(field => [field.name, field]));
@@ -61,7 +61,7 @@ export function listColumns(returned: readonly QueryColumnDef[], schema: EntityS
     };
   });
   const amounts = columns.filter(({ shape }) => shape.type === 'currency' || (shape.type === 'number' && holdsAmount(shape))).map(({ name }) => name);
-  const said = new Set(amounts.length ? ['currency', ...amounts.map(name => `${name}_currency`)] : []);
+  const said = new Set([...(amounts.length ? ['currency', ...amounts.map(name => `${name}_currency`)] : []), ...columns.map(({ shape }) => shape.pair)]);
   return columns.map(column => (said.has(column.name) ? { ...column, shown: false } : column));
 }
 
@@ -75,13 +75,13 @@ export function isTechnical(name: string): boolean {
   return TECHNICAL.test(name);
 }
 
-function face({ name, type, target }: FieldShape): CellFace {
+function face({ name, type, target, pair }: FieldShape): CellFace {
   switch (type) {
     case 'icon': return 'icon';
     case 'color': return 'colour';
     case 'image': return 'picture';
     case 'choice': return holdsState({ name }) ? 'state' : 'choice';
-    case 'text': return holdsState({ name }) ? 'state' : 'words';
+    case 'text': return holdsState({ name }) ? 'state' : pair ? 'record' : 'words';
     default: return target === PERSON ? 'person' : target ? 'record' : 'words';
   }
 }
@@ -113,17 +113,9 @@ export function listRecord(row: Readonly<Record<string, unknown>>): EntityRecord
   };
 }
 
-/** Fields that hold a day by which something should have happened. */
-const DEADLINE = /^(?:due|close|closing|deadline|expires?|expiry|valid_until|follow_up|next_step|required|expected_(?:close|delivery|completion))(?:_(?:date|on|at|by))?$/;
-/** States after which nothing is expected any more. */
-const OVER = /^(?:closed|done|complete|finish|paid|cancel|won|lost|resolved|void|convert|reject|expire|accept|declin|archiv|fulfil|deliver|terminat|inactive|written_off)/;
-
 /** Whether a record is late by what this column says. Only a record that shows its state can be. Pure. */
-export function isLate({ data }: Pick<EntityRecord, 'data'>, { name, shape }: Pick<ListColumn, 'name' | 'shape'>, today: string): boolean {
-  if (shape.type !== 'date' && shape.type !== 'date_time') return false;
-  if (!DEADLINE.test(name) || !data[name] || String(data[name]).slice(0, 10) >= today) return false;
-  const state = ['status', 'stage', 'state', 'lifecycle_status'].map(each => data[each]).find(value => !!value);
-  return !!state && !OVER.test(String(state).toLowerCase());
+export function isLate({ data }: Pick<EntityRecord, 'data'>, { shape }: Pick<ListColumn, 'shape'>, format: Pick<LocalFormat, 'today' | 'dayOf'>): boolean {
+  return (daysLeft(data, shape, format) ?? 0) < 0;
 }
 
 /** Whether a record is out of use: it can be brought back, or deleted for good. */

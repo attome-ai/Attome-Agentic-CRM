@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { TranslatePipe } from '@attome/base';
 import { EngineFormBase, FormSectionComponent, XrmBaseFormComponent, XrmTabDirective, recordTabDefs } from '@attome/xrm/core/entity';
@@ -15,11 +15,9 @@ import { TeamRolesPanelComponent } from '@attome/xrm/core/entity/team-roles-pane
   templateUrl: './team-form.component.html',
 })
 export class TeamFormComponent extends EngineFormBase {
-  protected readonly names = computed(() => this.sortedFields().map(field => field.name));
-
   protected override defineTabs(): XrmFormTabDef[] {
     return [
-      { id: 'general', label: 'General', icon: 'las la-list-alt' },
+      { id: 'general', label: this.lang.translate('xrmForm.tabs.overview'), icon: 'las la-list-alt' },
       ...(this.isEdit() ? [
         { id: 'users', label: this.lang.translate('teamForm.people'), icon: 'las la-user-friends' },
         { id: 'roles', label: this.lang.translate('teamForm.roles'), icon: 'las la-shield-alt' },

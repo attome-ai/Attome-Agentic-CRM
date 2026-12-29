@@ -3,7 +3,7 @@ import type { FieldSchema } from '@attome/xrm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { testChoice, testField, testLink } from '../../../testing/list';
 import { pageProviders } from '../../../testing/page-providers';
-import { FieldText, fieldShape, holdsState, isLongText, richTextToPlainText, targetOf, textKind } from './field-text';
+import { FieldText, fieldShape, holdsState, isLongText, richTextToPlainText, targetOf, textKind, withoutPairs } from './field-text';
 
 const ID = '0192f0c1-0000-7000-8000-00000000000a';
 
@@ -46,6 +46,13 @@ describe('FieldText', () => {
   // regression: a day the server stores as midnight in UTC was shown with a time.
   it('reads a plain day from an instant', () => {
     expect(says('2027-04-01T00:00:00Z', testField('due_date'))).toBe('1 Apr 2027');
+  });
+
+  it('names a record whose type stands in the field beside it', () => {
+    const about = testField('record_id', 'text', { options: { polymorphic: { pair: 'entity_name' } } as never });
+    expect(says(ID, about, { entity_name: 'account' })).toBe(`name of ${ID}`);
+    expect(withoutPairs([testField('entity_name'), about, testField('subject')]).map(field => field.name)).toEqual(['record_id', 'subject']);
+    expect(withoutPairs([testField('entity_name'), testField('subject')])).toHaveLength(2);
   });
 
   it('cuts a long text short', () => {

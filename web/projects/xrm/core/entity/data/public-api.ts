@@ -6,6 +6,7 @@
  * notes, field inputs, folders) into the shell's first download.
  * `@attome/xrm/core/entity` re-exports what it always exported from here.
  */
+export * from './deadline';
 export * from './entity.service';
 export * from './entity-route-registry.service';
 export * from './entity-url.utils';

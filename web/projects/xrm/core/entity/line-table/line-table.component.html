@@ -8,7 +8,7 @@
   }
   @if (lines().length) {
     <div class="card-table">
-      <table class="cards-on-phone" data-testid="lines" [attr.aria-label]="name() || null">
+      <table class="cards-on-phone" data-testid="lines" [attr.data-read]="typing() ? null : ''" [attr.aria-label]="name() || null">
         <thead>
           <tr>
             <th scope="col" class="line-no">#</th>
@@ -26,7 +26,8 @@
               @for (column of columns(); track column.name) {
                 @let box = 'xrmLines.box' | translate: { field: column.label, line: at + 1 };
                 @let value = line.now[column.name];
-                <td [class.num]="column.numeric" [class.line-about]="$first" [class.line-strong]="column.own.strong"
+                @let words = typing() && column.box !== 'none' ? null : shown(column, line.now);
+                <td [class.num]="column.numeric" [class.line-about]="$first" [class.line-strong]="column.own.strong" [class.line-empty]="words === '' && !$first && !link(column, line.now)"
                     [attr.data-field]="column.name" [attr.data-box]="typing() ? column.box : null" [attr.data-label]="column.label">
                   @switch (typing() ? column.box : 'none') {
                     @case ('item') {
@@ -63,12 +64,12 @@
                     @default {
                       @if (column.target && link(column, line.now); as id) {
                         <xrm-record-name [entity]="column.target" [id]="id" link />
-                        @if (beside(column, line.now); as code) { &ngsp;<span class="cell-muted">{{ code }}</span> }
-                        @if (wordsOf(column, line.now); as words) { <span class="cell-muted line-words" dir="auto">{{ words }}</span> }
-                      } @else if (wordsIn(column, line.now); as words) {
-                        <span dir="auto">{{ words }}</span>
+                        @if (beside(column, line.now); as code) { &ngsp;<span class="cell-muted line-code">{{ code }}</span> }
+                        @if (wordsOf(column, line.now); as other) { <span class="cell-muted line-words" dir="auto">{{ other }}</span> }
+                      } @else if (wordsIn(column, line.now); as own) {
+                        <span dir="auto">{{ own }}</span>
                       } @else {
-                        {{ shown(column, line.now) || (line.blank ? '' : '—') }}
+                        {{ words || (line.blank ? '' : '—') }}
                       }
                     }
                   }

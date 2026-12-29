@@ -13,7 +13,7 @@
   }
 } @else if (f.schema(); as schema) {
   <div class="xf-page page-stack" [attr.data-reading]="f.reading() || null">
-    <header class="page-header record-head" [attr.data-editing]="atRest() ? null : ''">
+    <header class="page-header record-head" [attr.data-editing]="f.atRest() ? null : ''">
       <div>
         <p class="page-crumb">
           <a [routerLink]="f.listLink()">{{ schema.plural_name || schema.name }}</a>
@@ -33,13 +33,19 @@
             <span class="chip" data-tone="good" data-testid="record-saved"><i class="las la-check" aria-hidden="true"></i>{{ 'xrmForm.saved' | translate }}</span>
           }
         </div>
-        @if (atRest()) {
+        @if (f.atRest()) {
           @if (facts().length) {
             <ul class="record-facts" data-testid="record-facts">
               @for (fact of facts(); track fact.field.name) {
                 <li>
-                  @if (fact.named) { <span>{{ fact.field.display_name || fact.field.name }}</span> }
+                  @if (fact.named) { <span>{{ fact.field.display_name || fact.field.name }}</span>&ngsp; }
                   <xrm-field-value [field]="fact.field" [value]="f.savedValues()[fact.field.name]" [row]="f.savedValues()" />
+                  @let days = daysTo(fact);
+                  @if (days !== null) {
+                    &ngsp;
+                    @if (days > 3) { <span data-testid="days-left">({{ format.inDays(days) }})</span> }
+                    @else { <base-status data-testid="days-left" [label]="format.inDays(days)" [tone]="days < 0 ? 'danger' : 'warning'" /> }
+                  }
                 </li>
               }
             </ul>
@@ -119,12 +125,13 @@
       <p class="notice" data-tone="warning" role="status" data-model-changed><i class="las la-info-circle" aria-hidden="true"></i>{{ 'xrmForm.modelChanged' | translate }}</p>
     }
     <!-- A16-T4: the record changed on the server while this form was open. With nobody typing it is simply read again. -->
-    <xrm-record-changed-banner [entity]="f.name()" [recordId]="f.id()" [rowVersion]="f.loadedVersion()" [quiet]="atRest()" (reload)="f.reload()" />
+    <xrm-record-changed-banner [entity]="f.name()" [recordId]="f.id()" [rowVersion]="f.loadedVersion()" [quiet]="f.atRest()" (reload)="f.reload()" />
     <!-- M36 (D-473): what is likely to become of it; nothing until there is a prediction. -->
     <xrm-prediction-banner [entity]="f.name()" [recordId]="f.id()" [labelOf]="labelOf" />
     <!-- D-432 / A15: a save refused or warned as a likely duplicate, and open candidates. -->
-    <xrm-duplicate-banner-slot [entity]="f.name()" [recordId]="f.id()" [notice]="f.duplicateNotice()"
-                               (saveWithReason)="f.saveWithDuplicateReason($event)" (changed)="f.reload()" />
+    @defer (on idle; when f.duplicateNotice()) {
+      <xrm-duplicate-banner [entity]="f.name()" [recordId]="f.id()" [notice]="f.duplicateNotice()" (saveWithReason)="f.saveWithDuplicateReason($event)" (changed)="f.reload()" />
+    }
     <!-- A16-T3: a save merged over attributes someone else changed. -->
     @if (f.mergedOver().length) {
       <p class="notice" data-tone="info" role="status" data-merged-over>
@@ -184,40 +191,48 @@
 
     <ng-content select="[xrmOperations]" />
 
-    <xrm-tab-strip [tabs]="tabs()" [active]="f.activeTab()" [idPrefix]="idPrefix()" [unsaved]="f.unsaved()"
+    <xrm-tab-strip [tabs]="tabs()" [active]="f.activeTab()" [idPrefix]="idPrefix()" [unsaved]="f.unsaved()" [counts]="counts.value()"
                    [label]="'xrmForm.sections' | translate: { name: schema.name }" (chosen)="f.selectTab($event)" />
 
-    <!-- The form's own tabs (<ng-template xrmTab="…">), stamped only now that the schema has loaded.
-         novalidate: the checks are the form group's; the browser's own pop-ups must not stop a save. -->
-    <form novalidate [id]="formId()" (submit)="submit($event)">
-      @for (tab of tabPanels(); track tab.xrmTab()) {
-        <div class="xf-tab-panel" [id]="panelId(tab.xrmTab())" [attr.role]="tabs().length > 1 ? 'tabpanel' : null"
-             [attr.aria-labelledby]="tabs().length > 1 ? tabId(tab.xrmTab()) : null" [hidden]="f.activeTab() !== tab.xrmTab()"
-             [attr.data-testid]="tab.xrmTab() + '-panel'">
-          @if (!tab.lazy() || opened().has(tab.xrmTab())) { <ng-container [ngTemplateOutlet]="tab.template" /> }
-          <!-- Fields a customer added to the record type; a form in code does not know them. -->
-          @if ($first && f.addedFields().length) {
-            <section class="xf-section" data-testid="added-fields">
-              <div class="xf-section-header"><h2 class="xf-section-title">{{ 'xrmForm.addedFields' | translate }}</h2></div>
-              <div class="xf-section-body">
-                <div class="xf-grid-2">
-                  @for (field of f.addedFields(); track field.id) { <attome-field-input [field]="field" [entityName]="f.name()" [recordId]="f.id()" /> }
+    <div class="record-body" [class.with-aside]="hasAside()">
+      <!-- The form's own tabs (<ng-template xrmTab="…">), stamped only now that the schema has loaded.
+           novalidate: the checks are the form group's; the browser's own pop-ups must not stop a save. -->
+      <form novalidate [id]="formId()" (submit)="submit($event)">
+        @for (tab of tabPanels(); track tab.xrmTab()) {
+          <div class="xf-tab-panel" [id]="panelId(tab.xrmTab())" [attr.role]="tabs().length > 1 ? 'tabpanel' : null"
+               [attr.aria-labelledby]="tabs().length > 1 ? tabId(tab.xrmTab()) : null" [hidden]="f.activeTab() !== tab.xrmTab()"
+               [attr.data-testid]="tab.xrmTab() + '-panel'">
+            @if (!tab.lazy() || opened().has(tab.xrmTab())) { <ng-container [ngTemplateOutlet]="tab.template" /> }
+            <!-- Fields a customer added to the record type; a form in code does not know them. -->
+            @if ($first && f.addedFields().length) {
+              <section class="xf-section" data-testid="added-fields">
+                <div class="xf-section-header"><h2 class="xf-section-title">{{ 'xrmForm.addedFields' | translate }}</h2></div>
+                <div class="xf-section-body">
+                  <div class="xf-grid-2">
+                    @for (field of f.addedFields(); track field.id) { <attome-field-input [field]="field" [entityName]="f.name()" [recordId]="f.id()" /> }
+                  </div>
                 </div>
-              </div>
-            </section>
+              </section>
+            }
+          </div>
+        }
+      </form>
+      <!-- Beside the first tab of a record that is read: what the form puts there, then what happened last. -->
+      @if (hasAside()) {
+        <aside data-testid="record-aside" [attr.aria-label]="'xrmForm.aside' | translate">
+          @for (part of besides(); track $index) { <ng-container [ngTemplateOutlet]="part.template" /> }
+          @if (keepsTime() && f.id(); as id) {
+            <!-- M10-T4: what is waiting to happen to this record; nothing when none. -->
+            <xrm-pending-timers [entity]="f.name()" [recordId]="id" />
+            @defer (on idle) { <xrm-record-latest [entityName]="f.name()" [recordId]="id" [version]="f.loadedVersion()" (all)="f.selectTab('timeline')" /> }
           }
-        </div>
+        </aside>
       }
-    </form>
+    </div>
 
     <!-- What everything about the record has: files, notes, history and the rest of recordTabDefs(). -->
     @if (recordTabs()) {
       <xrm-record-tab-panels [entityName]="f.name()" [recordId]="f.id()" [tabs]="tabs()" [activeTab]="f.activeTab()" [idPrefix]="idPrefix()" />
-    }
-
-    @if (f.id(); as id) {
-      <!-- M10-T4: what is waiting to happen to this record; nothing when none. -->
-      <xrm-pending-timers [entity]="f.name()" [recordId]="id" />
     }
   </div>
 }

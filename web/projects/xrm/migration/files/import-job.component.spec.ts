@@ -40,7 +40,7 @@ describe('ImportJobComponent (A23-T8)', () => {
         if (/\/imports\/[^/]+$/.test(path)) return throwError(() => ({ kind: 'not_found', status: 404, message: '' }));
         if (path === `${JOB}/columns`) return of({ columns });
         if (path === `${JOB}/preview`) return of({ rows, masked: [] });
-        return of(path === '/api/v1/schema/contact' ? { fields: FIELDS } : { items: [], fields: [], attributes: [] });
+        return of(path === '/api/v1/schema/contact' ? { name: 'Contact', plural_name: 'Contacts', fields: FIELDS } : { items: [], fields: [], attributes: [] });
       }),
       getAllPages: vi.fn(() => of([])),
       patch: vi.fn((_path: string, body: object) => of({ ...server.now, ...body }) as never),

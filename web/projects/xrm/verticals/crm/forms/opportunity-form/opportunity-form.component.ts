@@ -1,9 +1,8 @@
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, effect, signal, untracked } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
-import { TranslatePipe } from '@attome/base';
 import {
-  FieldInputComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
+  EngineFormBase, FormSectionComponent, XrmAsideDirective, XrmBaseFormComponent, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 
@@ -18,7 +17,7 @@ type CommissionModule = typeof import('@attome/xrm/verticals/commission');
   selector:   'xrm-opportunity-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgComponentOutlet, ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, FieldInputComponent, TranslatePipe],
+  imports: [FormSectionComponent, NgComponentOutlet, ReactiveFormsModule, XrmAsideDirective, XrmBaseFormComponent, XrmTabDirective],
   templateUrl: './opportunity-form.component.html',
 })
 export class OpportunityFormComponent extends EngineFormBase {
@@ -59,7 +58,7 @@ export class OpportunityFormComponent extends EngineFormBase {
 
   protected override defineTabs(): XrmFormTabDef[] {
     return [
-      { id: 'details', label: this.lang.translate('xrmForm.tabs.details'), icon: 'las la-list-alt' },
+      { id: 'details', label: this.lang.translate('xrmForm.tabs.overview'), icon: 'las la-list-alt' },
       // D-773: the platform record tabs, rendered by <xrm-base-form>.
       ...recordTabDefs(this.name(), key => this.lang.translate(key)),
     ];

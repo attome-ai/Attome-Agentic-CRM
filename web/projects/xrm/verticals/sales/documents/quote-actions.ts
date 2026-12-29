@@ -57,7 +57,7 @@ export function quoteActions(): RecordAction[] {
       },
     },
     {
-      key: 'order', labelKey: 'quoteActions.order', icon: 'las la-shopping-cart', place: 'main', needs: 'order.create',
+      key: 'order', labelKey: 'quoteActions.order', madeKey: 'quoteActions.openOrder', icon: 'las la-shopping-cart', place: 'main', needs: 'order.create',
       fits: quote => isOne(quote, 'sent', 'accepted'),
       run: async quote => {
         if (isOne(quote.values, 'sent') && !await accept(quote, words('orderText'), words('orderGo'))) return null;

@@ -5,7 +5,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { CLOCK } from '../../../testing/clock';
 import { gridRow, openGrid } from '../../../testing/grid';
-import { testListColumn } from '../../../testing/list';
+import { testField, testListColumn } from '../../../testing/list';
 import { changed, editable, editorText, keyMove, parseCell } from './editable-grid.model';
 
 describe('editable grid model (B6-T1)', () => {
@@ -106,6 +106,13 @@ describe('EditableGridComponent (B6-T1)', () => {
     grid.draft.set('10');
     expect(grid.commit()).toBe(true);
     expect(grid.changedRows()).toBe(0);
+  });
+
+  it('leaves what a record is about to its form: that takes two fields at once', () => {
+    const about = testField('record_id', 'text', { options: { polymorphic: { pair: 'entity_name', any: true } } as never });
+    const schema = { id: 'e1', name: 'Activity', plural_name: 'Activities', relationships: [], fields: [testField('subject'), testField('entity_name'), about] };
+    const { grid } = openGrid(['subject', 'entity_name', 'record_id'].map(name => testListColumn(name)), [], {}, schema);
+    expect(grid.cells().map(cell => cell.locked)).toEqual([false, true, true]);
   });
 
   it('is written in like a spreadsheet', () => {

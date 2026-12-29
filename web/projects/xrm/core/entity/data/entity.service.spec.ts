@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ATTOME_CONFIG, LangService } from '@attome/base';
+import type { EntitySchema } from '@attome/xrm';
 import { EntityMetadataChangeService } from '@attome/xrm/core/admin/data';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityService } from './entity.service';
@@ -29,7 +30,7 @@ describe('EntityService schema cache', () => {
   // M05/D-426: `getSchema` always threads the active locale as `?locale=`.
   const url = (name: string) => `${API}/api/v1/schema/${name}?locale=en-US`;
 
-  const schema = (name: string) => ({ logicalname: name, attributes: [] });
+  const schema = (name: string): EntitySchema => ({ id: name, name, plural_name: name, fields: [], relationships: [] });
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -71,6 +72,20 @@ describe('EntityService schema cache', () => {
     // request was issued.
     expect(second).toEqual(first);
     expect(second[0]).toEqual(schema('account'));
+  });
+
+  it('writes the names that come with the product as sentences, and leaves the wording of this deployment', async () => {
+    const field = (name: string, display_name: string, more = {}) => ({ id: name, name, display_name, field_type: 'text', ...more });
+    const seen: EntitySchema[] = [];
+    service.getSchema('price_list').subscribe(s => seen.push(s));
+    await tick();
+    httpMock.expectOne(url('price_list')).flush({
+      ...schema('price_list'), name: 'Price List', plural_name: 'Price Lists',
+      fields: [field('valid_from', 'Valid From'), field('is_active_list', 'Is Active List', { field_type: 'bool' }), field('x', 'Branch Riyadh North', { is_custom: true })],
+    });
+    await tick();
+    expect([seen[0].name, seen[0].plural_name]).toEqual(['Price list', 'Price lists']);
+    expect(seen[0].fields.map(f => f.display_name)).toEqual(['Valid from', 'Active list', 'Branch Riyadh North']);
   });
 
   it('caches each entity separately', async () => {

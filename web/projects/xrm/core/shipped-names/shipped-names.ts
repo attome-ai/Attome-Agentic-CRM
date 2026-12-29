@@ -1,5 +1,6 @@
 import { Injectable, Injector, Pipe, PipeTransform, inject, signal } from '@angular/core';
 import { LangService } from '@attome/base';
+import { plainName } from '@attome/xrm';
 import { ARABIC_SIDEBAR_LABELS, AdminService, humanise } from '@attome/xrm/core/admin/data';
 import { RecordNames } from './record-names';
 import { SCREEN_TEXTS_AR } from './screen-texts.ar';
@@ -9,7 +10,7 @@ import { SCREEN_TEXTS_AR } from './screen-texts.ar';
 const ARABIC: Record<string, string> = {
   'Audit Detail List': 'قائمة تفاصيل التدقيق', 'Audit Header List': 'قائمة سجلات التدقيق', 'Audit Snapshot List': 'قائمة لقطات التدقيق',
   'All Auto Values': 'كل القيم التلقائية', 'All Personalities': 'كل الشخصيات', 'All Tones': 'كل النبرات', 'All Authentication Types': 'كل أنواع المصادقة',
-  'My Saved Searches': 'عمليات البحث المحفوظة', 'Integration Events': 'أحداث التكامل', 'S2S Access Log': 'سجل وصول الأنظمة',
+  'My Saved Searches': 'عمليات البحث المحفوظة', 'Integration Events': 'أحداث التكامل', 'S2S Access Log': 'سجل وصول الأنظمة', 'System accounts': 'حسابات النظام',
   'AI Assistant Completion Rate': 'نسبة إكمال المساعد للطلبات', 'AI Assistant Handoffs': 'تحويلات المساعد إلى موظف', 'AI Assistant Thumbs-Up Share': 'نسبة الإعجاب بردود المساعد',
   'AI Assistant Tool Calls': 'استخدام المساعد للأدوات', 'AI Assistant Turns Started': 'الطلبات المرسلة إلى المساعد', 'AI Suggestion Acceptance Rate': 'نسبة قبول اقتراحات الذكاء الاصطناعي',
   'Billing: Payouts with differences': 'الفوترة: دفعات فيها فروقات', 'Payouts with differences': 'دفعات فيها فروقات', 'Payments this month': 'مدفوعات هذا الشهر',
@@ -139,7 +140,7 @@ export class EntityNames {
       this.asked = lang;
       // Not while the screen is being drawn: the answer writes a signal.
       queueMicrotask(() => this.injector.get(AdminService).listEntities().subscribe({
-        next: all => this.byId.set(new Map(all.map(e => [e.id, { english: e.stored_name ?? e.name, label: e.name }] as const))),
+        next: all => this.byId.set(new Map(all.map(e => [e.id, { english: e.stored_name ?? e.name, label: plainName(e.name) }] as const))),
         // The screen still works with the names as stored.
         error: () => undefined,
       }));

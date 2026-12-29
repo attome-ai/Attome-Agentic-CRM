@@ -4,6 +4,7 @@ import {
 import { toObservable } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { LangService, SdkService, TranslatePipe, initialsOf } from '@attome/base';
+import { plainName } from '@attome/xrm';
 import { filter, firstValueFrom } from 'rxjs';
 
 /** The record type of staff accounts. */
@@ -90,7 +91,10 @@ export class RecordNames {
         })]));
       }
       if (types.length) {
-        this.types.update(known => new Map([...known, ...types.map(t => [`${lang}:${t}`, answer?.types[t] ?? null] as const)]));
+        this.types.update(known => new Map([...known, ...types.map(t => {
+          const type = answer?.types[t];
+          return [`${lang}:${t}`, type ? { ...type, name: plainName(type.name) } : null] as const;
+        })]));
       }
     };
     this.sdk.post<NamesAnswer>('/api/v1/names', { query: { locale: this.lang.intlLocale() }, body: { refs, types } }).subscribe({

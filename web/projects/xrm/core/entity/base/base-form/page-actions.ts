@@ -1,6 +1,6 @@
 import { Injector, computed, effect, inject, runInInjectionContext, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
-import { CommandRegistry, LangService } from '@attome/base';
+import { CommandRegistry, LangService, ScreenService } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import { AccessService } from '@attome/xrm/core/access/data';
 import { EntityRouteRegistry, EntityService, entityFormRoute } from '@attome/xrm/core/entity/data';
@@ -15,6 +15,8 @@ interface ActionPage {
   form(): EngineFormBase;
   /** A saved record nobody is changing. */
   atRest(): boolean;
+  /** What is made of such a record (a quote's order) is there. */
+  made(): boolean;
   say(outcome: Outcome | null): void;
 }
 
@@ -28,6 +30,7 @@ export class PageActions {
   private readonly injector = inject(Injector);
   private readonly registry = inject(EntityRouteRegistry);
   private readonly lang = inject(LangService);
+  private readonly phone = inject(ScreenService).phone;
 
   private readonly declared = signal<readonly RecordAction[]>([]);
   /** The one that is being done. */
@@ -39,12 +42,21 @@ export class PageActions {
     const values = declared.length ? this.page.form().recordValue() : {};
     if (!declared.length || values['is_active'] === false) return [];
     const rights = this.injector.get(AccessService);
-    const resting = this.page.atRest();
-    return declared.filter(action => (resting || action.savesFirst) && (!action.needs || rights.hasPrivilege(action.needs)) && action.fits(values));
-  }, { equal: (one, other) => one.length === other.length && one.every((action, at) => action === other[at]) });
+    const [resting, made] = [this.page.atRest(), this.page.made()];
+    return declared
+      .filter(action => (resting || action.savesFirst) && (!action.needs || rights.hasPrivilege(action.needs)) && action.fits(values))
+      .map(action => made && action.madeKey ? { ...action, labelKey: action.madeKey } : action);
+  }, { equal: (one, other) => one.length === other.length && one.every(({ key, labelKey }, at) => key === other[at].key && labelKey === other[at].labelKey) });
   readonly main = computed(() => this.offered().find(action => action.place === 'main') ?? null);
-  readonly beside = computed(() => this.offered().filter(action => action.place === 'button'));
-  readonly inMenu = computed(() => this.offered().filter(action => action.place === 'menu'));
+  /** Those with a button of their own. A phone has room for one beside "Edit". */
+  readonly beside = computed(() => {
+    const buttons = this.offered().filter(action => action.place === 'button');
+    return this.phone() ? buttons.slice(0, this.main() ? 0 : 1) : buttons;
+  });
+  readonly inMenu = computed(() => {
+    const beside = this.beside();
+    return this.offered().filter(action => action.place !== 'main' && !beside.includes(action));
+  });
 
   constructor(private readonly page: ActionPage) {
     effect(onCleanup => {

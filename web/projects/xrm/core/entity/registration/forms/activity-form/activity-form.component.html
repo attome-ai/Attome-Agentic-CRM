@@ -1,17 +1,5 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="activity">
   <ng-template xrmTab="details">
-    <section class="xf-section">
-      <div class="xf-section-header">
-        <div class="xf-section-icon"><i class="las la-list-alt"></i></div>
-        <div class="xf-section-meta"><h2 class="xf-section-title">{{ 'xrmForm.tabs.details' | translate }}</h2></div>
-      </div>
-      <div class="xf-section-body">
-        <div class="xf-grid-2">
-          @for (field of fieldsIn(['subject', 'activity_type', 'description', 'entity_name', 'record_id', 'due_at', 'completed_at', 'priority', 'direction', 'duration_minutes', 'status']); track field.id) {
-            <attome-field-input [field]="field" [entityName]="name()" [recordId]="id()" />
-          }
-        </div>
-      </div>
-    </section>
+    <xrm-form-section [form]="this" heading="xrmForm.tabs.details" [names]="['subject', 'activity_type', 'entity_name', 'record_id', 'due_at', 'duration_minutes', 'status', 'priority', 'direction', 'completed_at', 'attendees', 'outcome', 'description', 'next_step']" />
   </ng-template>
 </xrm-base-form>

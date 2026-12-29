@@ -18,7 +18,7 @@ describe('ImportStartComponent (A23-T8)', () => {
 
   async function open(type: string | null = null, existing = false) {
     const api = {
-      get: vi.fn((path: string) => of(path.startsWith('/api/v1/schema/') ? { fields: FIELDS } : { items: [], fields: [], attributes: [] })),
+      get: vi.fn((path: string) => of(path.startsWith('/api/v1/schema/') ? { name: 'Contact', plural_name: 'Contacts', fields: FIELDS } : { items: [], fields: [], attributes: [] })),
       getAllPages: vi.fn(() => of([])),
       post: vi.fn((_path: string, _body: FormData) => of({ job_id: 'i-1', existing }) as never),
     };

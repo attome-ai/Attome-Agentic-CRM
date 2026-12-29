@@ -44,7 +44,7 @@ describe('AssetPageComponent (L4-T2)', () => {
       get: vi.fn((path: string, _query?: unknown): unknown => {
         if (path === ASSETS) return of({ items: [asset()], total: 1, page: 1, page_size: 1, facets: { kind: [], domain: [], label: [] } });
         if (path.startsWith(`${ASSETS}/`)) return current && typeof current === 'object' && 'subscribe' in current ? current : of(current);
-        return of({ fields, relationships: [] });
+        return of({ name: 'Deal', plural_name: 'Deals', fields, relationships: [] });
       }),
       patch: vi.fn((..._: unknown[]): unknown => of(asset({ row_version: 5 }))),
       post: vi.fn((..._: unknown[]): unknown => of({})),

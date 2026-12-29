@@ -415,7 +415,7 @@ async fn build_schema(
             // name attribute come from the live registry, else as read.
             let mut options = if field_type == "lookup" {
                 let target = row.lookup_entity_ref.and_then(|id| registry.get_by_id(id));
-                serde_json::json!({
+                let mut described = serde_json::json!({
                     "target_entity_id":   row.lookup_entity_ref,
                     "target_entity_name": target
                         .map(|t| Some(t.logicalname.clone()))
@@ -423,7 +423,13 @@ async fn build_schema(
                     "display_field":      target
                         .map(|t| t.primary_name_attribute.clone())
                         .unwrap_or(row.lookup_display_field),
-                })
+                });
+                // Of several links to its own type, the one that makes the
+                // tree `/ancestors` walks.
+                if row.options.as_ref().and_then(|o| o.get("hierarchy")) == Some(&Value::Bool(true)) {
+                    described["hierarchy"] = Value::Bool(true);
+                }
+                described
             } else {
                 row.options.unwrap_or(Value::Null)
             };

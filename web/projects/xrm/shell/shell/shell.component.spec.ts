@@ -1,4 +1,5 @@
 import { computed, signal } from '@angular/core';
+import type { WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { AuthService, BrandService, CommandRegistry, IdleSessionService, ScreenService, UiTextOverrides } from '@attome/base';
@@ -106,6 +107,19 @@ describe('ShellComponent', () => {
     expect(shell['place']()).toBe('Opportunities');
     await openPage('/xrm/admin/console');
     expect(shell['place']()).toBe('Administration');
+  });
+
+  it('leads on a phone from a record back to its list', async () => {
+    const { shell } = setUp();
+    TestBed.tick();
+    await openPage('/xrm/entity/opportunity/form?id=1');
+    expect(shell['back']()).toBeNull();
+    (TestBed.inject(ScreenService).phone as WritableSignal<boolean>).set(true);
+    expect(shell['back']()).toBe('/xrm/entity/opportunity/list');
+    await openPage('/xrm/entity/opportunity/list?view=v1');
+    expect(shell['back']()).toBeNull();
+    await openPage('/xrm/admin/console');
+    expect(shell['back']()).toBeNull();
   });
 
   it('opens the start page somebody chose, only at the front door (B11-T2)', async () => {

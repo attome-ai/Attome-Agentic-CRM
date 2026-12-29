@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, ou
 import { FormControl, FormRecord, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
 import { ComboComponent, type ComboOption, MessageComponent, ModalComponent } from '@attome/base/ui';
-import { ChoiceOptions, FieldSchema } from '@attome/xrm';
+import { ChoiceOptions, FieldSchema, pairedFields } from '@attome/xrm';
 import { EntityService, FieldText, fieldShape } from '@attome/xrm/core/entity/data';
 import type {
   BulkEditOp, BulkEditOperation, BulkEditPreview, BulkEditPreviewRecord, BulkEditRequest, BulkEditSubmitted, BulkOperationStatus,
@@ -18,10 +18,11 @@ import { firstValueFrom } from 'rxjs';
  */
 const NOT_TOGETHER: ReadonlySet<string> = new Set(['file', 'image', 'formula', 'rollup']);
 
-/** The fields that can be changed on many records at once, in form order. Pure. */
+/** The fields that can be changed on many records at once, in form order. What a record is about takes two fields, so not that. Pure. */
 export function bulkEditableFields(fields: readonly FieldSchema[]): FieldSchema[] {
+  const paired = pairedFields(fields);
   return fields
-    .filter(field => !NOT_TOGETHER.has(field.field_type) && !field.is_read_only && field.name !== 'is_active')
+    .filter(field => !NOT_TOGETHER.has(field.field_type) && !field.is_read_only && field.name !== 'is_active' && !paired.has(field.name))
     .sort((a, b) => a.sort_order - b.sort_order);
 }
 

@@ -8,7 +8,7 @@ xrm-bottom-bar { display: block; flex: none; }
   border-block-start: 1px solid var(--color-border);
   background: var(--color-bg-alt);
 }
-.bottom-bar > * { flex: 1 1 0; min-inline-size: 0; }
+.bottom-bar > * { display: flex; flex: 1 1 0; min-inline-size: 0; }
 .bottom-bar :is(base-menu, base-popover) { display: flex; flex: 1; }
 .bottom-bar .bar-item {
   display: flex;

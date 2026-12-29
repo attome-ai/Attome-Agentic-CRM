@@ -21,10 +21,10 @@ describe('query builder (A14-T3)', () => {
   const prompt = vi.fn(async () => 'Won by month' as string | null);
 
   const schemas: Record<string, object> = {
-    opportunity: { id: 'e-opp', name: 'Opportunity', fields: [
+    opportunity: { id: 'e-opp', name: 'Opportunity', plural_name: 'Opportunities', fields: [
       testField('name'), testField('amount', 'currency'), testField('closed_on', 'date'), testChoice('stage', ['won', 'lost']), testLink('account_ref', 'account'),
     ], relationships: [] },
-    account: { id: 'e-acc', name: 'Account', fields: [testField('city')], relationships: [] },
+    account: { id: 'e-acc', name: 'Account', plural_name: 'Accounts', fields: [testField('city')], relationships: [] },
   };
   const get = vi.fn((path: string) => {
     if (path.startsWith('/api/v1/schema/')) return of(schemas[path.split('/').at(-1)!]);

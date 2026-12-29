@@ -14,7 +14,7 @@ const profile = (more: Partial<FieldProfile> = {}): FieldProfile => ({
 
 describe('FieldProfileComponent (L6-T7)', () => {
   async function show(held: FieldProfile, type = 'number') {
-    const api = { get: vi.fn(() => of({ fields: [{ name: held.field, display_name: 'Amount', field_type: type, options: null }], relationships: [] })) };
+    const api = { get: vi.fn(() => of({ name: 'Deal', plural_name: 'Deals', fields: [{ name: held.field, display_name: 'Amount', field_type: type, options: null }], relationships: [] })) };
     TestBed.configureTestingModule({ providers: pageProviders(api) });
     const fixture = TestBed.createComponent(FieldProfileComponent);
     fixture.componentRef.setInput('entity', 'deal');

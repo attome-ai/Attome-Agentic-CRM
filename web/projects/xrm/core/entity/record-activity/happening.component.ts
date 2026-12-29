@@ -28,7 +28,7 @@ import type { TimelineEntry } from './timeline/record-timeline.service';
       </span>
     </div>
   `,
-  styles: ':host { display: flex; flex: 1; align-items: center; gap: .75rem; min-inline-size: 0; } i { font-size: 1rem; }',
+  styles: ':host { display: flex; flex: 1; align-items: center; gap: .75rem; min-inline-size: 0; } i { font-size: 1rem; } time { white-space: nowrap; }',
 })
 export class HappeningComponent {
   private readonly names = inject(RecordNames);

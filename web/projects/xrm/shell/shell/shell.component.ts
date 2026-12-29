@@ -1,7 +1,7 @@
 import {
   ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, signal, viewChild,
 } from '@angular/core';
-import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import {
   AuthService, BrandService, CommandRegistry, IdleSessionService, IdleWarningComponent,
   ScreenService, ShortcutRegistry, TranslatePipe, UiTextOverrides, isTypingTarget,
@@ -51,7 +51,7 @@ const DOUBLE_SHIFT_MS = 300;
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    RouterOutlet, TranslatePipe,
+    RouterLink, RouterOutlet, TranslatePipe,
     BottomBarComponent, ChangesetIndicatorComponent, CommandPaletteComponent, CopilotLauncherComponent, CreateMenuComponent,
     FirstRunPromptComponent, HelpMenuComponent, IdleWarningComponent, ImpersonationBannerComponent, ModalComponent,
     NotificationBellComponent, ProfileMenuComponent, ShellSidebarComponent, SoftphoneLauncherComponent, StatusBannerComponent,
@@ -98,6 +98,11 @@ export class ShellComponent implements OnInit {
     const page = trail.at(-1);
     if (!page || page.route === HOME_ROUTE) return this.brand.name();
     return listedType(page.route) ? page.name : trail[0].name;
+  });
+  /** On a phone, the list the open record belongs to; the page then leaves its own link there out. */
+  protected readonly back = computed(() => {
+    const route = this.menu.trail().at(-1)?.route;
+    return this.screen.phone() && listedType(route) && this.menu.url().split('?')[0] !== route ? route : null;
   });
 
   private lastShift = 0;

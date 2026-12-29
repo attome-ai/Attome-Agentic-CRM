@@ -36,25 +36,21 @@ export interface SalesPlay {
   imports: [TranslatePipe],
   template: `
     @if (plays().length) {
-      <section class="pp" aria-labelledby="pp-title">
-        <h3 id="pp-title">{{ 'plays.title' | translate }}</h3>
+      <section class="card">
+        <div class="section-header"><h2>{{ 'plays.title' | translate }}</h2></div>
         @for (play of plays(); track play.playbook_id) {
-          <article class="pp-play" [attr.data-play]="play.playbook_id">
-            <h4>{{ name(play) }}</h4>
+          <article [attr.data-play]="play.playbook_id">
+            <h3 dir="auto">{{ name(play) }}</h3>
             @if (play.steps.length) {
-              <ol class="pp-steps" [attr.aria-label]="'plays.steps' | translate">
+              <ol [attr.aria-label]="'plays.steps' | translate">
                 @for (step of play.steps; track step.id) {
                   <li [attr.data-step]="step.id">
-                    <div class="pp-step-head">
-                      @if (step.activity_kind) {
-                        <span class="pp-kind">{{ 'plays.activity.' + step.activity_kind | translate }}</span>
-                      }
-                      <strong>{{ step.title }}</strong>
-                      @if (step.due_after_days !== null) {
-                        <small>{{ 'plays.dueAfter' | translate: { days: step.due_after_days } }}</small>
-                      }
-                    </div>
-                    @if (step.guidance) { <p>{{ step.guidance }}</p> }
+                    <span class="step">
+                      <strong dir="auto">{{ step.title }}</strong>
+                      @if (step.activity_kind) { <span class="chip">{{ 'plays.activity.' + step.activity_kind | translate }}</span> }
+                      @if (step.due_after_days !== null) { <span class="hint">{{ 'plays.dueAfter' | translate: { days: step.due_after_days } }}</span> }
+                    </span>
+                    @if (step.guidance) { <p class="guidance" dir="auto">{{ step.guidance }}</p> }
                   </li>
                 }
               </ol>
@@ -66,22 +62,15 @@ export interface SalesPlay {
       </section>
     }
   `,
-  styles: [`
-    :host { display: block; }
-    .pp { display: flex; flex-direction: column; gap: 0.75rem; padding-block: 0.75rem;
-      border-block-start: 1px solid var(--color-border); }
-    .pp h3 { margin-block: 0; font-size: var(--text-section); }
-    .pp h4 { margin-block: 0 0.375rem; font-size: var(--text-body); }
-    .pp-play { padding-block: 0.5rem; padding-inline: 0.75rem; border: 1px solid var(--color-border);
-      border-radius: var(--radius); }
-    .pp-steps { margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.5rem; }
-    .pp-step-head { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; }
-    .pp-step-head small { color: var(--color-text-secondary); }
-    .pp-kind { font-size: var(--text-note); padding-inline: 0.375rem; border-radius: 0.25rem;
-      background: var(--color-bg-alt); }
-    .pp-steps p { margin-block: 0.25rem 0; white-space: pre-wrap; color: var(--color-text-secondary); }
-    .pp-muted { color: var(--color-text-secondary); font-size: var(--text-label); margin: 0; }
-  `],
+  styles: `
+    :host { display: contents; }
+    article + article { margin-block-start: 1rem; padding-block-start: 1rem; border-block-start: 1px solid var(--color-line); }
+    h3 { margin: 0 0 .5rem; font-size: var(--text-body); font-weight: 600; }
+    ol { display: grid; gap: .625rem; margin: 0; padding-inline-start: 1.25rem; }
+    .step { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; }
+    p { margin: 0; }
+    .guidance { margin-block-start: .125rem; color: var(--color-text-secondary); white-space: pre-wrap; }
+  `,
 })
 export class PlaysPanelComponent {
   private readonly sdk = inject(SdkService);

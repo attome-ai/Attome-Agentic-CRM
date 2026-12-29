@@ -1,18 +1,13 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ScreenService } from '@attome/base';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pageProviders } from '../../../../testing/page-providers';
 import { TabStripComponent } from './tab-strip.component';
 
 const TABS = ['details', 'lines', 'activities', 'communications', 'documents', 'notes', 'history'].map(id => ({ id, label: id, icon: 'las la-list' }));
 
 describe('a record\'s tabs', () => {
-  function draw(tabs = TABS, active = 'details', phone = false) {
-    TestBed.configureTestingModule({
-      imports: [TabStripComponent],
-      providers: [...pageProviders({}), { provide: ScreenService, useValue: { phone: signal(phone) } }],
-    });
+  function draw(tabs = TABS, active = 'details') {
+    TestBed.configureTestingModule({ imports: [TabStripComponent], providers: pageProviders({}) });
     const fixture = TestBed.createComponent(TabStripComponent);
     fixture.componentRef.setInput('tabs', tabs);
     fixture.componentRef.setInput('active', active);
@@ -31,8 +26,43 @@ describe('a record\'s tabs', () => {
     expect(more()).toEqual(['notes', 'history']);
   });
 
-  it('shows three on a phone', () => {
-    expect(draw(TABS, 'details', true).shown()).toEqual(['details', 'lines', 'activities']);
+  it('says how many there are in a tab, also in one under More', () => {
+    const { fixture, el } = draw();
+    fixture.componentRef.setInput('counts', new Map([['activities', 3], ['notes', 12]]));
+    fixture.detectChanges();
+    expect([...el.querySelectorAll('[data-testid="tab-count"]')].map(count => `${count.parentElement!.id} ${count.textContent}`)).toEqual(['entity-tab-activities 3']);
+    expect(el.querySelector('[data-tab="notes"] .hint')?.textContent).toBe('12');
+  });
+
+  describe('on a narrow page', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    /** Every tab is 100 wide; the page has room for `room`. */
+    function narrow(room: () => number) {
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return this.querySelectorAll('[role=tab]').length * 100; });
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(room);
+    }
+
+    it('shows only as many as fit', () => {
+      narrow(() => 340);
+      const { shown, more } = draw();
+      expect(shown()).toEqual(['details', 'lines', 'activities']);
+      expect(more()).toEqual(['communications', 'documents', 'notes', 'history']);
+    });
+
+    it('makes room for one chosen from More, and gives it back', () => {
+      narrow(() => 340);
+      const { fixture, shown } = draw(TABS, 'history');
+      expect(shown()).toEqual(['details', 'lines', 'history']);
+      fixture.componentRef.setInput('active', 'details');
+      fixture.detectChanges();
+      expect(shown()).toEqual(['details', 'lines', 'activities']);
+    });
+
+    it('always shows the first and the open one', () => {
+      narrow(() => 50);
+      expect(draw(TABS, 'notes').shown()).toEqual(['details', 'notes']);
+    });
   });
 
   it('does not hide a single tab under More', () => {

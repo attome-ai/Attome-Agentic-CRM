@@ -1,101 +1,76 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { SdkService, LangService } from '@attome/base';
-import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
-
+import { Observable, of, throwError } from 'rxjs';
+import { describe, expect, it } from 'vitest';
+import { openInTest } from '../../../testing/page';
+import { recordProviders } from '../../../testing/record';
 import { Customer360Component, sectionsFor } from './customer-360.component';
-import { sdkFromApi } from '../../../testing/sdk-from-api';
 
-describe('Customer360Component (G15-T1)', () => {
-  function create(entity = 'account') {
-    const post = vi.fn((path: string, body: { entity?: string }) => {
-      if (path.includes('record.summarize')) {
-        return of({ status: 'completed', result: { summary: 'ملخص العميل' } });
-      }
-      if (body.entity === 'entitlement') return throwError(() => ({ kind: 'not_found', status: 404 }));
-      return of({ data: { records: [{ id: 'd1', name: 'Renewal 2027' }], total: 7 } });
-    });
-    const get = vi.fn((path: string, __?: unknown) => {
-      if (path.endsWith('/record-page')) {
-        return entity === 'account' ? of({ id: 'p360', name: 'account-360' }) : throwError(() => ({ kind: 'not_found', status: 404 }));
-      }
-      return of({ items: [{ kind: 'note', occurred_at: '2027-03-01T08:00:00Z', summary: 'Called the customer' }] });
-    });
-    TestBed.configureTestingModule({
-      imports: [Customer360Component],
-      providers: [
-        provideRouter([]),
-        { provide: SdkService, useValue: sdkFromApi({ get, post }) },
-        {
-          provide: LangService,
-          useValue: { translate: (k: string) => k, current: signal('en'), errorText: () => 'error', intlLocale: () => 'en-US' },
-        },
-      ],
-    });
-    const fixture = TestBed.createComponent(Customer360Component);
-    fixture.componentRef.setInput('entity', entity);
-    fixture.componentRef.setInput('recordId', 'acc1');
-    fixture.detectChanges();
-    return { fixture, get, post };
-  }
+const refused = (): Observable<unknown> => throwError(() => ({ kind: 'not_found', status: 404, message: 'x' }));
 
-  it('loads nothing until a section opens, then its first page and count', () => {
-    const { fixture, post } = create();
-    expect(post).not.toHaveBeenCalled();
-    const c = fixture.componentInstance;
-    const deals = c.sections().find(s => s.key === 'deals');
-    expect(deals).toBeDefined();
-    if (!deals) return;
-    c.load(deals);
-    expect(post).toHaveBeenCalledWith('/api/v1/query/execute', expect.objectContaining({
-      entity: 'opportunity',
-      page_size: 5,
-      include_total: true,
+/** What each record type answers: its records and how many there are; refused when not named. */
+type Books = Record<string, { records: Record<string, unknown>[]; total?: number }>;
+
+async function open(books: Books, { entity = 'account', summary = { status: 'completed', result: { summary: 'Pays late.' } } as unknown, page = false } = {}) {
+  const record = recordProviders({ entity, fields: [] }, {
+    'post /api/v1/query/execute': body => {
+      const found = books[(body as { entity: string }).entity];
+      return found ? of({ data: { records: found.records, total: found.total ?? found.records.length }, metadata: {} }) : refused();
+    },
+    'post /api/v1/actions/record.summarize/invoke': () => of(summary),
+    [`/api/v1/model/entities/${entity}/record-page`]: () => (page ? of({ id: 'p360', name: 'x' }) : refused()),
+  });
+  TestBed.configureTestingModule({ providers: record.providers });
+  const card = await openInTest(Customer360Component, { entity, recordId: 'a1' });
+  return { ...card, sent: record.sent, parts: () => [...card.page.querySelectorAll('summary')].map(part => (part.textContent ?? '').replace(/\s+/g, ' ').trim()) };
+}
+
+describe('what goes on with a customer (G15-T1)', () => {
+  it('says how many there are of each, and leaves out what is empty, missing here or not for this person', async () => {
+    const card = await open({ opportunity: { records: [{ id: 'd1', name: 'Renewal 2027' }], total: 7 }, invoice: { records: [] }, contact: { records: [{ id: 'c1', full_name: 'Huda Salem' }] } });
+    expect(card.parts()).toEqual(['customer360.sections.deals7', 'customer360.sections.contacts1']);
+    expect(card.sent.map(([, body]) => body)).toContainEqual(expect.objectContaining({
+      entity: 'opportunity', page_size: 5, include_total: true,
       filters: [
-        { field: 'account_ref', op: 'eq', value: 'acc1' },
+        { field: 'account_ref', op: 'eq', value: 'a1' },
         { field: 'stage', op: 'in', value: ['prospecting', 'qualification', 'proposal', 'negotiation'] },
       ],
     }));
-    expect(c.state('deals')).toEqual({ status: 'ready', total: 7, rows: [{ id: 'd1', label: 'Renewal 2027' }] });
   });
 
-  it('hides a section whose entity is not installed', () => {
-    const { fixture } = create();
-    const c = fixture.componentInstance;
-    const entitlements = c.sections().find(s => s.key === 'entitlements');
-    if (!entitlements) throw new Error('no entitlements section');
-    c.load(entitlements);
-    fixture.detectChanges();
-    expect(c.state('entitlements').status).toBe('hidden');
-    expect((fixture.nativeElement as HTMLElement).querySelector('[data-section="entitlements"]')).toBeNull();
+  it('leads to each record, and to the list of all when there are more', async () => {
+    const card = await open({ opportunity: { records: [{ id: 'd1', name: 'Renewal 2027' }], total: 7 }, contact: { records: [{ id: 'c1', full_name: '' }] } });
+    const links = [...card.page.querySelectorAll('li a')].map(link => [link.textContent?.trim(), decodeURIComponent(link.getAttribute('href') ?? '')]);
+    expect(links[0]).toEqual(['Renewal 2027', '/xrm/entity/opportunity/form?id=d1']);
+    expect(links[1][0]).toBe('customer360.all 7');
+    expect(links[1][1]).toContain('/xrm/entity/opportunity/list?filters=[{"field":"account_ref","op":"eq","value":"a1"}');
+    expect(links[2][0]).toBe('names.unnamed');
+    expect(links).toHaveLength(3);
   });
 
-  it('asks for the AI summary on request', () => {
-    const { fixture, post } = create();
-    fixture.componentInstance.summarise();
-    fixture.detectChanges();
-    expect(post).toHaveBeenCalledWith('/api/v1/actions/record.summarize/invoke', {
-      args: { entity: 'account', record_id: 'acc1' },
-    });
-    expect((fixture.nativeElement as HTMLElement).querySelector('[data-summary]')?.textContent).toContain('ملخص العميل');
+  it('says so when nothing is open', async () => {
+    expect((await open({})).page.textContent).toContain('customer360.none');
   });
 
-  it('links to the entity record page when it has one (D1-T2)', () => {
-    const { fixture, get } = create();
-    expect(get).toHaveBeenCalledWith('/api/v1/model/entities/account/record-page');
-    const link = (fixture.nativeElement as HTMLElement).querySelector('[data-record-page]');
-    expect(link?.getAttribute('href')).toContain('/xrm/pages/p360');
-    expect(link?.getAttribute('href')).toContain('record=acc1');
+  it('gives the AI summary on request, and says when there is none', async () => {
+    const card = await open({});
+    expect(card.has('[data-summary]')).toBe(false);
+    await card.press('.section-header button');
+    expect(card.sent).toContainEqual(['/api/v1/actions/record.summarize/invoke', { args: { entity: 'account', record_id: 'a1' } }]);
+    expect(card.text('[data-summary]')).toBe('Pays late.');
     TestBed.resetTestingModule();
-    const contact = create('contact');
-    expect((contact.fixture.nativeElement as HTMLElement).querySelector('[data-record-page]')).toBeNull();
+    const without = await open({}, { summary: { status: 'proposed' } });
+    await without.press('.section-header button');
+    expect(without.text('[role="alert"]')).toBe('customer360.noSummary');
   });
 
-  it('gives a contact its own sections', () => {
-    expect(sectionsFor('contact', 'c1').map(s => s.key)).toEqual(['tasks', 'assets']);
-    expect(sectionsFor('account', 'a1').map(s => s.key))
-      .toEqual(['deals', 'tasks', 'invoices', 'entitlements', 'assets', 'contacts']);
+  it('leads to the record page of its type, when there is one (D1-T2)', async () => {
+    expect((await open({}, { page: true })).find('[data-record-page]').getAttribute('href')).toBe('/xrm/pages/p360?entity=account&record=a1');
+    TestBed.resetTestingModule();
+    expect((await open({}, { entity: 'contact' })).has('[data-record-page]')).toBe(false);
+  });
+
+  it('asks for a contact only what a contact has', () => {
+    expect(sectionsFor('contact', 'c1').map(section => section.key)).toEqual(['tasks', 'assets']);
+    expect(sectionsFor('account', 'a1').map(section => section.key)).toEqual(['deals', 'tasks', 'invoices', 'entitlements', 'assets', 'contacts']);
   });
 });

@@ -33,6 +33,8 @@ async function openInvoice(data: Record<string, unknown>, { fields = BILLED, id 
   return {
     ...page,
     headings: () => [...page.page.querySelectorAll('.xf-section-title')].map(title => title.textContent?.trim()),
+    /** The cards beside the lines. */
+    beside: () => [...page.page.querySelectorAll('xrm-record-facts h2')].map(title => title.textContent?.trim()),
   };
 }
 
@@ -50,6 +52,7 @@ describe('an invoice', () => {
   it('asks as a draft for the customer, the terms and the lines, and nothing that issuing sets', async () => {
     const invoice = await openInvoice({ status: 'draft' });
     expect(invoice.text('.page-lead')).toBe('invoiceForm.lead');
+    await invoice.press('[data-testid="entity-edit"]');
     expect(invoice.headings()).toEqual(['invoiceForm.customerDates', 'xrmForm.tabs.lines', 'xrmForm.moreDetails']);
     const asked = invoice.page.textContent ?? '';
     for (const set of ['issued_date', 'due_date', 'payment_status', 'idempotency_key', 'amount']) expect(asked).not.toContain(set);
@@ -68,17 +71,27 @@ describe('an invoice', () => {
     expect(invoice.page.textContent).toContain('invoiceForm.dueAtOnce');
   });
 
-  it('shows its dates, its payment and its document once it is issued', async () => {
-    const invoice = await openInvoice({ status: 'issued', kind: 'invoice', issued_date: '2026-12-01', due_date: '2026-12-31', open_total: 50, payment_status: 'unpaid' });
+  it('is read by its lines, with its dates and its payment beside them once it is issued', async () => {
+    const invoice = await openInvoice({ status: 'issued', kind: 'invoice', issued_date: '2026-12-01', due_date: '2026-12-31', open_total: 50, payment_status: 'unpaid', billing_address: 'Olaya St' });
     expect(invoice.has('.page-lead')).toBe(false);
     expect(invoice.has('[data-testid="invoice-kind"]')).toBe(false);
-    expect(invoice.headings()).toEqual(['invoiceForm.customerDates', 'xrmForm.tabs.lines', 'invoiceForm.payment', 'invoiceForm.document', 'xrmForm.moreDetails']);
+    expect(invoice.headings()).toEqual(['xrmForm.tabs.lines']);
+    // Its document is not there yet, so there is no card for it.
+    expect(invoice.beside()).toEqual(['invoiceForm.customerDates', 'invoiceForm.payment', 'xrmForm.moreDetails']);
+  });
+
+  it('keeps its lines where they are when a change starts', async () => {
+    const invoice = await openInvoice({ status: 'draft', currency: 'SAR' });
+    const lines = invoice.find('xrm-plan-section');
+    await invoice.press('[data-testid="entity-edit"]');
+    expect(invoice.beside()).toEqual([]);
+    expect(invoice.find('xrm-plan-section')).toBe(lines);
   });
 
   it('says what a note is, and what it corrects before anything else', async () => {
     const invoice = await openInvoice({ status: 'draft', kind: 'credit_note', original_invoice_ref: 'i1', reason: 'Wrong price' });
     expect(invoice.text('[data-testid="invoice-kind"]')).toBe('Credit note');
-    expect(invoice.headings()[0]).toBe('invoiceForm.corrections');
+    expect(invoice.beside()[0]).toBe('invoiceForm.corrections');
   });
 
   it('lets only those type lines who may add and change them', async () => {

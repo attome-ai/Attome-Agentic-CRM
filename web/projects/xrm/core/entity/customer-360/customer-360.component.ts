@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, SdkService, LangService, LocalDatePipe, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalNumberPipe, SdkService, TranslatePipe } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
-import type { QueryExecResponse } from '@attome/xrm/core/query/data';
-
-import { logicalToUrlPath } from '@attome/xrm/core/entity/data';
+import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
+import { writeConditions } from '@attome/xrm/core/entity/shared';
+import { QueryService, answerTo } from '@attome/xrm/core/query/data';
+import { Observable, catchError, firstValueFrom, forkJoin, map, of } from 'rxjs';
 
 /** A query filter: `in` takes a list, the rest one value. */
 export interface Customer360Filter {
@@ -83,205 +84,124 @@ export function sectionsFor(entity: string, id: string): Customer360Section[] {
   ];
 }
 
-/** What one section shows once loaded. */
-interface SectionState {
-  status: 'idle' | 'loading' | 'ready' | 'hidden';
+/** A section with something in it. */
+interface Found extends Customer360Section {
   total: number;
   rows: { id: string; label: string }[];
-}
-
-interface TimelineItem {
-  kind: string;
-  occurred_at: string;
-  summary: string;
+  /** The list of all of them. */
+  list: { route: string[]; filters: string };
 }
 
 /** Rows a section shows. */
 export const SECTION_ROWS = 5;
 
 /**
- * G15-T1: a customer's 360 view — the account's (or contact's) open deals,
- * open tasks, unpaid invoices, active entitlements, assets and people, its
- * recent timeline and an AI summary on request. Each section loads the
- * first time it is opened (its count comes with the first page, read
- * through the same permission-checked query every list uses), and a section
- * whose entity is not installed on this deployment hides itself. Used on
- * the record pages and in the agent workspace; logical CSS only.
+ * G15-T1: what goes on with a customer, on a card beside the account or the
+ * contact: how many open deals, open tasks, unpaid invoices, active
+ * entitlements, assets and people, the first few of each on opening it, and an
+ * AI summary on request. Each is read through the same permission-checked
+ * query every list uses; what this deployment lacks, what the reader may not
+ * see and what is empty is left out.
  */
 @Component({
   selector: 'xrm-customer-360',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LocalDatePipe, MessageComponent, RouterLink, TranslatePipe],
+  imports: [LocalNumberPipe, MessageComponent, RouterLink, TranslatePipe],
   template: `
-    <section class="c360">
-      <header class="c360-head">
-        <h3>{{ 'customer360.title' | translate }}</h3>
-        @if (recordPage(); as pageId) {
-          <a class="c360-page" data-record-page [routerLink]="['/xrm/pages', pageId]"
-             [queryParams]="{ entity: entity(), record: recordId() }">{{ 'customer360.openPage' | translate }}</a>
-        }
-        <button type="button" (click)="summarise()" [disabled]="summarising()">
-          {{ (summarising() ? 'customer360.summarising' : 'customer360.summarise') | translate }}
+    <section class="card" data-testid="customer-360">
+      <div class="section-header">
+        <h2>{{ 'customer360.title' | translate }}</h2>
+        <button type="button" class="btn-text" [disabled]="summarising()" (click)="summarise()">
+          <i [class]="summarising() ? 'las la-circle-notch spin' : 'las la-magic'" aria-hidden="true"></i>{{ (summarising() ? 'customer360.summarising' : 'customer360.summarise') | translate }}
         </button>
-      </header>
-      @if (summary(); as text) { <p class="c360-summary" dir="auto" data-summary>{{ text }}</p> }
+      </div>
       @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
-
-      @for (s of sections(); track s.key) {
-        @if (state(s.key).status !== 'hidden') {
-          <details class="c360-section" [attr.data-section]="s.key" (toggle)="opened(s, $event)">
-            <summary>
-              {{ 'customer360.sections.' + s.key | translate }}
-              @if (state(s.key).status === 'ready') { <span class="c360-count">{{ state(s.key).total }}</span> }
-            </summary>
-            @if (state(s.key).status === 'loading') { <base-message kind="loading" [rows]="2" /> }
-            @if (state(s.key).status === 'ready') {
-              <ul>
-                @for (r of state(s.key).rows; track r.id) {
-                  <li><a [routerLink]="formPath(s.entity)" [queryParams]="{ id: r.id }" dir="auto">{{ r.label || r.id }}</a></li>
-                } @empty {
-                  <li class="c360-muted">{{ 'customer360.none' | translate }}</li>
-                }
-              </ul>
-            }
+      @if (summary(); as text) { <p class="summary" dir="auto" role="status" data-summary>{{ text }}</p> }
+      @if (found.value(); as parts) {
+        @for (part of parts; track part.key) {
+          <details [attr.data-section]="part.key">
+            <summary>{{ 'customer360.sections.' + part.key | translate }}<span class="count">{{ part.total | localNumber }}</span></summary>
+            <ul>
+              @for (row of part.rows; track row.id) {
+                <li><a [routerLink]="formOf(part.entity)" [queryParams]="{ id: row.id }" dir="auto">{{ row.label || ('names.unnamed' | translate) }}</a></li>
+              }
+              @if (part.total > part.rows.length) {
+                <li><a [routerLink]="part.list.route" [queryParams]="{ filters: part.list.filters }">{{ 'customer360.all' | translate: { count: part.total } }}</a></li>
+              }
+            </ul>
           </details>
-        }
+        } @empty { <p class="muted">{{ 'customer360.none' | translate }}</p> }
+      } @else { <base-message kind="loading" [rows]="3" /> }
+      @if (page.value(); as id) {
+        <a class="btn-text" data-record-page [routerLink]="['/xrm/pages', id]" [queryParams]="{ entity: entity(), record: recordId() }">{{ 'customer360.openPage' | translate }}</a>
       }
-
-      <details class="c360-section" data-section="timeline" (toggle)="openedTimeline($event)">
-        <summary>{{ 'customer360.sections.timeline' | translate }}</summary>
-        <ul>
-          @for (t of timeline(); track $index) {
-            <li><small class="c360-muted">{{ t.occurred_at | localDate }}</small> <span dir="auto">{{ t.summary }}</span></li>
-          } @empty {
-            <li class="c360-muted">{{ 'customer360.none' | translate }}</li>
-          }
-        </ul>
-      </details>
     </section>
   `,
-  styles: [`
-    :host { display: block; }
-    .c360 { display: flex; flex-direction: column; gap: 0.5rem; }
-    .c360-head { display: flex; align-items: center; gap: 0.75rem; }
-    .c360-head h3 { margin-block: 0; font-size: var(--text-section); flex: 1 1 auto; }
-    .c360-summary { white-space: pre-wrap; margin-block: 0; text-align: start; }
-    .c360-section { border-block-end: 1px solid var(--color-border); padding-block: 0.375rem; }
-    .c360-section summary { cursor: pointer; font-weight: 600; display: flex; gap: 0.5rem; align-items: center; }
-    .c360-section ul { list-style: none; margin-block: 0.375rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
-    .c360-count { color: var(--color-text-secondary); font-weight: 400; }
-    .c360-muted { color: var(--color-text-secondary); font-size: var(--text-label); }
-    .c360-error { color: var(--color-danger); }
-  `],
+  styles: `
+    :host { display: contents; }
+    details { padding-block: .5rem; border-block-start: 1px solid var(--color-line); }
+    summary { font-weight: 400; }
+    .count { float: inline-end; }
+    ul { display: grid; gap: .375rem; margin: .5rem 0 .25rem; padding: 0; padding-inline-start: 1.125rem; list-style: none; }
+    p { margin: 0; }
+    .summary { margin-block-end: .75rem; white-space: pre-wrap; }
+  `,
 })
 export class Customer360Component {
   private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
+  private readonly queries = inject(QueryService);
 
   /** `account` or `contact`. */
   readonly entity = input.required<string>();
   /** The customer's id. */
   readonly recordId = input.required<string>();
+  /** The record's version: another one means that something changed. */
+  readonly version = input<number | null>(null);
 
-  private readonly states = signal<Record<string, SectionState>>({});
-  readonly timeline = signal<TimelineItem[]>([]);
-  readonly summary = signal<string | null>(null);
-  readonly summarising = signal(false);
-  readonly error = signal<string | null>(null);
+  private readonly asked = computed(() => ({ entity: this.entity(), id: this.recordId(), version: this.version() }));
+  protected readonly found = answerTo(this.asked, ({ entity, id }) =>
+    forkJoin(sectionsFor(entity, id).map(section => this.read(section))).pipe(map(parts => parts.filter(part => part !== null))));
   /** D1-T2: the entity's record page, when it has one. */
-  readonly recordPage = signal<string | null>(null);
-  private timelineLoaded = false;
+  protected readonly page = answerTo(this.entity, entity =>
+    this.sdk.get<{ id: string }>(`/api/v1/model/entities/${encodeURIComponent(entity)}/record-page`).pipe(map(({ id }) => id), catchError(() => of(''))));
 
-  constructor() {
-    effect(() => {
-      const entity = this.entity();
-      untracked(() => {
-        this.recordPage.set(null);
-        // No record page (a 404) leaves the link out.
-        this.sdk.get<{ id: string }>(`/api/v1/model/entities/${encodeURIComponent(entity)}/record-page`)
-          .subscribe({ next: ref => this.recordPage.set(ref.id), error: () => this.recordPage.set(null) });
-      });
-    });
-  }
+  protected readonly summary = signal<string | null>(null);
+  protected readonly summarising = signal(false);
+  protected readonly error = signal<string | null>(null);
 
-  sections(): Customer360Section[] {
-    return sectionsFor(this.entity(), this.recordId());
-  }
+  protected readonly formOf = entityFormRoute;
 
-  state(key: string): SectionState {
-    return this.states()[key] ?? { status: 'idle', total: 0, rows: [] };
-  }
-
-  formPath(entity: string): string {
-    return `/${logicalToUrlPath(entity)}/form`;
-  }
-
-  private setState(key: string, value: SectionState): void {
-    this.states.update(s => ({ ...s, [key]: value }));
-  }
-
-  /** Loads a section the first time it opens. */
-  opened(section: Customer360Section, event: Event): void {
-    const open = (event.target as HTMLDetailsElement | null)?.open ?? false;
-    if (!open || this.state(section.key).status !== 'idle') return;
-    this.load(section);
-  }
-
-  load(section: Customer360Section): void {
-    this.setState(section.key, { status: 'loading', total: 0, rows: [] });
-    // The same permission-checked query every entity list runs.
-    this.sdk.post<QueryExecResponse>(
-      '/api/v1/query/execute',
-      { body: {
-      entity: section.entity,
-      page: 1,
-      page_size: SECTION_ROWS,
-      search: '',
-      order_by: '',
-      order_dir: 'desc',
-      filters: section.filters,
-      include_total: true,
-    } },
-    ).subscribe({
-      next: res => this.setState(section.key, {
-        status: 'ready',
-        total: Number(res.data.total ?? 0),
-        rows: res.data.records.map(r => ({
-          id: String(r['id'] ?? ''),
-          label: String(r[section.labelField] ?? ''),
-        })),
+  private read(section: Customer360Section): Observable<Found | null> {
+    const { entity, filters, labelField } = section;
+    return this.queries.execute({
+      entity, filters, page: 1, page_size: SECTION_ROWS, search: '', order_by: '', order_dir: 'desc', include_total: true,
+    }).pipe(
+      map(({ data }) => {
+        const rows = data.records.map(row => ({ id: String(row['id'] ?? ''), label: String(row[labelField] ?? '') }));
+        const list = { route: entityListRoute(entity), filters: writeConditions(filters.map(saved => ({ field: saved.field, saved }))) };
+        return rows.length ? { ...section, rows, list, total: Math.max(Number(data.total ?? 0), rows.length) } : null;
       }),
-      // Not installed here, or not the caller's to read: the section hides.
-      error: () => this.setState(section.key, { status: 'hidden', total: 0, rows: [] }),
-    });
-  }
-
-  openedTimeline(event: Event): void {
-    const open = (event.target as HTMLDetailsElement | null)?.open ?? false;
-    if (!open || this.timelineLoaded) return;
-    this.timelineLoaded = true;
-    this.sdk.get<{ items: TimelineItem[] }>(
-      `/api/v1/${encodeURIComponent(this.entity())}/${encodeURIComponent(this.recordId())}/timeline`,
-      { query: { page_size: '10' } },
-    ).subscribe({
-      next: page => this.timeline.set(page.items ?? []),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
+      // Not installed here, or not this person's to read.
+      catchError(() => of(null)),
+    );
   }
 
   /** The AI summary of the customer (`record.summarize`), on request. */
-  summarise(): void {
+  protected async summarise(): Promise<void> {
     this.summarising.set(true);
-    this.sdk.post<{ status: string; result?: { summary?: string } }>(
-      '/api/v1/actions/record.summarize/invoke',
-      { body: { args: { entity: this.entity(), record_id: this.recordId() } } },
-    ).subscribe({
-      next: outcome => {
-        this.summarising.set(false);
-        this.summary.set(outcome.status === 'completed' ? (outcome.result?.summary ?? null) : null);
-      },
-      error: (e: ApiError) => { this.summarising.set(false); this.error.set(this.lang.errorText(e)); },
-    });
+    this.error.set(null);
+    try {
+      const said = await firstValueFrom(this.sdk.post<{ status: string; result?: { summary?: string } }>(
+        '/api/v1/actions/record.summarize/invoke', { body: { args: { entity: this.entity(), record_id: this.recordId() } } }));
+      const text = said.status === 'completed' ? said.result?.summary : null;
+      this.summary.set(text ?? null);
+      if (!text) this.error.set(this.lang.translate('customer360.noSummary'));
+    } catch (error) {
+      this.error.set(this.lang.errorText(error as ApiError));
+    } finally {
+      this.summarising.set(false);
+    }
   }
 }

@@ -6,35 +6,32 @@
       <xrm-form-section [form]="this" heading="xrmForm.tabs.details" [names]="['invoice_number', 'status', 'issued_date', 'due_date', 'amount', 'project_ref', 'cost_center_ref']" />
       <xrm-form-section folded [form]="this" heading="xrmForm.moreDetails" [names]="['source', 'external_system_id']" />
     } @else {
-      @if (corrects()) {
-        <xrm-form-section [form]="this" heading="invoiceForm.corrections" [names]="['original_invoice_ref', 'reason']" />
-      }
-      @if (draft()) {
-        <xrm-form-section [form]="this" heading="invoiceForm.customerDates" [columns]="4" [hints]="hints()"
-                          [names]="['account_ref', 'supply_date', 'payment_terms_days', 'currency']" />
-      } @else {
-        <xrm-form-section [form]="this" heading="invoiceForm.customerDates" [columns]="4" [names]="['account_ref', 'issued_date', 'due_date', 'currency']" />
+      @if (!atRest()) {
+        @for (part of over(); track part.heading) {
+          <xrm-form-section [form]="this" [heading]="part.heading" [names]="part.names" [columns]="part.columns ?? 2" [hints]="hints()" />
+        }
       }
       <xrm-plan-section [heading]="'xrmForm.tabs.lines' | translate" [fields]="[]" [lists]="lines()" [entity]="name()" [recordId]="id()" />
-      @if (!draft()) {
-        <xrm-form-section [form]="this" heading="invoiceForm.payment" [columns]="4" [names]="['payment_status', 'open_total', 'paid_total', 'written_off_total']" />
-      }
-      @if (einvoicePanel(); as m) {
-        <ng-container *ngComponentOutlet="m.EinvoiceStatusComponent; inputs: { invoiceId: id() }" />
+      @if (!atRest()) {
+        @for (part of under(); track part.heading) {
+          <xrm-form-section [form]="this" [heading]="part.heading" [names]="part.names" [columns]="part.columns ?? 2" [folded]="!!part.folded" />
+        }
       }
       @if (collectionsPanel(); as m) {
         @if (id(); as invoiceId) {
           <ng-container *ngComponentOutlet="m.AiCollectionsPanelComponent; inputs: { invoiceId, currency: recordValue()['currency'] }" />
         }
       }
-      @if (draft()) {
-        <xrm-form-section folded [form]="this" heading="xrmForm.moreDetails"
-                          [names]="['billing_address', 'buyer_vat_number', 'contact_ref', 'project_ref', 'cost_center_ref', 'language', 'kind', 'series_key', 'fx_rate']" />
-      } @else {
-        <xrm-form-section [form]="this" heading="invoiceForm.document" [names]="['document', 'einvoice_status']" />
-        <xrm-form-section folded [form]="this" heading="xrmForm.moreDetails"
-                          [names]="['billing_address', 'buyer_vat_number', 'contact_ref', 'project_ref', 'cost_center_ref', 'supply_date', 'payment_terms_days', 'language', 'series_key', 'fx_rate', 'external_system_id']" />
-      }
     }
   </ng-template>
+  @if (beside().length) {
+    <ng-template xrmAside>
+      @for (part of beside(); track part.heading) {
+        <xrm-record-facts [heading]="part.heading | translate" [fields]="part.fields" [folded]="!!part.folded" [entity]="name()" [recordId]="id()" />
+      }
+      @if (einvoicePanel(); as m) {
+        <ng-container *ngComponentOutlet="m.EinvoiceStatusComponent; inputs: { invoiceId: id() }" />
+      }
+    </ng-template>
+  }
 </xrm-base-form>

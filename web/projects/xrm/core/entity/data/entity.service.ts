@@ -2,7 +2,7 @@ import { DestroyRef, inject, Injectable } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, map, Observable, shareReplay, throwError } from 'rxjs';
 import { ApiComponents, LangService, ListResponse, SdkService } from '@attome/base';
-import { EntityRecord, EntitySchema, ListFilter, ListParams } from '@attome/xrm';
+import { EntityRecord, EntitySchema, FieldSchema, ListFilter, ListParams, plainName } from '@attome/xrm';
 import { EntityMetadataChangeService } from '@attome/xrm/core/admin/data';
 import { QueryService } from '@attome/xrm/core/query/data';
 
@@ -140,6 +140,7 @@ export class EntityService {
     const schema$ = this.sdk
       .get<EntitySchema>(`/api/v1/schema/${entityName}`, { query: { locale } })
       .pipe(
+        map(inPlainWords),
         // Evict before the error reaches `shareReplay`, so a transient failure is
         // not replayed to every later caller until the TTL expires.
         catchError((err: unknown) => {
@@ -448,4 +449,19 @@ export class EntityService {
       sorts: displayField ? [{ field: displayField, dir: 'asc' }] : [],
     });
   }
+}
+
+/** The names that come with the product as sentences; what was added on this deployment keeps its own wording. */
+function inPlainWords(schema: EntitySchema): EntitySchema {
+  return {
+    ...schema,
+    name: plainName(schema.name),
+    plural_name: plainName(schema.plural_name),
+    fields: schema.fields.map(field => (field.is_custom ? field : { ...field, display_name: plainLabel(field) })),
+  };
+}
+
+/** A yes/no field is called by what it says: "Is Orderable" reads "Orderable". */
+function plainLabel({ display_name, field_type }: FieldSchema): string {
+  return plainName(field_type === 'bool' ? display_name.replace(/^Is (?=[A-Z])/, '') : display_name);
 }

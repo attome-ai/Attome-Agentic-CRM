@@ -6,6 +6,8 @@
 // Import a specific secondary entry point, not this one, unless you genuinely
 // only need these framework-agnostic types.
 export { choiceText, dayOf, isDayField } from './lib/choice-label';
+export { plainName } from './lib/plain-name';
+export { pairOf, pairedFields } from './lib/record-pair';
 export type {
   FieldType, FieldSchema, EntitySchema, RelationshipSchema,
   ChoiceOptions, ChoiceStyle, LookupOptions, FileOptions, TextOptions, DateOptions,
