@@ -10,12 +10,12 @@
           {
             "columns": 2,
             "fields": [
+              "@attribute:budget.name",
               "@attribute:budget.budget_amount",
               "@attribute:budget.cost_center_ref",
-              "@attribute:budget.name",
-              "@attribute:budget.period_end",
+              "@attribute:budget.project_ref",
               "@attribute:budget.period_start",
-              "@attribute:budget.project_ref"
+              "@attribute:budget.period_end"
             ],
             "label": "xrmForm.tabs.details"
           }

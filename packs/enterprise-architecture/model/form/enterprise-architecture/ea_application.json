@@ -10,12 +10,37 @@
           {
             "columns": 2,
             "fields": [
+              "@attribute:ea_application.name",
               "@attribute:ea_application.capability_ref",
-              "@attribute:ea_application.description",
               "@attribute:ea_application.lifecycle_status",
-              "@attribute:ea_application.name"
+              "@attribute:ea_application.owner_ref",
+              "@attribute:ea_application.vendor",
+              "@attribute:ea_application.hosting",
+              "@attribute:ea_application.description"
             ],
             "label": "xrmForm.tabs.details"
+          },
+          {
+            "columns": 2,
+            "fields": [
+              "@attribute:ea_application.business_fit",
+              "@attribute:ea_application.technical_fit",
+              "@attribute:ea_application.time_decision",
+              "@attribute:ea_application.annual_cost",
+              "@attribute:ea_application.estimated_savings",
+              "@attribute:ea_application.user_count",
+              "@attribute:ea_application.retirement_date",
+              "@attribute:ea_application.time_rationale"
+            ],
+            "label": "xrmForm.formSections.fitCost"
+          },
+          {
+            "columns": 2,
+            "fields": [
+              "@attribute:ea_application.ci_ref"
+            ],
+            "folded": true,
+            "label": "xrmForm.moreDetails"
           }
         ]
       }

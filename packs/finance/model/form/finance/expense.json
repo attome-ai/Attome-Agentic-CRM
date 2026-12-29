@@ -10,14 +10,15 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:expense.amount",
-              "@attribute:expense.budget_ref",
-              "@attribute:expense.cost_center_ref",
               "@attribute:expense.description",
+              "@attribute:expense.amount",
               "@attribute:expense.expense_date",
-              "@attribute:expense.receipt",
+              "@attribute:expense.submitted_by",
               "@attribute:expense.status",
-              "@attribute:expense.submitted_by"
+              "@attribute:expense.cost_center_ref",
+              "@attribute:expense.budget_ref",
+              "@attribute:expense.budget_line_ref",
+              "@attribute:expense.receipt"
             ],
             "label": "xrmForm.tabs.details"
           }

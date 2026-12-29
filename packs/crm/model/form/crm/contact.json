@@ -13,8 +13,11 @@
               "@attribute:contact.full_name",
               "@attribute:contact.job_title",
               "@attribute:contact.account_ref",
+              "@attribute:contact.department",
               "@attribute:contact.email",
               "@attribute:contact.phone",
+              "@attribute:contact.mobile_phone",
+              "@attribute:contact.reports_to",
               "@attribute:contact.preferred_language",
               "@attribute:contact.preferred_channel"
             ],
@@ -24,9 +27,7 @@
             "columns": 2,
             "fields": [
               "@attribute:contact.seniority",
-              "@attribute:contact.department",
               "@attribute:contact.email_verification_status",
-              "@attribute:contact.mobile_phone",
               "@attribute:contact.city",
               "@attribute:contact.country_code",
               "@attribute:contact.linkedin_url"

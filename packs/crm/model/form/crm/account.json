@@ -12,14 +12,14 @@
             "fields": [
               "@attribute:account.name",
               "@attribute:account.legal_name_ar",
-              "@attribute:account.cr_number",
-              "@attribute:account.vat_number",
               "@attribute:account.account_type",
               "@attribute:account.industry",
               "@attribute:account.phone",
               "@attribute:account.website",
-              "@attribute:account.email_domain",
+              "@attribute:account.cr_number",
+              "@attribute:account.vat_number",
               "@attribute:account.annual_revenue",
+              "@attribute:account.email_domain",
               "@attribute:account.parent_account_ref"
             ],
             "label": "xrmForm.tabs.details"

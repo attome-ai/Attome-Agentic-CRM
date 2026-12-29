@@ -10,9 +10,9 @@
           {
             "columns": 2,
             "fields": [
+              "@attribute:attendance.employee_ref",
               "@attribute:attendance.attendance_date",
               "@attribute:attendance.attendance_status",
-              "@attribute:attendance.employee_ref",
               "@attribute:attendance.hours_worked"
             ],
             "label": "xrmForm.tabs.details"

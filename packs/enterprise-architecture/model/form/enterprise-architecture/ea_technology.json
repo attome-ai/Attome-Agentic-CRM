@@ -10,12 +10,15 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:ea_technology.description",
-              "@attribute:ea_technology.end_of_support",
-              "@attribute:ea_technology.lifecycle_status",
               "@attribute:ea_technology.name",
               "@attribute:ea_technology.vendor",
-              "@attribute:ea_technology.version"
+              "@attribute:ea_technology.version",
+              "@attribute:ea_technology.lifecycle_status",
+              "@attribute:ea_technology.standard_status",
+              "@attribute:ea_technology.owner_ref",
+              "@attribute:ea_technology.end_of_support",
+              "@attribute:ea_technology.end_of_life",
+              "@attribute:ea_technology.description"
             ],
             "label": "xrmForm.tabs.details"
           }

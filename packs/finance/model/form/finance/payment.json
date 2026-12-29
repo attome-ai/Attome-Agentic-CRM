@@ -10,11 +10,11 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:payment.amount",
-              "@attribute:payment.external_system_id",
+              "@attribute:payment.reference",
               "@attribute:payment.invoice_ref",
+              "@attribute:payment.amount",
               "@attribute:payment.paid_date",
-              "@attribute:payment.reference"
+              "@attribute:payment.external_system_id"
             ],
             "label": "xrmForm.tabs.details"
           }

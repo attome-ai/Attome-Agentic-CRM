@@ -10,9 +10,12 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:price_list_item.price",
               "@attribute:price_list_item.price_list_ref",
-              "@attribute:price_list_item.product_ref"
+              "@attribute:price_list_item.product_ref",
+              "@attribute:price_list_item.unit_ref",
+              "@attribute:price_list_item.price",
+              "@attribute:price_list_item.list_price",
+              "@attribute:price_list_item.cost"
             ],
             "label": "xrmForm.tabs.details"
           }

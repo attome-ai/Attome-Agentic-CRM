@@ -10,11 +10,23 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:clause.body",
+              "@attribute:clause.title",
               "@attribute:clause.category",
-              "@attribute:clause.title"
+              "@attribute:clause.body",
+              "@attribute:clause.body_ar_html"
             ],
             "label": "xrmForm.tabs.details"
+          },
+          {
+            "columns": 2,
+            "fields": [
+              "@attribute:clause.version",
+              "@attribute:clause.standard_position",
+              "@attribute:clause.fallback_of_ref",
+              "@attribute:clause.clause_key"
+            ],
+            "folded": true,
+            "label": "xrmForm.moreDetails"
           }
         ]
       }

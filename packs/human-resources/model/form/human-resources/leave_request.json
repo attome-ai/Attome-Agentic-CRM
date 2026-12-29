@@ -11,12 +11,13 @@
             "columns": 2,
             "fields": [
               "@attribute:leave_request.employee_ref",
-              "@attribute:leave_request.end_date",
+              "@attribute:leave_request.leave_type_ref",
               "@attribute:leave_request.leave_type",
-              "@attribute:leave_request.reason",
-              "@attribute:leave_request.requested_by",
+              "@attribute:leave_request.status",
               "@attribute:leave_request.start_date",
-              "@attribute:leave_request.status"
+              "@attribute:leave_request.end_date",
+              "@attribute:leave_request.reason",
+              "@attribute:leave_request.requested_by"
             ],
             "label": "xrmForm.tabs.details"
           }

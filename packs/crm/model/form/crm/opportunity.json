@@ -10,12 +10,12 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:opportunity.account_ref",
-              "@attribute:opportunity.amount",
-              "@attribute:opportunity.close_date",
-              "@attribute:opportunity.currency",
               "@attribute:opportunity.name",
-              "@attribute:opportunity.stage"
+              "@attribute:opportunity.account_ref",
+              "@attribute:opportunity.stage",
+              "@attribute:opportunity.close_date",
+              "@attribute:opportunity.amount",
+              "@attribute:opportunity.currency"
             ],
             "label": "xrmForm.tabs.details"
           }

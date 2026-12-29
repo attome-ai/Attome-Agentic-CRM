@@ -24,6 +24,16 @@
           {
             "columns": 2,
             "fields": [
+              "@attribute:lead.budget",
+              "@attribute:lead.timeline",
+              "@attribute:lead.authority",
+              "@attribute:lead.need"
+            ],
+            "label": "xrmForm.formSections.qualification"
+          },
+          {
+            "columns": 2,
+            "fields": [
               "@attribute:lead.seniority",
               "@attribute:lead.department",
               "@attribute:lead.email_verification_status",

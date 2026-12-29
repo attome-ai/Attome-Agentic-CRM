@@ -10,10 +10,12 @@
           {
             "columns": 2,
             "fields": [
+              "@attribute:amendment.title",
               "@attribute:amendment.contract_ref",
-              "@attribute:amendment.description",
               "@attribute:amendment.effective_date",
-              "@attribute:amendment.title"
+              "@attribute:amendment.status",
+              "@attribute:amendment.changed_terms",
+              "@attribute:amendment.description"
             ],
             "label": "xrmForm.tabs.details"
           }

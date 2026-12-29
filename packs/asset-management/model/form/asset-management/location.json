@@ -10,11 +10,11 @@
           {
             "columns": 2,
             "fields": [
+              "@attribute:location.name",
+              "@attribute:location.parent_location_ref",
               "@attribute:location.address_line1",
               "@attribute:location.city",
-              "@attribute:location.country",
-              "@attribute:location.name",
-              "@attribute:location.parent_location_ref"
+              "@attribute:location.country"
             ],
             "label": "xrmForm.tabs.details"
           }

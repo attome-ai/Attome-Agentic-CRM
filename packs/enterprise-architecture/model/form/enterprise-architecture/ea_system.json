@@ -10,10 +10,11 @@
           {
             "columns": 2,
             "fields": [
+              "@attribute:ea_system.name",
               "@attribute:ea_system.capability_ref",
-              "@attribute:ea_system.description",
               "@attribute:ea_system.lifecycle_status",
-              "@attribute:ea_system.name"
+              "@attribute:ea_system.owner_ref",
+              "@attribute:ea_system.description"
             ],
             "label": "xrmForm.tabs.details"
           }

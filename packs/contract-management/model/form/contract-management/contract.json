@@ -10,17 +10,41 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:contract.contract_value",
+              "@attribute:contract.title",
+              "@attribute:contract.contract_type_ref",
+              "@attribute:contract.counterparty_account_ref",
+              "@attribute:contract.counterparty_vendor_ref",
               "@attribute:contract.counterparty",
-              "@attribute:contract.currency",
-              "@attribute:contract.description",
-              "@attribute:contract.end_date",
-              "@attribute:contract.renewal_date",
-              "@attribute:contract.start_date",
-              "@attribute:contract.status",
-              "@attribute:contract.title"
+              "@attribute:contract.owner_ref",
+              "@attribute:contract.status"
             ],
             "label": "xrmForm.tabs.details"
+          },
+          {
+            "columns": 2,
+            "fields": [
+              "@attribute:contract.contract_value",
+              "@attribute:contract.currency",
+              "@attribute:contract.start_date",
+              "@attribute:contract.end_date",
+              "@attribute:contract.auto_renew",
+              "@attribute:contract.renewal_date",
+              "@attribute:contract.renewal_term_months",
+              "@attribute:contract.notice_period_days",
+              "@attribute:contract.notice_deadline"
+            ],
+            "label": "xrmForm.formSections.valueTerm"
+          },
+          {
+            "columns": 2,
+            "fields": [
+              "@attribute:contract.description",
+              "@attribute:contract.parent_contract_ref",
+              "@attribute:contract.language",
+              "@attribute:contract.is_confidential"
+            ],
+            "folded": true,
+            "label": "xrmForm.moreDetails"
           }
         ]
       }

@@ -10,9 +10,11 @@
           {
             "columns": 2,
             "fields": [
+              "@attribute:price_list.name",
               "@attribute:price_list.currency",
-              "@attribute:price_list.is_active_list",
-              "@attribute:price_list.name"
+              "@attribute:price_list.valid_from",
+              "@attribute:price_list.valid_to",
+              "@attribute:price_list.is_active_list"
             ],
             "label": "xrmForm.tabs.details"
           }

@@ -10,12 +10,30 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:product.description",
-              "@attribute:product.is_orderable",
               "@attribute:product.name",
-              "@attribute:product.sku"
+              "@attribute:product.name_ar",
+              "@attribute:product.sku",
+              "@attribute:product.family_ref",
+              "@attribute:product.default_unit_ref",
+              "@attribute:product.vat_category",
+              "@attribute:product.is_orderable",
+              "@attribute:product.description"
             ],
             "label": "xrmForm.tabs.details"
+          },
+          {
+            "columns": 2,
+            "fields": [
+              "@attribute:product.variant_of_ref",
+              "@attribute:product.variant_label",
+              "@attribute:product.portal_visible",
+              "@attribute:product.returnable",
+              "@attribute:product.return_window_days",
+              "@attribute:product.restocking_fee_pct",
+              "@attribute:product.revenue_rule"
+            ],
+            "folded": true,
+            "label": "xrmForm.moreDetails"
           }
         ]
       }

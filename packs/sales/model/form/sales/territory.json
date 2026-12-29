@@ -10,9 +10,10 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:territory.description",
               "@attribute:territory.name",
-              "@attribute:territory.parent_territory_ref"
+              "@attribute:territory.territory_type_ref",
+              "@attribute:territory.parent_territory_ref",
+              "@attribute:territory.description"
             ],
             "label": "xrmForm.tabs.details"
           }

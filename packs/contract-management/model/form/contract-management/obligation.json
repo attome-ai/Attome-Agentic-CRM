@@ -10,11 +10,15 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:obligation.completed_on",
+              "@attribute:obligation.title",
               "@attribute:obligation.contract_ref",
+              "@attribute:obligation.owed_by",
+              "@attribute:obligation.owner_ref",
               "@attribute:obligation.due_date",
+              "@attribute:obligation.recurrence_rule",
               "@attribute:obligation.is_complete",
-              "@attribute:obligation.title"
+              "@attribute:obligation.completed_on",
+              "@attribute:obligation.evidence_file"
             ],
             "label": "xrmForm.tabs.details"
           }

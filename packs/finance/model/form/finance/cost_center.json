@@ -10,8 +10,8 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:cost_center.code",
               "@attribute:cost_center.name",
+              "@attribute:cost_center.code",
               "@attribute:cost_center.parent_cost_center_ref"
             ],
             "label": "xrmForm.tabs.details"

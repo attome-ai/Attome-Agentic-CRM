@@ -10,10 +10,10 @@
           {
             "columns": 2,
             "fields": [
+              "@attribute:vendor_compliance_document.vendor_ref",
               "@attribute:vendor_compliance_document.document_type",
               "@attribute:vendor_compliance_document.expiry_date",
-              "@attribute:vendor_compliance_document.file",
-              "@attribute:vendor_compliance_document.vendor_ref"
+              "@attribute:vendor_compliance_document.file"
             ],
             "label": "xrmForm.tabs.details"
           }

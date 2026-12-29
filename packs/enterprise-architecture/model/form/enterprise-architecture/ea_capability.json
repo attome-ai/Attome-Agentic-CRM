@@ -10,10 +10,13 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:ea_capability.capability_type",
-              "@attribute:ea_capability.description",
               "@attribute:ea_capability.name",
-              "@attribute:ea_capability.parent_ref"
+              "@attribute:ea_capability.capability_type",
+              "@attribute:ea_capability.parent_ref",
+              "@attribute:ea_capability.owner_ref",
+              "@attribute:ea_capability.maturity",
+              "@attribute:ea_capability.strategic_importance",
+              "@attribute:ea_capability.description"
             ],
             "label": "xrmForm.tabs.details"
           }

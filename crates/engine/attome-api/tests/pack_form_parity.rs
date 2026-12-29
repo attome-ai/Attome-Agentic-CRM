@@ -4,7 +4,7 @@
 //! (`web/projects/xrm/verticals/<pack>/forms/<entity>-form/`) stays only for
 //! an entity in `KEPT`, whose form shows what a form document cannot (a
 //! panel component); its pack form still shows every field it shows (the
-//! `@for (field of fieldsIn([...]))` lists of its template), so a deployment
+//! `[names]="[...]"` lists of its template's sections), so a deployment
 //! that switches it (`forms.runtime_entities`) loses no field. A pack form
 //! may show more (D24-T11's enrichment sections); the fields it may leave out
 //! are listed in `ALLOWED_GAPS` with the reason. No database needed.
@@ -32,7 +32,7 @@ const ALLOWED_GAPS: &[(&str, &str)] = &[
     // controls.
     ("owner_ref", "system column"),
     // The marketing pack's deliverability fields: the crm forms show them
-    // only when marketing is installed (`fieldsIn` skips a field the schema
+    // only when marketing is installed (a section skips a field the schema
     // lacks), and a crm pack form cannot name another pack's attribute.
     ("email_status", "marketing pack"),
     ("email_status_reason", "marketing pack"),
@@ -108,14 +108,14 @@ fn template(pack: &str, entity: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-/// The fields a template's `@for (field of fieldsIn([...]))` lists show, in order.
+/// The fields the `[names]="[...]"` lists of a template's sections show, in order.
 fn template_fields(html: &str) -> Vec<String> {
-    const OPEN: &str = "@for (field of fieldsIn([";
+    const OPEN: &str = "[names]=\"[";
     let mut fields = Vec::new();
     let mut rest = html;
     while let Some(at) = rest.find(OPEN) {
         rest = &rest[at + OPEN.len()..];
-        let end = rest.find("])").unwrap_or(rest.len());
+        let end = rest.find(']').unwrap_or(rest.len());
         for part in rest[..end].split(',') {
             let name = part.trim().trim_matches('\'').trim_matches('"');
             if !name.is_empty() {
@@ -172,7 +172,7 @@ fn kept_forms_pack_forms_show_every_field_they_show() {
         };
         let html = std::fs::read_to_string(&path).expect("read a template");
         let shown = template_fields(&html);
-        assert!(!shown.is_empty(), "{}: no fieldsIn lists", display(&path));
+        assert!(!shown.is_empty(), "{}: no lists of fields", display(&path));
         let metadata = pack_fields(&doc);
         let missing: Vec<&String> = shown
             .iter()
@@ -192,10 +192,10 @@ fn kept_forms_pack_forms_show_every_field_they_show() {
 
 // feature: A12
 #[test]
-fn template_fields_reads_each_fields_in_list() {
-    let html = "<x>@for (field of fieldsIn(['a', 'b_c']); track field.id) {}</x>\n\
+fn template_fields_reads_each_list_of_names() {
+    let html = "<xrm-form-section [form]=\"this\" [names]=\"['a', 'b_c']\" />\n\
                 @if (fieldsIn(['skip']).length) {\n\
-                @for (field of fieldsIn([\n  'd',\n  'e'\n]); track field.id) {}";
+                <xrm-form-section folded [names]=\"[\n  'd',\n  'e'\n]\" /> }";
     assert_eq!(template_fields(html), ["a", "b_c", "d", "e"]);
 }
 
