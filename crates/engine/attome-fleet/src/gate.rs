@@ -70,18 +70,18 @@ pub enum GateError {
     #[error(
         "fleet console requested on a production-profile deployment \
          (ATTOME_FLEET_CONSOLE=1 with app.deployment_profile = \"{0}\"); the console runs only \
-         on a development profile (D-792)"
+         on a development profile"
     )]
     NotDevelopmentProfile(String),
     #[error(
         "fleet console requested (ATTOME_FLEET_CONSOLE=1) but APP_ENV is not \"debug\"; the \
-         console runs only on the developer's debug server (D-792)"
+         console runs only on the developer's debug server"
     )]
     NotDebugEnv,
     #[error(
         "fleet console requested (ATTOME_FLEET_CONSOLE=1) but fleet.credential_encryption_key \
          is not set or its active key is missing; set it to \"${{ATTOME_FLEET_KEY}}\" (64 hex) \
-         in the fleet section (D-792)"
+         in the fleet section"
     )]
     MissingKey,
 }

@@ -1,0 +1,60 @@
+{
+  "author": "packs",
+  "checksum": "sha256:65acc9bdb32f6d9abb4af27f6110faf1f016ef4c0f6bb71be3659410200fc754",
+  "closed_at": "2026-12-29T00:00:00Z",
+  "description": "The right to release a hold and the purpose of order updates say what they are for in plain words.",
+  "format": "attome-changeset/v1",
+  "id": "01a2bbd0-6b3e-7da0-aaef-e37c86170011",
+  "layer": "product",
+  "name": "fulfilment-wording",
+  "opened_at": "2026-12-29T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "description": "Clear a hold on a fulfilment order, so that it can go out.",
+          "key": "fulfilment_hold.release",
+          "name": "Release a fulfilment hold"
+        }
+      },
+      "op": "ensure_privilege",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "privilege": "fulfilment_hold.release"
+      }
+    },
+    {
+      "args": {
+        "key_fields": [
+          "key"
+        ],
+        "values": {
+          "description": "Messages about the customer's own orders: shipped, out for delivery, delivered and running late.",
+          "is_required": false,
+          "key": "order_updates",
+          "lawful_basis": "consent"
+        }
+      },
+      "op": "upsert_record",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "audit_consent_purpose",
+        "key": {
+          "key": "order_updates"
+        }
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "fulfilment",
+  "seq": 11,
+  "title": "Pack: plain words"
+}

@@ -617,7 +617,7 @@ fn risks(ops: &[Value]) -> Vec<String> {
     if required > 0 {
         out.push(format!(
             "{required} field(s) are or become required — required is checked by the \
-             application; existing empty records stay empty (D-788)."
+             application; existing empty records stay empty."
         ));
     }
     let types = count("change_field_type");

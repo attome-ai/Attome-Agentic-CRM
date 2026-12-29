@@ -8,6 +8,9 @@
 // in `colours-baseline.json`, and a file not listed there may hold none, so
 // the count only goes down.
 //
+// A colour name (`var(--color-…)`) that nothing defines is refused too, with a
+// fallback or without: it is white in the dark theme, or no colour at all.
+//
 //   node scripts/check-colours.mjs            check
 //   node scripts/check-colours.mjs --update   write the current counts as the baseline
 //   node scripts/check-colours.mjs --list     print every raw colour found
@@ -55,11 +58,32 @@ export function rawColours(source) {
   return found;
 }
 
+/** The colour names each file uses and nothing defines, as `file: --color-name`. */
+export function unknownNames(texts) {
+  const defined = new Set();
+  for (const text of Object.values(texts)) {
+    for (const match of text.matchAll(/(--color-[\w-]+)['"`]?\s*[:,\]]/g)) {
+      if (!/var\(\s*$/.test(text.slice(0, match.index))) defined.add(match[1]);
+    }
+  }
+  return Object.entries(texts).flatMap(([file, text]) =>
+    [...new Set([...text.matchAll(/var\(\s*(--color-[\w-]+)/g)].map(m => m[1]))]
+      .filter(name => !defined.has(name))
+      .map(name => `${file}: ${name}`));
+}
+
 function main() {
   const counts = {};
   const listing = [];
-  for (const file of roots.flatMap(root => sources(root)).sort()) {
-    const found = rawColours(css(file, readFileSync(join(web, file), 'utf8')));
+  const texts = Object.fromEntries(roots.flatMap(root => sources(root)).sort().map(file => [file, readFileSync(join(web, file), 'utf8')]));
+  const unknown = unknownNames(texts);
+  if (unknown.length) {
+    console.error('check-colours: colour names that nothing defines (see styles/ui.css for the ones there are):');
+    for (const one of unknown) console.error(`  ${one}`);
+    return 1;
+  }
+  for (const [file, text] of Object.entries(texts)) {
+    const found = rawColours(css(file, text));
     if (found.length) {
       counts[file] = found.length;
       for (const colour of found) listing.push(`${file}: ${colour}`);

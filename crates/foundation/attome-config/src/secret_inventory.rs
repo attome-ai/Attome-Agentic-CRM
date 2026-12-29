@@ -172,11 +172,11 @@ pub const SECRETS: &[SecretSpec] = &[
     value("storage.s3_secret_key", &["file storage (object store)"]),
     ring(
         "storage.encryption_key",
-        &["stored files' per-file keys at rest (Z6-T4)"],
+        &["stored files' per-file keys at rest"],
     ),
     ring(
         "storage.attribute_encryption_key",
-        &["attributes encrypted at the engine layer (Q19-T1)"],
+        &["attributes encrypted at the engine layer"],
     ),
     value(
         "storage.local.url_signing_key",

@@ -67,13 +67,9 @@ export class QueryAdminService {
     return this.sdk.get<QueryDetail>(`/api/v1/admin/queries/${id}`);
   }
 
-  describeQuery(sqlQuery: string): Observable<DescribedQueryColumn[]> {
-    return this.sdk.post<DescribedQueryColumn[]>(
-      '/api/v1/admin/queries/describe',
-      { body: {
-      sql_query: sqlQuery,
-    } },
-    );
+  /** The columns a text gives. `entityId`: the record type it lists, whose own sensitive fields it may read. */
+  describeQuery(sqlQuery: string, entityId?: string): Observable<DescribedQueryColumn[]> {
+    return this.sdk.post<DescribedQueryColumn[]>('/api/v1/admin/queries/describe', { body: { sql_query: sqlQuery, entity_logical_name: entityId } });
   }
 
   createQuery(body: CreateQueryBody): Observable<QueryDetail> {

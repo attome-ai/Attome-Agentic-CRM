@@ -1,0 +1,65 @@
+{
+  "author": "packs",
+  "checksum": "sha256:6258061ebd4c19c51a919b1839a95c0143f85b93c5e0757bd12797ba18cf7e1a",
+  "closed_at": "2026-12-29T00:00:00Z",
+  "description": "The list of payouts opens with the reference, the gateway, the day, the amounts and whether they agree with the payments.",
+  "format": "attome-changeset/v1",
+  "id": "01a2c1f7-7eb6-78ae-ac5f-260dc17b157e",
+  "layer": "product",
+  "name": "billing-payout-columns",
+  "opened_at": "2026-12-29T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "gateway_payout",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Gateway Payout",
+          "required_privilege": "gateway_payout.read",
+          "sql": "SELECT id, payout_reference, gateway_system_ref, payout_date, gross, fees, net, currency, status FROM gateway_payout WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "gateway_payout",
+        "query": "Active Gateway Payout"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "gateway_payout",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Inactive Gateway Payout",
+          "required_privilege": "gateway_payout.read",
+          "sql": "SELECT id, payout_reference, gateway_system_ref, payout_date, gross, fees, net, currency, status FROM gateway_payout WHERE is_active = false",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "gateway_payout",
+        "query": "Inactive Gateway Payout"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "billing",
+  "seq": 31,
+  "title": "Pack: the columns of the payout lists"
+}

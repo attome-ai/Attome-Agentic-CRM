@@ -1,11 +1,15 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { SdkService, TranslatePipe } from '@attome/base';
+import { MenuService } from '@attome/xrm/core/admin/data';
 
 /** `system_health::SystemStatus`. */
 export interface SystemStatus {
   read_only: boolean;
   degraded: { feature: string; message_key: string }[];
 }
+
+/** The pages that work with AI. */
+const AI_PAGES = /^\/xrm\/(ai|model\/agents)(\/|\?|$)/;
 
 /** How often the status is read again. */
 export const STATUS_POLL_MS = 30_000;
@@ -29,7 +33,8 @@ export const OPS_NOTICE_POLL_MS = 60_000;
  * AB11-T9: the same bar carries the status page's notice (the worst open
  * incident or maintenance within a day, `GET /api/v1/ops/status/banner`),
  * read every minute while the tab is visible and dismissible per notice.
- * Shows nothing while all is well (a 204, or no ops module).
+ * Shows nothing while all is well (a 204, or no ops module). That AI does not
+ * answer is said on its own pages; the assistant says it when it is asked.
  */
 @Component({
   selector: 'xrm-status-banner',
@@ -49,16 +54,14 @@ export const OPS_NOTICE_POLL_MS = 60_000;
         </div>
       }
     }
-    @if (status(); as s) {
-      @if (s.read_only || s.degraded.length) {
-        <div class="notice" data-tone="warning" role="status" data-status-banner>
-          <i [class]="s.read_only ? 'las la-lock' : 'las la-exclamation-triangle'" aria-hidden="true"></i>
-          <div>
-            @if (s.read_only) { <p data-read-only><strong>{{ 'systemStatus.readOnly' | translate }}</strong></p> }
-            @for (d of s.degraded; track d.feature) { <p [attr.data-feature]="d.feature">{{ d.message_key | translate }}</p> }
-          </div>
+    @if (readOnly() || degraded().length) {
+      <div class="notice" data-tone="warning" role="status" data-status-banner>
+        <i [class]="readOnly() ? 'las la-lock' : 'las la-exclamation-triangle'" aria-hidden="true"></i>
+        <div>
+          @if (readOnly()) { <p data-read-only><strong>{{ 'systemStatus.readOnly' | translate }}</strong></p> }
+          @for (d of degraded(); track d.feature) { <p [attr.data-feature]="d.feature">{{ d.message_key | translate }}</p> }
         </div>
-      }
+      </div>
     }
   `,
   styles: `p { margin: 0; }`,
@@ -66,8 +69,12 @@ export const OPS_NOTICE_POLL_MS = 60_000;
 export class StatusBannerComponent implements OnInit {
   private readonly sdk = inject(SdkService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly menu = inject(MenuService);
 
   readonly status = signal<SystemStatus | null>(null);
+  protected readonly readOnly = computed(() => this.status()?.read_only ?? false);
+  protected readonly degraded = computed(() =>
+    (this.status()?.degraded ?? []).filter(d => d.feature !== 'ai' || AI_PAGES.test(this.menu.url())));
   readonly notice = signal<OpsNotice | null>(null);
   /** The notice the person closed; a new notice shows again. */
   readonly dismissed = signal<string | null>(null);

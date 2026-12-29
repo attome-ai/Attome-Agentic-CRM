@@ -14,7 +14,7 @@
 //!
 //! Plus: where a person's data is found, what an erasure leaves of a record,
 //! an erasure tried again after its hold ended, downloading a finished copy,
-//! and closing a request by hand.
+//! closing a request by hand, and the holds a legal matter places.
 //!
 //! Requires a live Postgres (`DATABASE_URL`, `APP_ENV=debug` so
 //! `attome_db::create_pool` honors it), Redis (`TEST_REDIS_HOST`/
@@ -1072,6 +1072,66 @@ async fn an_erasure_does_not_touch_an_account() {
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// Collecting a legal matter puts a hold on every record of its scope, packs
+/// them up and says how many there were; collecting it again holds nothing
+/// twice.
+///
+/// Regression: the step that places the holds asked PostgreSQL for `max()` of
+/// record ids, which it does not have for UUIDs, so no matter ever got one.
+#[tokio::test]
+async fn collecting_a_legal_matter_holds_every_record_of_its_scope() {
+    use attome_compliance::legal_matter_admin::run_collect_job;
+    let system = skip_if_no_db!(test_system(&[]).await);
+    let state = system.state().clone();
+    let db = state.base.db.clone();
+    let (admin, _) = seed_admin(&db).await;
+    let entity = provision_test_entity(&state, "matter").await;
+    for who in ["huda", "omar", "lina"] {
+        seed_record(&db, &entity, &format!("{who}@example.invalid")).await;
+    }
+    let matter = Uuid::now_v7();
+    let reference = format!("case-{matter}");
+    sqlx::query(
+        "INSERT INTO audit_legal_matter (id, reference, scope_entity, scope_filter, status, is_active) \
+         VALUES ($1, $2, $3, $4, 'collecting', true)",
+    )
+    .bind(matter)
+    .bind(&reference)
+    .bind(&entity)
+    .bind(r#"[{"field": "email", "op": "neq", "value": "lina@example.invalid"}]"#)
+    .execute(&db)
+    .await
+    .expect("a matter that is being collected");
+    for _ in 0..2 {
+        run_collect_job(&state, matter, admin)
+            .await
+            .expect("the matter is collected");
+        let held: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM legal_hold WHERE matter_reference = $1 AND entity_logicalname = $2",
+        )
+        .bind(&reference)
+        .bind(&entity)
+        .fetch_one(&db)
+        .await
+        .expect("count the holds");
+        assert_eq!(held, 2);
+        let (status, count, package): (String, String, Option<String>) = sqlx::query_as(
+            "SELECT status, collected_record_count::text, package_ref FROM audit_legal_matter WHERE id = $1",
+        )
+        .bind(matter)
+        .fetch_one(&db)
+        .await
+        .expect("the matter");
+        assert_eq!((status.as_str(), count.as_str()), ("collected", "2"));
+        assert!(package.is_some());
+        sqlx::query("UPDATE audit_legal_matter SET status = 'collecting' WHERE id = $1")
+            .bind(matter)
+            .execute(&db)
+            .await
+            .expect("collect it once more");
+    }
 }
 
 /// M35/D-451 — the memory-erasure hook is unconditional, same shape as

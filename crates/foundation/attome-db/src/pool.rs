@@ -747,8 +747,7 @@ fn resolve_runtime_session_url(
             "database.runtime is not configured — refusing to open a session-pinned runtime \
              connection as the FULL-PRIVILEGE bootstrap identity (database.user). Set \
              database.runtime (the attome_runtime role, \
-             migrations/0042_migrator_runtime_roles.sql), or use APP_ENV=debug for local dev \
-             (D-612)."
+             migrations/0042_migrator_runtime_roles.sql), or use APP_ENV=debug for local dev."
                 .to_string()
                 .into(),
         ));

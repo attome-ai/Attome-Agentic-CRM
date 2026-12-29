@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiError, LangService, LocalNumberPipe, SdkService, TranslatePipe } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
@@ -167,9 +167,10 @@ export class Customer360Component {
   protected readonly page = answerTo(this.entity, entity =>
     this.sdk.get<{ id: string }>(`/api/v1/model/entities/${encodeURIComponent(entity)}/record-page`).pipe(map(({ id }) => id), catchError(() => of(''))));
 
-  protected readonly summary = signal<string | null>(null);
-  protected readonly summarising = signal(false);
-  protected readonly error = signal<string | null>(null);
+  /** What the AI said about this customer; the card starts again without it when it moves to another one. */
+  protected readonly summary = linkedSignal<string, string | null>({ source: this.recordId, computation: () => null });
+  protected readonly summarising = linkedSignal<string, boolean>({ source: this.recordId, computation: () => false });
+  protected readonly error = linkedSignal<string, string | null>({ source: this.recordId, computation: () => null });
 
   protected readonly formOf = entityFormRoute;
 
@@ -190,18 +191,22 @@ export class Customer360Component {
 
   /** The AI summary of the customer (`record.summarize`), on request. */
   protected async summarise(): Promise<void> {
+    const asked = this.recordId();
+    let [text, problem]: (string | null)[] = [null, null];
     this.summarising.set(true);
     this.error.set(null);
     try {
       const said = await firstValueFrom(this.sdk.post<{ status: string; result?: { summary?: string } }>(
-        '/api/v1/actions/record.summarize/invoke', { body: { args: { entity: this.entity(), record_id: this.recordId() } } }));
-      const text = said.status === 'completed' ? said.result?.summary : null;
-      this.summary.set(text ?? null);
-      if (!text) this.error.set(this.lang.translate('customer360.noSummary'));
+        '/api/v1/actions/record.summarize/invoke', { body: { args: { entity: this.entity(), record_id: asked } } }));
+      text = (said.status === 'completed' && said.result?.summary) || null;
+      if (!text) problem = this.lang.translate('customer360.noSummary');
     } catch (error) {
-      this.error.set(this.lang.errorText(error as ApiError));
-    } finally {
-      this.summarising.set(false);
+      problem = this.lang.errorText(error as ApiError);
     }
+    // The answer came too late: the card shows another customer now.
+    if (asked !== this.recordId()) return;
+    this.summary.set(text);
+    this.error.set(problem);
+    this.summarising.set(false);
   }
 }

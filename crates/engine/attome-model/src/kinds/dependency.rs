@@ -274,7 +274,7 @@ fn rule(
         "args": { "definition": {
             "applies_to": "all",
             "condition": condition,
-            "description": "Generated from a dependency (A6-T1); edit the dependency, not this rule.",
+            "description": "Generated from a dependency; edit the dependency, not this rule.",
             "display_name": display_name,
             "display_order": 0,
             "entity_logicalname": entity,
@@ -359,7 +359,7 @@ pub fn changeset_for(dependency: Uuid, doc: &Value, retired: &[String], seq: i32
     out.insert(
         "description".into(),
         json!(format!(
-            "The allowed {dependent} values for each {controlling} on {entity} (A6-T1)."
+            "The allowed {dependent} values for each {controlling} on {entity}."
         )),
     );
     out.insert("format".into(), json!("attome-changeset/v1"));

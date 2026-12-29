@@ -20,33 +20,34 @@
  * cross-entry-point import re-collapsed the split (see D-314's rule that a
  * `@attome/xrm` entry point imports a sibling's `/data` entry point, never its
  * component barrel) — that is what produced the 448 kB chunk in the first
- * place, and it looks exactly like ordinary growth in this report.
+ * place, and it looks exactly like ordinary growth in this report. A barrel
+ * whose routes each need one page of it is the other cause: give the largest
+ * pages an entry point of their own.
  */
-import { readdir, stat } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const BROWSER_DIR = 'dist/attome-website/browser';
 
-// Measured 2026-08-23: largest lazy chunk 263.85 kB — the shared
-// `@attome/xrm/core/entity` widget chunk (FieldInputComponent, EntityListComponent,
-// RelatedGridComponent, the Communications/Documents/Notes/TeamRoles panels)
-// that every per-entity form composes, now that every built-in entity has
-// its own bespoke form (~30 registered entities, each lazy-loaded on first
-// visit via EntityRouteRegistry.ensureLoaded — see that class's doc comment).
-// Verified before raising this, per the note below: `--list` plus a
-// selector-string scan of the chunk showed only that shared widget set, no
-// leaked dispatcher/other-module content — this is legitimate shared code,
-// not a re-collapse. The cap is that measurement plus headroom for ordinary
-// growth, still well under the 448.64 kB that D-314 originally removed, so a
-// real re-collapse still fails here instead of shipping.
-//
-// Re-measured 2026-08-25: 303.03 kB after FE-6 put `@angular/cdk/scrolling`
-// (CdkVirtualScrollViewport + FixedSizeVirtualScrollStrategy) into the
-// document-folder browser, plus PROD-12's bulk-edit dialog in EntityList. Same
-// verification, same result — the selector scan still shows only the widget
-// set above (no workflow/webcrawl/dispatcher content), so the growth is a real
-// dependency, not a re-collapse. Cap moved to that measurement plus headroom.
+// The largest chunk of our own code is what the record form and the record
+// list share; the cap leaves it room to grow, and stays well under the 448 kB
+// that D-314 took apart.
 const MAX_LAZY_CHUNK = 360 * 1024;
+
+/**
+ * What is larger on purpose: a library that comes in one piece and is loaded
+ * only where it is used, or a language. Each has a cap of its own and is known
+ * by what only it holds, as the names of the files change with every build.
+ */
+const LARGE = [
+  { what: 'barcodes (bwip-js)', cap: 1000 * 1024, is: (text) => text.includes('bwipp') },
+  { what: 'charts (ECharts)', cap: 800 * 1024, is: (text) => text.includes('_echarts_instance_') },
+  {
+    what: 'the Arabic texts',
+    cap: 680 * 1024,
+    is: (text) => (text.match(/[\u0600-\u06ff]/g)?.length ?? 0) > text.length / 4,
+  },
+];
 
 const kb = (n) => `${(n / 1024).toFixed(2)} kB`;
 
@@ -69,17 +70,26 @@ for (const name of files) {
 }
 lazy.sort((a, b) => b.size - a.size);
 
+// Only what is over the cap is read, to see whether it is one of the known ones.
+for (const chunk of lazy.filter((c) => c.size > MAX_LAZY_CHUNK)) {
+  const text = await readFile(join(BROWSER_DIR, chunk.name), 'utf8');
+  chunk.known = LARGE.find((large) => large.is(text));
+}
+
 if (process.argv.includes('--list')) {
-  for (const c of lazy) console.log(`${kb(c.size).padStart(10)}  ${c.name}`);
+  for (const c of lazy) console.log(`${kb(c.size).padStart(10)}  ${c.name}${c.known ? `  ${c.known.what}` : ''}`);
   process.exit(0);
 }
 
-const over = lazy.filter((c) => c.size > MAX_LAZY_CHUNK);
+const capOf = (chunk) => chunk.known?.cap ?? MAX_LAZY_CHUNK;
+const over = lazy.filter((c) => c.size > capOf(c));
 if (over.length) {
-  console.error(`chunk-budget: ${over.length} lazy chunk(s) exceed ${kb(MAX_LAZY_CHUNK)}:`);
-  for (const c of over) console.error(`  ${c.name}  ${kb(c.size)}`);
+  console.error(`chunk-budget: ${over.length} lazy chunk(s) exceed their cap:`);
+  for (const c of over) {
+    console.error(`  ${c.name}  ${kb(c.size)} (cap ${kb(capOf(c))}${c.known ? `, ${c.known.what}` : ''})`);
+  }
   console.error(
-    '\nBefore raising the cap, check whether a cross-entry-point import re-collapsed\n' +
+    '\nBefore raising a cap, check whether a cross-entry-point import re-collapsed\n' +
     "the @attome/xrm split (D-314): a sibling's component barrel imported for a service\n" +
     'pulls that whole entry point in. `node scripts/chunk-budget.mjs --list` shows the\n' +
     'full picture.',
@@ -87,7 +97,8 @@ if (over.length) {
   process.exit(1);
 }
 
+const own = lazy.filter((c) => !c.known);
 console.log(
-  `chunk-budget: ${lazy.length} lazy chunks, largest ${kb(lazy[0]?.size ?? 0)} ` +
-  `(cap ${kb(MAX_LAZY_CHUNK)}).`,
+  `chunk-budget: ${lazy.length} lazy chunks, largest of our own ${kb(own[0]?.size ?? 0)} ` +
+  `(cap ${kb(MAX_LAZY_CHUNK)}); ${lazy.length - own.length} known large ones within theirs.`,
 );

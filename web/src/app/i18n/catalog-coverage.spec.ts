@@ -10,9 +10,8 @@ import { reportBuilderAr, reportBuilderEn } from '@attome/xrm/report/builder';
 import { emailDesignerAr, emailDesignerEn } from '@attome/xrm/marketing/email-designer';
 import { appDesignerAr, appDesignerEn } from '@attome/xrm/core/admin/app-designer';
 import { fleetAr, fleetEn } from '@attome/xrm/fleet';
-import {
-  businessRulesAr, businessRulesEn, dataModelAr, dataModelEn, duplicatesManagerAr, duplicatesManagerEn,
-} from '@attome/xrm/core/admin';
+import { businessRulesAr, businessRulesEn, duplicatesManagerAr, duplicatesManagerEn } from '@attome/xrm/core/admin';
+import { dataModelAr, dataModelEn } from '@attome/xrm/core/admin/entity-metadata';
 import { agentDesignerAr, agentDesignerEn, agentPrincipalsAr, agentPrincipalsEn, agentSessionsAr, agentSessionsEn } from '@attome/xrm/ai';
 import { searchLabAr, searchLabEn } from '@attome/xrm/search';
 import { migrationAr, migrationEn } from '@attome/xrm/migration';
@@ -86,11 +85,35 @@ function valueAt(catalog: Record<string, unknown>, key: string): unknown {
   );
 }
 
-/** B20-T2: the `{name}` placeholders a message uses (ICU arguments included). */
-function placeholders(message: unknown): string[] {
-  if (typeof message !== 'string') return [];
-  return [...new Set([...message.matchAll(/\{\s*([A-Za-z_]\w*)\s*[,}]/g)].map(m => m[1]))].sort();
+/** What stands in the outer braces of `text`, one by one. */
+function* braced(text: string): Generator<string> {
+  for (let at = 0, depth = 0, from = 0; at < text.length; at++) {
+    if (text[at] === '{' && depth++ === 0) from = at + 1;
+    if (text[at] === '}' && --depth === 0) yield text.slice(from, at);
+  }
 }
+
+/**
+ * B20-T2: the values a message shows (`{name}`), and what it only chooses its
+ * words by (`{count, plural, one {it} other {them}}`). The words of a choice
+ * are messages themselves.
+ */
+function asks(message: unknown, found = { values: new Set<string>(), choices: new Set<string>() }) {
+  if (typeof message !== 'string') return found;
+  for (const inside of braced(message)) {
+    const choice = /^\s*(\w+)\s*,\s*(?:plural|select|selectordinal)\s*,/.exec(inside);
+    if (!choice) {
+      found.values.add(inside.split(',')[0].trim());
+      continue;
+    }
+    found.choices.add(choice[1]);
+    for (const words of braced(inside.slice(choice[0].length))) asks(words, found);
+  }
+  return found;
+}
+
+/** An Arabic ordinal agrees with the day it goes with; an English one does not. */
+const ARABIC_CHOOSES_BY = /^calendarManager\.nth\./;
 
 const resolves = (flat: Record<string, unknown>, key: string): boolean =>
   flat[key] !== undefined || Object.keys(flat).some(k => k.startsWith(`${key}.`));
@@ -165,13 +188,16 @@ describe('i18n catalog coverage — all layers', () => {
     }
   });
 
+  // The words may depend on a number in one language only; what Arabic chooses by, the page gives for English too.
   it('gives each English message and its Arabic one the same placeholders (B20-T2)', () => {
     const mismatched: string[] = [];
+    const list = (names: Set<string>) => [...names].sort().join(',');
     for (const [name, en, ar] of LAYERS) {
       for (const key of flatten(en as Record<string, unknown>)) {
-        const want = placeholders(valueAt(en as Record<string, unknown>, key));
-        const got = placeholders(valueAt(ar as Record<string, unknown>, key));
-        if (want.join(',') !== got.join(',')) mismatched.push(`${name}:${key} en {${want}} ar {${got}}`);
+        const want = asks(valueAt(en as Record<string, unknown>, key));
+        const got = asks(valueAt(ar as Record<string, unknown>, key));
+        const unknown = [...got.choices].filter(by => !want.choices.has(by) && !want.values.has(by) && !ARABIC_CHOOSES_BY.test(key));
+        if (list(want.values) !== list(got.values) || unknown.length) mismatched.push(`${name}:${key} en {${list(want.values)}} ar {${list(got.values)}} ${unknown}`);
       }
     }
     expect(mismatched).toEqual([]);

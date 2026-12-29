@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, linkedSignal, signal } from '@angular/core';
 import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
 
 /** What `POST /api/v1/actions/text.translate/invoke` returns. */
@@ -43,7 +43,8 @@ export class TranslateTextComponent {
   /** The text to translate. */
   readonly text = input.required<string>();
 
-  readonly translation = signal<string | null>(null);
+  /** Gone again when the text is edited. */
+  readonly translation = linkedSignal<string, string | null>({ source: this.text, computation: () => null });
   readonly busy = signal(false);
   readonly error = signal(false);
 

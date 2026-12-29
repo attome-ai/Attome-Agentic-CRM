@@ -1010,13 +1010,12 @@ fn check_choice_namespace_for(layer: Layer, value: &str) -> Result<(), AppError>
     let ours = value.starts_with("cust_");
     if layer == Layer::Customer && !ours {
         return Err(AppError::Validation(
-            "a customer-layer change adds and removes only cust_* choice values (D-787 rule 5)"
-                .into(),
+            "a customer-layer change adds and removes only cust_* choice values".into(),
         ));
     }
     if layer != Layer::Customer && ours {
         return Err(AppError::Validation(
-            "cust_* is the reserved customer choice namespace (D-787 rule 5)".into(),
+            "cust_* is the reserved customer choice namespace".into(),
         ));
     }
     Ok(())

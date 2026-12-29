@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { RouterLink } from '@angular/router';
 import { ApiError, DayPipe, formatHijri, LangService, LocalFormat, toHijri, TranslatePipe, UserPreferencesService } from '@attome/base';
 import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { entityFormRoute } from '@attome/xrm/core/entity/data';
 import { RecordNames } from '@attome/xrm/core/shipped-names';
 
 import { AccountStatement, BillingService } from '../data/billing.service';
@@ -31,7 +32,7 @@ function today(): string {
   imports: [DayPipe, MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
   template: `
     <section class="page-stack" [attr.dir]="dir()">
-      <base-page-header [heading]="'billingStatement.title' | translate" [lead]="name()" [crumb]="'billingAgeing.title' | translate" crumbLink="/xrm/billing/ageing">
+      <base-page-header [heading]="'billingStatement.title' | translate" [lead]="'billingStatement.lead' | translate" [crumb]="name()" [crumbLink]="back()">
         <button type="button" class="btn ast-screen" (click)="print()"><i class="las la-file-pdf" aria-hidden="true"></i>{{ 'billingStatement.print' | translate }}</button>
       </base-page-header>
       <form class="filter-bar ast-screen" (submit)="$event.preventDefault(); load()">
@@ -114,7 +115,8 @@ export class AccountStatementComponent {
 
   readonly dir = computed(() => (this.lang.isRtl() ? 'rtl' : 'ltr'));
   /** Whose statement it is. */
-  readonly name = computed(() => this.names.record('account', this.id()) || '');
+  readonly name = computed(() => this.names.record('account', this.id()));
+  protected readonly back = computed(() => `${entityFormRoute('account').join('/')}?id=${this.id()}`);
   /** The period in the Hijri calendar, for viewers who read dates in it. */
   readonly hijriPeriod = computed(() => {
     const calendar = this.prefs.calendar();

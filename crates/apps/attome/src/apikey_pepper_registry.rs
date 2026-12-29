@@ -61,7 +61,7 @@ pub async fn check_and_register(db: &DbPool, config: &AppConfig) -> Result<(), A
                 return Err(AppError::internal(format!(
                     "apikey_hash pepper id {pepper_id} was previously registered with a \
                      different secret — pepper ids must never be reused for a different \
-                     secret (D-120); every api_key row still hashed under this id's \
+                     secret; every api_key row still hashed under this id's \
                      original meaning would silently stop verifying. Assign a new, never-used \
                      id instead."
                 )));

@@ -583,7 +583,7 @@ fn recompute_row_hash(
         }
         other => Err(format!(
             "unknown hash_version {other} — this verifier knows versions 1 and 2, and an \
-             unknown version is a verification failure, never a skip (D-539 ruling 1)"
+             unknown version is a verification failure, never a skip"
         )),
     }
 }

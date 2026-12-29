@@ -1,0 +1,44 @@
+{
+  "author": "packs",
+  "checksum": "sha256:5c789459b72bc420795a9b3e6a5913c22658742700ab61b1cfc84de052b5d005",
+  "closed_at": "2026-12-29T00:00:00Z",
+  "description": "The list of contracts says what each one is worth, to those who may see it.",
+  "format": "attome-changeset/v1",
+  "id": "01a2c1f7-7f51-7268-8e38-4f6d89dd393e",
+  "layer": "product",
+  "name": "contract-management-contract-value",
+  "opened_at": "2026-12-29T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "contract",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Contract",
+          "required_privilege": "contract.read",
+          "sql": "SELECT id, title, counterparty, contract_value, start_date, end_date, renewal_date, status FROM contract WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "contract",
+        "query": "Active Contract"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "contract-management",
+  "seq": 13,
+  "title": "Pack: the value in the list of contracts"
+}

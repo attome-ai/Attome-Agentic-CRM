@@ -23,6 +23,16 @@ Nothing writes a reporting line on its own:
 - **Influence and attitude** on a deal's contacts are shown only to holders of the Deal Attitude
   field profile.
 
+## Where to find it
+
+- **Org chart**: in the menu of an account. Drag a card onto another one to say who this person reports to. On a phone,
+  or with the keyboard, press the arrows on the card and then the manager; "Nobody" takes the manager away. Each change
+  can be taken back. People with nobody above or below them stand under the chart.
+- **Buying committee**: in the menu of a deal. It shows the people on the deal and the managers above them, and beside
+  them what is missing. The arrow on a card, dragged onto another card or pressed, says who influences whom.
+
+A person who may not change contacts sees the same pages without these buttons.
+
 ## The reports-to rule
 
 `contact.reports_to` (the solid line) and `contact.dotted_line_ref` (the dotted line) are

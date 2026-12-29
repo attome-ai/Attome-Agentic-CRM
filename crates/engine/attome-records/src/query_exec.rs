@@ -551,37 +551,107 @@ fn names_identifier(sql: &str, word: &str) -> bool {
 /// "Inactive" list was empty). The field gate and the record scope decide
 /// what the caller sees either way.
 ///
-/// `generated` SQL is the engine's own. A stored text qualifies only when it
-/// reads nothing but the entity's table and no credential column, so the
-/// read-only role stays the boundary for every other stored query. Pure.
+/// `generated` SQL is the engine's own; a stored text is judged by
+/// [`own_list_needs_runtime`]. Pure.
 fn needs_runtime_pool(entity: &attome_core::EntityMeta, sql: &str, generated: bool) -> bool {
-    let sensitive = entity
+    let mut sensitive = entity
         .attrs
         .iter()
-        .any(|a| a.is_sensitive && names_identifier(sql, &a.logicalname));
+        .filter(|a| a.is_sensitive)
+        .map(|a| a.logicalname.as_str());
     if generated {
-        return sensitive;
+        return sensitive.any(|field| names_identifier(sql, field));
     }
-    let compact = sql.split_whitespace().collect::<Vec<_>>().join(" ");
-    if !(sensitive || compact.to_ascii_lowercase().contains("is_active = false")) {
+    own_list_needs_runtime(&entity.logicalname, sensitive, sql)
+}
+
+/// Whether the stored text `sql` is a [`plain_list`] of `table` that the
+/// read-only role would refuse (it names one of the `sensitive` fields) or
+/// answer wrongly (it reads archived rows). Every other stored text keeps that
+/// role as its boundary. Publishing asks the same question
+/// (`query_admin::planning_pool`), so what is accepted there also runs. Pure.
+pub(crate) fn own_list_needs_runtime<'a>(
+    table: &str,
+    mut sensitive: impl Iterator<Item = &'a str>,
+    sql: &str,
+) -> bool {
+    let archived = sql
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+        .contains("is_active = false");
+    (archived || sensitive.any(|field| names_identifier(sql, field))) && plain_list(table, sql)
+}
+
+/// Whether `sql` lists columns of `table` and does nothing else: `SELECT a, b
+/// FROM table`, with or without a `WHERE` and an `ORDER BY`. Such a text
+/// reaches no further than that table, and every column comes out under the
+/// name the field gate knows it by:
+///
+/// - no parenthesis, so no function and no subquery (`now()` alone is let
+///   through: "due in the next 30 days");
+/// - no alias and no expression among the columns;
+/// - the table is named once, after `FROM`: as a column it would be the whole
+///   row, with every field in it;
+/// - no credential column anywhere, nor a name spelled in escapes (`U&"…"`).
+///
+/// Pure.
+fn plain_list(table: &str, sql: &str) -> bool {
+    let text = sql
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace("now()", "now")
+        .replace("NOW()", "now");
+    if text.contains(['(', ';', '&']) || text.contains("--") || text.contains("/*") {
         return false;
     }
-    let own_table = compact
-        .to_ascii_uppercase()
-        .find(" FROM ")
-        .and_then(|at| compact.get(at + " FROM ".len()..))
-        .is_some_and(|rest| {
-            let mut words = rest.split(' ');
-            words.next().map(|t| t.trim_matches('"')) == Some(entity.logicalname.as_str())
-                && words.next().is_none_or(|w| w.eq_ignore_ascii_case("where"))
-        });
-    let credential = attome_core::credential_columns::CREDENTIAL_ENTITY_EXCLUDED_COLUMNS
+    let lower = text.to_ascii_lowercase();
+    if !lower.starts_with("select ") {
+        return false;
+    }
+    let Some(from) = lower.find(" from ") else {
+        return false;
+    };
+    let columns = text.get("select ".len()..from).unwrap_or_default();
+    let source = text.get(from + " from ".len()..).unwrap_or_default();
+    let (named, rest) = source.split_once(' ').unwrap_or((source, ""));
+    let next = rest.split(' ').next().unwrap_or_default();
+    unquoted(named) == Some(table)
+        && ["", "where", "order"]
+            .iter()
+            .any(|word| next.eq_ignore_ascii_case(word))
+        && columns
+            .split(',')
+            .all(|column| unquoted(column.trim()).is_some())
+        && !names_identifier(columns, table)
+        && ![
+            table,
+            "select",
+            "table",
+            "join",
+            "union",
+            "intersect",
+            "except",
+        ]
         .iter()
-        .flat_map(|(_, columns)| columns.iter())
-        .any(|column| names_identifier(sql, column));
-    own_table
-        && !credential
-        && attome_metadata::provision::reject_unsafe_default_query_sql(sql).is_ok()
+        .any(|word| names_identifier(rest, word))
+        && !attome_core::credential_columns::CREDENTIAL_ENTITY_EXCLUDED_COLUMNS
+            .iter()
+            .flat_map(|(_, columns)| columns.iter())
+            .any(|column| names_identifier(sql, column))
+}
+
+/// The plain name `name` spells, with or without its pair of quotes; `None`
+/// for anything else. Pure.
+fn unquoted(name: &str) -> Option<&str> {
+    let bare = name
+        .strip_prefix('"')
+        .and_then(|n| n.strip_suffix('"'))
+        .unwrap_or(name);
+    (!bare.is_empty() && bare.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+        .then_some(bare)
 }
 
 /// V2-D1808: the columns of the filtered row (alias `t`) that `fragments`
@@ -4222,6 +4292,13 @@ mod contract_tests {
         assert!(runtime(
             r#"SELECT id FROM "audit_header" WHERE is_active = false"#
         ));
+        assert!(runtime(
+            r#"SELECT "id", user_email FROM audit_header
+                WHERE operation = 1 ORDER BY created_at DESC, id"#
+        ));
+        assert!(runtime(
+            "select id, user_email from audit_header where created_at >= NOW() - INTERVAL '7 days'"
+        ));
         // Nothing the role lacks.
         assert!(!runtime("SELECT id, operation FROM audit_header"));
         // Another table, a second one, a credential, a subquery.
@@ -4238,6 +4315,27 @@ mod contract_tests {
         assert!(!runtime(
             "SELECT user_email FROM audit_header WHERE id IN (SELECT id FROM user_account)"
         ));
+        // A field under another name, which the field gate would not know; the
+        // whole row; a function; a second table without a subquery or a join;
+        // a name spelled in escapes; the real `FROM` behind a quoted one.
+        for hidden in [
+            "SELECT id, user_email AS operation FROM audit_header",
+            "SELECT id, user_email operation FROM audit_header",
+            "SELECT id, user_email || '' FROM audit_header",
+            "SELECT id, user_email, audit_header FROM audit_header",
+            "SELECT id, user_email FROM audit_header WHERE audit_header::text LIKE '%x%'",
+            "SELECT id, lower(user_email) FROM audit_header",
+            "SELECT id, user_email FROM audit_header UNION TABLE user_account",
+            "SELECT id, user_email FROM audit_header WHERE operation = '1'EXCEPT TABLE user_account",
+            r#"SELECT id, user_email FROM audit_header WHERE U&"p\0061ssword" = 'x'"#,
+            r#"SELECT user_email, "a FROM audit_header WHERE " FROM user_account"#,
+            "SELECT user_email FROM audit_header, user_account",
+            "SELECT user_email from",
+            "SELECT from audit_header",
+            "DELETE FROM audit_header",
+        ] {
+            assert!(!runtime(hidden), "{hidden}");
+        }
         // The engine's own list SQL is judged by the fields it reads only.
         assert!(needs_runtime_pool(
             &audit,

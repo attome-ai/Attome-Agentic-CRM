@@ -646,7 +646,7 @@ fn diff_entities(live: &Bundle, desired: &Bundle, diff: &mut Diff, opts: PlanOpt
                     COMPONENT_ATTRIBUTE,
                     key,
                     format!(
-                        "field type change {} -> {} has no migration path (D-055); add a new field instead",
+                        "field type change {} -> {} has no migration path; add a new field instead",
                         la.field_type, a.field_type
                     ),
                 ));
@@ -771,7 +771,7 @@ fn diff_attribute_patches(live: &Bundle, desired: &Bundle, diff: &mut Diff) {
                 COMPONENT_ATTRIBUTE_PATCH,
                 key,
                 format!(
-                    "field type change {} -> {} has no migration path (D-055); add a new field instead",
+                    "field type change {} -> {} has no migration path; add a new field instead",
                     la.field_type, p.attribute.field_type
                 ),
             ));

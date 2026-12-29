@@ -237,7 +237,7 @@ interface Pending { from: PortRef; x: number; y: number }
     .gc-group--selected { border-style: solid; border-color: var(--color-primary); }
     .gc-group-label { position: absolute; inset-block-start: 2px; inset-inline-start: .5rem; border: none; background: none;
                       font-size: var(--text-note); font-weight: 600; cursor: pointer; color: inherit; }
-    .gc-note { position: absolute; inline-size: 12rem; min-block-size: 4rem; resize: both; border: 1px solid var(--color-warning-border);
+    .gc-note { position: absolute; inline-size: 12rem; min-block-size: 4rem; resize: both; border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
                background: var(--color-warning-soft); border-radius: var(--radius); padding: .375rem; font: inherit; font-size: var(--text-label); }
     .gc-group-edit { display: flex; gap: .5rem; align-items: center; }
   `],

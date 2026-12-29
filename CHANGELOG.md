@@ -35,7 +35,8 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `TargetSpreadDialogComponent`, `ProjectDetailPageComponent`, `ProjectListComponent`,
   `WorkflowDefinitionListComponent`, `LeadBulkComponent`, `OmniSearchComponent`, `AppMenuComponent`,
   `ModelTestsPreviewComponent`, `PortalPageComponent` and `SidebarPreferencesService`. The mention parts
-  moved from `@attome/base` to the new entry `@attome/base/ui`.
+  moved from `@attome/base` to the new entry `@attome/base/ui`. The pages of the data model and of Develop, with
+  `dataModelEn` and `dataModelAr`, moved from `@attome/xrm/core/admin` to `@attome/xrm/core/admin/entity-metadata`.
 - The people of a data domain are only its governance roles: `steward_ref` and `deputy_ref` are gone from
   `/api/v1/admin/governance/domains`, the domain report no longer has `steward_ref`, `deputy_ref`,
   `open_issues` and `last_review_date`, and a catalogue asset names the `stewards` of its domain. Two
@@ -141,6 +142,9 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Products, quote lines and order lines have a VAT category, and the lines a VAT rate. `GET
   /api/v1/sales/products/{id}/price` answers what a product costs a customer today with its VAT, and `GET
   /api/v1/billing/vat-rates` the rate of each VAT category on a day.
+- An account's menu opens its org chart and its statement, a deal's menu its buying committee; no page led to them
+  before. A manager and an influence can be set without a mouse and taken back, people with nobody above or below them
+  stand in rows, and the committee shows only who is on the deal and who is above them.
 - A form can show the records of a related list as rows that are typed in the form and saved with it: `related`
   takes `fields`, `editable` and `totals`. A section can be `folded`: its name and what is in it, until it is opened.
 - A quote, an order and an invoice are written on one page: customer and dates, the lines, the totals under them. A
@@ -1242,6 +1246,24 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- A list with a sensitive field and an order of its own answered "internal error" ("Payouts with differences",
+  "Expiring in 90 Days"), and no app that brings one could be installed on a server with its read-only role
+  (commission). Such a list is published and runs when it is a plain list of its own record type, and each reader
+  sees the fields they have a right to; anything beyond that (a field under another name, a function, a second
+  table) is refused as before. The list editor can add a sensitive field: `POST /api/v1/admin/queries/describe`
+  takes the record type as `entity_logical_name`.
+- The lists of work requests, service offerings, work queues, service levels and web portals showed rows without any
+  text, and many first lists left out a record's project, owner or policy. They have their columns, and so has the
+  list of payouts; the list of contracts says what each one is worth, to those who may see it.
+- Collecting a legal matter never placed a hold, and a metric never said which record types a query with several of
+  them reads: both asked PostgreSQL for the largest of some UUIDs, which it cannot tell.
+- The AI summary of a customer or a case goes when the next one is opened, and an answer that comes too late no longer
+  lands on it. A translation goes when its text is edited.
+- Error messages, settings and what a tool says of itself no longer carry internal task numbers.
+- "AI actions and agents are paused" stood across every page of somebody who never uses them; it shows on the AI
+  pages. A QR code can be scanned in the dark look, where it was dark on dark.
+- The org chart left out everybody who reports to a person whose own manager is not shown.
+- A call list still offered somebody who had withdrawn their consent to sales calls, because they had given it once.
 - An amount that is no number ("10x") was marked in its field and the record was saved with the old amount. Such a
   field now holds up the save and says why.
 - What somebody is typing stays when their record is read again: after an action on it, and also when the answer

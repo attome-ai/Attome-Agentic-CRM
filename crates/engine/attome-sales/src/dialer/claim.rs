@@ -184,10 +184,13 @@ async fn facts_for(
     };
     let has_consent = match purpose {
         None => None,
+        // Consent is append-only (D-428): the newest row is the one in force,
+        // so a withdrawal stops the calls an earlier grant allowed.
         Some(purpose) => Some(
             sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM audit_consent WHERE purpose_ref = $1 \
-                 AND regarding_entity = $2 AND regarding_id = $3 AND status = 'granted')",
+                "SELECT COALESCE((SELECT status = 'granted' FROM audit_consent \
+                 WHERE purpose_ref = $1 AND regarding_entity = $2 AND regarding_id = $3 \
+                 ORDER BY created_at DESC, id DESC LIMIT 1), false)",
             )
             .bind(purpose)
             .bind(entity)

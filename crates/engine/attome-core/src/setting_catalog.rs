@@ -69,7 +69,7 @@ fn marketing_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "marketing.form_intake.user",
-            "The service account marketing form submissions are filed as (E10-T1). \
+            "The service account marketing form submissions are filed as. \
              It needs create and update on lead or contact and create on \
              marketing_form_submission; never a person's account. Empty: forms \
              take no submissions.",
@@ -85,7 +85,7 @@ fn marketing_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "marketing.profile_event_retention_months",
-            "Months profile events are kept (E23-T1); older months are dropped \
+            "Months profile events are kept; older months are dropped \
              whole, nightly.",
             || json!({"type": "integer", "minimum": 1, "maximum": 120}),
             DEPLOYMENT,
@@ -164,7 +164,7 @@ fn marketing_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "marketing.blocklist_zones",
-            "DNS blocklists this deployment may query (E6-T8), each {name, zone, \
+            "DNS blocklists this deployment may query, each {name, zone, \
              kind: domain|ip, licence_note}: only lists whose terms allow your use, \
              such as your own Spamhaus DQS zone. None by default.",
             || {
@@ -190,7 +190,7 @@ fn marketing_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "marketing.social_post_approval",
             "Social posts publish only once someone approved them \
-             (approved_by set) (E17-T1). Off: a scheduled post publishes at its time.",
+             (approved_by set). Off: a scheduled post publishes at its time.",
             || json!({"type": "boolean"}),
             DEPLOYMENT,
             false,
@@ -198,7 +198,7 @@ fn marketing_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "marketing.blocklist_ips",
-            "The sending IPs the daily blocklist check looks up (E6-T8); the \
+            "The sending IPs the daily blocklist check looks up; the \
              sending domains come from the deliverability rollup.",
             || json!({"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 45}}),
             DEPLOYMENT,
@@ -253,7 +253,7 @@ fn service_settings() -> Vec<SettingDescriptor> {
             "service.email_thread_days",
             "An inbound email with no case number in its subject and no reply \
              headers joins its sender's most recent open case updated within this \
-             many days (G1-T2). 0: only the case number or the reply headers join.",
+             many days. 0: only the case number or the reply headers join.",
             || json!({"type": "integer", "minimum": 0, "maximum": 90}),
             DEPLOYMENT,
             false,
@@ -261,7 +261,7 @@ fn service_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "service.presence",
-            "The person's presence on the service desk (G5-T3): available, busy \
+            "The person's presence on the service desk: available, busy \
              or away. Round-robin and least-loaded queues route new work only to \
              available members; picking work by hand is not affected.",
             || json!({"type": "string", "enum": ["available", "busy", "away"]}),
@@ -441,7 +441,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
             "data_profile.schedule",
             "Entities profiled on a schedule, each with a cron in the deployment's time zone, as \
              {\"contact\": \"0 2 * * *\"}; a profile that drifts from the one before alerts the \
-             data stewards. None by default (L6-T5).",
+             data stewards. None by default.",
             || json!({"type": "object", "additionalProperties": {"type": "string", "minLength": 9, "maxLength": 100}}),
             &[SettingScope::Deployment],
             false,
@@ -449,7 +449,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "data_profile.retention_days",
-            "Days a data profile snapshot is kept before it is deleted (L6-T5). 1 to 3650.",
+            "Days a data profile snapshot is kept before it is deleted. 1 to 3650.",
             || json!({"type": "integer", "minimum": 1, "maximum": 3650}),
             &[SettingScope::Deployment],
             false,
@@ -461,7 +461,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
             "Quiet windows in the deployment's time, as [{\"start\": \"08:00\", \"end\": \"18:00\"}] \
              (an end before the start runs past midnight): heavy scheduled work (a flow run over \
              a view's records, a report delivery) does not start in one, and starts once when \
-             it closes (M12-T3).",
+             it closes.",
             || {
                 json!({
                     "type": "array",
@@ -485,7 +485,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "approval.email_links",
             "Whether the approvers of each step of a pending approval request get an email \
-             with a one-time link to it (M9-T3).",
+             with a one-time link to it.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
             false,
@@ -495,7 +495,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
             "approval.email_decide_actions",
             "Approval action types low-risk enough to approve or reject straight from the \
              emailed link; any other request's link opens the request page, which needs \
-             sign-in (M9-T3).",
+             sign-in.",
             || json!({"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 100}),
             &[SettingScope::Deployment],
             false,
@@ -577,7 +577,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // F6-T3: where a confirmed order ships from until sourcing does it.
         SettingDescriptor::new(
             "fulfilment.default_location_id",
-            "The stock location a confirmed order's fulfilment orders ship from (F6-T3). Unset, \
+            "The stock location a confirmed order's fulfilment orders ship from. Unset, \
          the deployment's only stock location is used; with several and none named, orders are \
          not split.",
             || json!({"type": ["string", "null"], "format": "uuid"}),
@@ -588,7 +588,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // F6-T4: which location a fulfilment order ships from.
         SettingDescriptor::new(
             "fulfilment.sourcing.rules",
-            "The sourcing rules, tried in order (F6-T4): each has a `condition` (an attome-rules expression over the order's fields; empty matches every order), a `strategy` (`fixed`, `nearest_with_stock` or `fewest_shipments`) and, for `fixed`, a `location_id`. The first rule whose condition holds decides; with none, the default location is used.",
+            "The sourcing rules, tried in order: each has a `condition` (an attome-rules expression over the order's fields; empty matches every order), a `strategy` (`fixed`, `nearest_with_stock` or `fewest_shipments`) and, for `fixed`, a `location_id`. The first rule whose condition holds decides; with none, the default location is used.",
             || {
                 json!({
                     "type": "array",
@@ -613,7 +613,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "core.default_country",
             "The country (ISO 3166-1 alpha-2) a phone number written without its country code \
-         belongs to, such as SA: search matches `0501234567` with `+966501234567` (A25-T2).",
+         belongs to, such as SA: search matches `0501234567` with `+966501234567`.",
             || json!({"type": "string", "pattern": "^[A-Z]{2}$"}),
             &[SettingScope::Deployment],
             false,
@@ -622,8 +622,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // A19-T1: the currency a money amount written without one is in.
         SettingDescriptor::new(
             crate::money::BASE_CURRENCY_SETTING,
-            "The currency (ISO 4217 code) of a money amount written without one, such as SAR \
-         (A19-T1). Each money field keeps its currency in the field beside it named \
+            "The currency (ISO 4217 code) of a money amount written without one, such as SAR. Each money field keeps its currency in the field beside it named \
          `<field>_currency`, and an amount is rounded to its currency's decimals (KWD, BHD and \
          OMR 3, JPY 0). Amounts stored before currencies existed are given this currency.",
             || json!({"type": "string", "pattern": "^[A-Z]{3}$"}),
@@ -635,7 +634,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "catalog.show_hidden_existence",
             "Whether the data catalogue lists an attribute the person may not read by its name only, \
-         marked hidden so they can ask for access (L4-T3). Off by default: a hidden attribute is \
+         marked hidden so they can ask for access. Off by default: a hidden attribute is \
          never named.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
@@ -645,7 +644,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "catalog.export_enabled",
             "Whether GET /api/v1/catalog/export answers: the catalogue's metadata (no record values) \
-         as JSON for a harvester such as Purview or Collibra (L4-T4). Off by default.",
+         as JSON for a harvester such as Purview or Collibra. Off by default.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
             false,
@@ -655,8 +654,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "integration.warehouse_entities",
             "The entities whose record changes are exported every few minutes as Parquet files \
-         under `warehouse/{entity}/` in object storage, one per hour of change, with a manifest \
-         (P13-T1). Empty by default: the export is off. Sensitive attributes are never exported.",
+         under `warehouse/{entity}/` in object storage, one per hour of change, with a manifest. Empty by default: the export is off. Sensitive attributes are never exported.",
             || json!({"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}, "maxItems": 200}),
             &[SettingScope::Deployment],
             false,
@@ -665,7 +663,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // N16-T1: records found by meaning, for the entities named here.
         SettingDescriptor::new(
             "search.semantic_entities",
-            "Entities whose records global search also finds by meaning (N16-T1): their index \
+            "Entities whose records global search also finds by meaning: their index \
          rows are embedded with the deployment's local embedding model and a full search adds \
          the records nearest the query. Empty by default: off. Needs an embedding model and \
          semantic search switched on.",
@@ -679,7 +677,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
             "search.personal_weights",
             "Small additions to a search result's score for a record the person owns (`owner`), \
          one they opened from a search in the last 30 days (`opened`) and one a team of theirs \
-         owns (`team`), each 0 to 1; all 0 by default (A25-T3). It only re-orders records the \
+         owns (`team`), each 0 to 1; all 0 by default. It only re-orders records the \
          person can already see.",
             || {
                 json!({"type": "object", "additionalProperties": false, "properties": {
@@ -696,7 +694,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "fulfilment.stuck_hours",
             "How many hours a fulfilment order may stay in one open status before it is raised as \
-         a stuck exception (F6-T14). 48 by default.",
+         a stuck exception. 48 by default.",
             || json!({"type": "integer", "minimum": 1, "maximum": 720}),
             &[SettingScope::Deployment],
             false,
@@ -706,8 +704,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "workforce.adherence_tolerance_minutes",
             "How many minutes before or after a scheduled change of activity (a break, the end of \
-         a shift) a person may still be doing the other activity and count as in adherence \
-         (G17-T10). 3 by default, at most 30.",
+         a shift) a person may still be doing the other activity and count as in adherence. 3 by default, at most 30.",
             || json!({"type": "integer", "minimum": 0, "maximum": 30}),
             &[SettingScope::Deployment],
             false,
@@ -718,8 +715,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
             "fulfilment.delivery.otp",
             "Whether a delivery by the deployment's own drivers needs a one-time code: when a \
          shipment goes out for delivery, a six-digit code is texted to the order's delivery \
-         phone (else its account's phone), and the driver enters it to prove the delivery \
-         (F6-T11). Off by default.",
+         phone (else its account's phone), and the driver enters it to prove the delivery. Off by default.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
             false,
@@ -730,7 +726,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
             "fulfilment.customer_updates",
             "Whether the order's updates contact is told when a shipment leaves, goes out for \
          delivery or is delivered, and when the order is late, by email and text through the \
-         fulfilment.* notification templates, only with their order_updates consent (F6-T15). \
+         fulfilment.* notification templates, only with their order_updates consent. \
          Off by default.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
@@ -740,7 +736,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "fulfilment.portal",
             "Whether portal users see their own account's orders line by line, with shipments and \
-         tracking numbers, at /{keyword}/api/v1/fulfilment/orders/{order_id} (F6-T15). Off by \
+         tracking numbers, at /{keyword}/api/v1/fulfilment/orders/{order_id}. Off by \
          default: the route answers 404.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
@@ -751,7 +747,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "service.quality_review.sample_size",
             "How many of each agent's cases resolved or closed in the past week are sampled every \
-         week for a quality review by the agent's manager (G1-T4). 0 by default: no sampling.",
+         week for a quality review by the agent's manager. 0 by default: no sampling.",
             || json!({"type": "integer", "minimum": 0, "maximum": 50}),
             &[SettingScope::Deployment],
             false,
@@ -761,8 +757,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "commerce.enabled",
             "Whether portal members may shop: see the orderable products marked sold on the portal \
-         that have a price for their account, keep a cart and check out into a draft order \
-         (F7-T1). Off by default.",
+         that have a price for their account, keep a cart and check out into a draft order. Off by default.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
             false,
@@ -770,7 +765,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "commerce.currency",
-            "The currency the portal shop prices and orders in, as an ISO 4217 code (F7-T1). SAR by \
+            "The currency the portal shop prices and orders in, as an ISO 4217 code. SAR by \
          default.",
             || json!({"type": "string", "minLength": 3, "maxLength": 3}),
             &[SettingScope::Deployment],
@@ -780,7 +775,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "commerce.approval_limit",
             "The order total, with VAT, above which a portal checkout asks for approval before staff \
-         confirm the order (F7-T1). 0 by default: no approval is asked.",
+         confirm the order. 0 by default: no approval is asked.",
             || json!({"type": "number", "minimum": 0}),
             &[SettingScope::Deployment],
             false,
@@ -790,7 +785,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "callintel.staff_notice_text",
             "The notice staff see about call analysis: that their calls are transcribed and \
-         analysed, what is kept and who sees it, in Arabic and English (D22-T13).",
+         analysed, what is kept and who sees it, in Arabic and English.",
             || json!({"type": "object", "properties": {"en": {"type": "string"}, "ar": {"type": "string"}}}),
             &[SettingScope::Deployment],
             false,
@@ -805,7 +800,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "revrec.posting_target",
             "Where an approved revenue close posts its journal entries: ledger (Attome's own, the \
-         default) or connector:<integration system id> to send them to an ERP once (F11-T8).",
+         default) or connector:<integration system id> to send them to an ERP once.",
             || json!({"type": "string"}),
             &[SettingScope::Deployment],
             false,
@@ -815,7 +810,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "commerce.risk.cod_limit",
             "Shop orders paid cash on delivery above this total get a risk review and are held from \
-         fulfilment until a person clears them (F8-T8). 0 by default: never.",
+         fulfilment until a person clears them. 0 by default: never.",
             || json!({"type": "number", "minimum": 0}),
             &[SettingScope::Deployment],
             false,
@@ -825,7 +820,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "commerce.abandoned_cart.enabled",
             "Whether idle portal carts are handed to marketing journeys as a cart.abandoned event on \
-         the buyer's contact, with the contact's marketing consent only (F8-T9). Off by default.",
+         the buyer's contact, with the contact's marketing consent only. Off by default.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
             false,
@@ -833,7 +828,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "commerce.abandoned_cart.idle_minutes",
-            "How many minutes a portal cart sits unchanged before it counts as abandoned (F8-T9). \
+            "How many minutes a portal cart sits unchanged before it counts as abandoned. \
          60 by default; 15 to 10080.",
             || json!({"type": "integer", "minimum": 15, "maximum": 10080}),
             &[SettingScope::Deployment],
@@ -843,7 +838,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // F8-T7: guest checkout.
         SettingDescriptor::new(
             "commerce.guest_account",
-            "The account (its id) that orders placed without a portal account go under (F8-T7). \
+            "The account (its id) that orders placed without a portal account go under. \
          Empty by default: guests cannot check out.",
             || json!({"type": ["string", "null"], "format": "uuid"}),
             &[SettingScope::Deployment],
@@ -853,7 +848,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "commerce.vat_rate",
             "The VAT rate added to guest orders on their discounted lines and shipping, as a \
-         fraction such as 0.15 (F8-T7). 0 by default.",
+         fraction such as 0.15. 0 by default.",
             || json!({"type": "number", "minimum": 0, "exclusiveMaximum": 1}),
             &[SettingScope::Deployment],
             false,
@@ -863,7 +858,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "records.partition_row_threshold",
             "The rows an entity table must exceed before a builder may partition it by created \
-         date (Y2-T12). 50,000,000 by default.",
+         date. 50,000,000 by default.",
             || json!({"type": "integer", "minimum": 0}),
             &[SettingScope::Deployment],
             false,
@@ -872,7 +867,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // F8-T10: the store's stock badges.
         SettingDescriptor::new(
             "commerce.stock_location",
-            "The stock location (its id) whose free stock the store shows as in stock, low or sold out (F8-T10). Empty by default: no stock badge.",
+            "The stock location (its id) whose free stock the store shows as in stock, low or sold out. Empty by default: no stock badge.",
             || json!({"type": ["string", "null"], "format": "uuid"}),
             &[SettingScope::Deployment],
             false,
@@ -880,7 +875,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "commerce.low_stock",
-            "Free stock at or below this many units shows as low in the store (F8-T10). 5 by default.",
+            "Free stock at or below this many units shows as low in the store. 5 by default.",
             || json!({"type": "number", "minimum": 0}),
             &[SettingScope::Deployment],
             false,
@@ -891,7 +886,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
             "callintel.enabled",
             "Whether a call's finished transcript is analysed: a redacted copy (emails, phone numbers \
          and IBANs masked) is kept and talk patterns and tracker hits are computed from it, for \
-         calls whose speakers are labelled staff and customer (D22-T5). Off by default.",
+         calls whose speakers are labelled staff and customer. Off by default.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
             false,
@@ -901,7 +896,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "billing.portal.subscriptions",
             "Whether portal users see their own account's subscriptions, with the lines in force \
-         and the charges still to come, at /{keyword}/api/v1/billing/subscriptions (F3-T13). Off \
+         and the charges still to come, at /{keyword}/api/v1/billing/subscriptions. Off \
          by default: the route answers 404.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
@@ -913,7 +908,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
             "billing.portal.payments",
             "Whether portal users see their own account's open invoices and saved payment methods \
          (never a token) at /{keyword}/api/v1/billing/invoices/open and \
-         /{keyword}/api/v1/billing/payment-methods (F5-T14). Off by default: the routes answer 404.",
+         /{keyword}/api/v1/billing/payment-methods. Off by default: the routes answer 404.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
             false,
@@ -923,7 +918,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "revrec.loyalty_point_value",
             "The value of one loyalty point in the order's currency, used to defer part of an \
-         order's price for the points it earns (F11-T9). 0 by default: no loyalty revenue is \
+         order's price for the points it earns. 0 by default: no loyalty revenue is \
          deferred.",
             || json!({"type": "number", "minimum": 0}),
             &[SettingScope::Deployment],
@@ -933,7 +928,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "revrec.loyalty_breakage_percent",
             "The percent of loyalty points expected never to be used; it lowers the deferred \
-         amount and raises the revenue each used point recognises (F11-T9). 0 by default.",
+         amount and raises the revenue each used point recognises. 0 by default.",
             || json!({"type": "number", "minimum": 0, "maximum": 100}),
             &[SettingScope::Deployment],
             false,
@@ -943,7 +938,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "revrec.ssp_list_discount_percent",
             "Percent taken off a product's list price to give its standalone selling price, when \
-         it has no entered SSP and too few sales on its own to observe one (F11-T4). 0 by \
+         it has no entered SSP and too few sales on its own to observe one. 0 by \
          default.",
             || json!({"type": "number", "minimum": 0, "maximum": 100}),
             &[SettingScope::Deployment],
@@ -953,7 +948,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "revrec.ssp_cost_margin_percent",
             "Percent added to a product's cost to give its standalone selling price, when it has \
-         no entered SSP, too few sales on its own and no list price (F11-T4). 0 by default.",
+         no entered SSP, too few sales on its own and no list price. 0 by default.",
             || json!({"type": "number", "minimum": 0, "maximum": 1000}),
             &[SettingScope::Deployment],
             false,
@@ -962,8 +957,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // L2-T3: the quality scoring's issue caps.
         SettingDescriptor::new(
             "quality.max_issues_per_run",
-            "The most data quality issue rows one scoring run writes across all entities \
-         (L2-T3). Scores are written regardless; only the issue detail is capped.",
+            "The most data quality issue rows one scoring run writes across all entities. Scores are written regardless; only the issue detail is capped.",
             || json!({"type": "integer", "minimum": 0, "maximum": 1000000}),
             &[SettingScope::Deployment],
             false,
@@ -973,7 +967,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "quality.drop_alert_points",
             "How many points an entity's overall data quality score must fall since yesterday \
-         for its stewards to be alerted, besides falling below its target (L2-T7).",
+         for its stewards to be alerted, besides falling below its target.",
             || json!({"type": "number", "minimum": 0, "maximum": 100}),
             &[SettingScope::Deployment],
             false,
@@ -983,7 +977,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "grc.max_admins",
             "The most active administrators the admin_count evidence collector accepts; more, or \
-         none, opens a finding (R11-T1).",
+         none, opens a finding.",
             || json!({"type": "integer", "minimum": 1, "maximum": 1000}),
             &[SettingScope::Deployment],
             false,
@@ -993,7 +987,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "geocode.base_url",
             "The geocoding provider: a self-hosted Nominatim or a service answering its \
-         /search?format=jsonv2 shape. Empty turns geocoding off (B15-T1).",
+         /search?format=jsonv2 shape. Empty turns geocoding off.",
             || json!({"type": "string", "maxLength": 500}),
             &[SettingScope::Deployment],
             false,
@@ -1002,7 +996,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "geocode.targets",
             "The entities whose address is geocoded: for each, the address attributes in order \
-         and the geolocation attribute the point is written to (B15-T1).",
+         and the geolocation attribute the point is written to.",
             || {
                 json!({"type": "array", "maxItems": 50, "items": {
                     "type": "object", "additionalProperties": false,
@@ -1023,7 +1017,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "master.certified_only",
             "Master entities whose golden-record changes are sent to subscribers only while the \
-         golden record is certified; a draft or retired one's changes are not sent (L1-T7).",
+         golden record is certified; a draft or retired one's changes are not sent.",
             || json!({"type": "array", "maxItems": 200, "items": {"type": "string", "maxLength": 63}}),
             &[SettingScope::Deployment],
             false,
@@ -1032,7 +1026,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "quality.max_issues_per_entity",
             "The most data quality issue rows one entity gets in a scoring run, so one entity \
-         cannot use the whole run's issues (L2-T3).",
+         cannot use the whole run's issues.",
             || json!({"type": "integer", "minimum": 0, "maximum": 1000000}),
             &[SettingScope::Deployment],
             false,
@@ -1041,7 +1035,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // L5-T6: the lineage graph's OpenLineage export.
         SettingDescriptor::new(
             "lineage.export_enabled",
-            "Whether administrators may pull the lineage graph as OpenLineage events (GET /api/v1/lineage/export/openlineage): names of definitions, entities and attributes only, never record values. Off by default (L5-T6).",
+            "Whether administrators may pull the lineage graph as OpenLineage events (GET /api/v1/lineage/export/openlineage): names of definitions, entities and attributes only, never record values. Off by default.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
             false,
@@ -1070,7 +1064,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // states the lawful basis it rests on.
         SettingDescriptor::new(
             "enrichment.contact_data",
-            "Whether enrichment may look up data about people (contact providers), as `{\"enabled\": true, \"processing_activity\": \"<id>\"}`. Off by default; switching it on names the live record of processing that states its lawful basis, and only people holding `enrichment.contact.run` run a contact provider (D24-T10).",
+            "Whether enrichment may look up data about people (contact providers), as `{\"enabled\": true, \"processing_activity\": \"<id>\"}`. Off by default; switching it on names the live record of processing that states its lawful basis, and only people holding `enrichment.contact.run` run a contact provider.",
             || json!({"type": "object", "additionalProperties": false, "properties": {"enabled": {"type": "boolean"}, "processing_activity": {"type": "string"}}}),
             &[SettingScope::Deployment],
             false,
@@ -1079,7 +1073,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // D24-T10: the free sources (register, National Address, website).
         SettingDescriptor::new(
             "enrichment.free_sources",
-            "Whether enrichment may use the free sources: the commercial register, the National Address and the company's own website. On by default (D24-T10).",
+            "Whether enrichment may use the free sources: the commercial register, the National Address and the company's own website. On by default.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
             false,
@@ -1088,7 +1082,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // D24-T7: when enrichment runs on its own.
         SettingDescriptor::new(
             "enrichment.rules",
-            "When enrichment runs on its own (D24-T7): `account_on_create` and `lead_on_create` queue \
+            "When enrichment runs on its own: `account_on_create` and `lead_on_create` queue \
              their providers for a new record; `refresh_company` (accounts) and `refresh_contact` \
              (contacts and leads) re-ask a record whose last lookup is older than `every_days`, only \
              while it has an open opportunity or an activity in the last `active_within_days` days. \
@@ -1132,7 +1126,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
             "packages.trusted_publishers",
             "The publishers whose signed packages this deployment installs, each `{publisher, key}` \
              with the Ed25519 public key (base64) their packages are signed with. Empty: no package \
-             can be previewed or installed (T8-T2).",
+             can be previewed or installed.",
             || json!({"type": "array", "items": {"type": "object", "required": ["publisher", "key"], "properties": {"publisher": {"type": "string", "minLength": 1}, "key": {"type": "string", "minLength": 1}}}}),
             &[SettingScope::Deployment],
             false,
@@ -1141,7 +1135,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // A12-T5: entities whose record pages open a metadata form.
         SettingDescriptor::new(
             "forms.runtime_entities",
-            "Entities whose record pages open a published metadata form in place of their hand-written form, as `{\"deal\": \"<form id>\"}`; an entity not named keeps its own form (A12-T5).",
+            "Entities whose record pages open a published metadata form in place of their hand-written form, as `{\"deal\": \"<form id>\"}`; an entity not named keeps its own form.",
             || json!({"type": "object", "additionalProperties": {"type": "string"}}),
             &[SettingScope::Deployment],
             false,
@@ -1150,7 +1144,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         // S13-T1: partner package catalogues, each trusted for its publisher.
         SettingDescriptor::new(
             "packages.partner_catalogues",
-            "Partner package catalogues, each `{name, url, publisher, key}`: an `https://` URL serving an `attome-catalogue/v1` index, and the publisher and Ed25519 public key (base64) its packages are signed with. A partner's key is trusted for its publisher's packages (S13-T1).",
+            "Partner package catalogues, each `{name, url, publisher, key}`: an `https://` URL serving an `attome-catalogue/v1` index, and the publisher and Ed25519 public key (base64) its packages are signed with. A partner's key is trusted for its publisher's packages.",
             || json!({"type": "array", "items": {"type": "object", "required": ["name", "url", "publisher", "key"], "properties": {"name": {"type": "string", "minLength": 1}, "url": {"type": "string", "pattern": "^https://"}, "publisher": {"type": "string", "minLength": 1}, "key": {"type": "string", "minLength": 1}}}}),
             &[SettingScope::Deployment],
             false,
@@ -1161,7 +1155,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "model.publish.quality_gate",
             "What a form's or page's accessibility and performance findings do at publish: \
-             `warn` lists them and publishes, `block` refuses the publish until they are fixed (T1-T4).",
+             `warn` lists them and publishes, `block` refuses the publish until they are fixed.",
             || json!({"type": "string", "enum": ["warn", "block"]}),
             &[SettingScope::Deployment],
             false,
@@ -1169,7 +1163,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "contract.review_link_days",
-            "Days a contract review link sent to a counterparty stays valid (W1-T8).",
+            "Days a contract review link sent to a counterparty stays valid.",
             || json!({"type": "integer", "minimum": 1, "maximum": 90}),
             &[SettingScope::Deployment],
             false,
@@ -1178,7 +1172,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "billing.renewal.lead_days",
             "Days before a subscription ends that it is renewed (auto mode, after \
-             any contract notice deadline) or gets a renewal opportunity (F3-T9).",
+             any contract notice deadline) or gets a renewal opportunity.",
             || json!({"type": "integer", "minimum": 0, "maximum": 365}),
             &[SettingScope::Deployment],
             false,
@@ -1187,7 +1181,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "billing.renewal.uplift_percent",
             "Percent added to each line's price when a subscription renews \
-             automatically (F3-T9); 0 keeps the prices.",
+             automatically; 0 keeps the prices.",
             || json!({"type": "number", "minimum": 0, "maximum": 100}),
             &[SettingScope::Deployment],
             false,
@@ -1195,7 +1189,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "billing.trial.reminder_days",
-            "Days before a trial ends that its owner is reminded (F3-T9).",
+            "Days before a trial ends that its owner is reminded.",
             || json!({"type": "integer", "minimum": 0, "maximum": 90}),
             &[SettingScope::Deployment],
             false,
@@ -1203,8 +1197,7 @@ fn records_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "billing.trial.convert",
-            "Whether a trial becomes an active subscription on its end date \
-             (F3-T9); off ends it instead.",
+            "Whether a trial becomes an active subscription on its end date; off ends it instead.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
             false,
@@ -1343,7 +1336,7 @@ fn billing_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "billing.credit.block_overdue",
             "Refuse new sales on credit to an account with an overdue invoice, even within its \
-             credit limit (F5-T12).",
+             credit limit.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
             false,
@@ -1352,7 +1345,7 @@ fn billing_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "billing.credit.auto_hold",
             "Each night, put on credit hold every account with an invoice overdue by more than \
-             billing.credit.hold_after_days (F5-T12).",
+             billing.credit.hold_after_days.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
             false,
@@ -1361,7 +1354,7 @@ fn billing_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "billing.credit.hold_after_days",
             "Days past its due date an invoice may be before the nightly sweep puts its account \
-             on credit hold (F5-T12).",
+             on credit hold.",
             || json!({"type": "integer", "minimum": 0, "maximum": 365}),
             &[SettingScope::Deployment],
             false,
@@ -1385,7 +1378,7 @@ fn commission_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "commission.clawback_days",
             "Days after a commission credit that a credit note or refund still \
-         takes it back (F10-T3); an older credit stands.",
+         takes it back; an older credit stands.",
             || json!({"type": "integer", "minimum": 0, "maximum": 3650}),
             &[SettingScope::Deployment],
             false,
@@ -1417,7 +1410,7 @@ fn commission_settings() -> Vec<SettingDescriptor> {
         // B15-T2: the map view's tiles, self-hostable.
         SettingDescriptor::new(
             "maps.tile_url",
-            "The raster tile URL map views draw on, with {z}, {x} and {y} (B15-T2); the server fetches the tiles (GET /api/v1/maps/tiles/{z}/{x}/{y}), so browsers only talk to the deployment. The default is OpenStreetMap's public tiles, meant for light use; point it at your own tile server for more.",
+            "The raster tile URL map views draw on, with {z}, {x} and {y}; the server fetches the tiles (GET /api/v1/maps/tiles/{z}/{x}/{y}), so browsers only talk to the deployment. The default is OpenStreetMap's public tiles, meant for light use; point it at your own tile server for more.",
             || json!({"type": "string", "minLength": 1, "maxLength": 500, "pattern": "^https?://.*\\{z\\}.*"}),
             &[SettingScope::Deployment],
             false,
@@ -1425,7 +1418,7 @@ fn commission_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "maps.attribution",
-            "The credit map views show for their tiles, as the tile provider requires (B15-T2).",
+            "The credit map views show for their tiles, as the tile provider requires.",
             || json!({"type": "string", "maxLength": 300}),
             &[SettingScope::Deployment, SettingScope::User],
             false,
@@ -1434,7 +1427,7 @@ fn commission_settings() -> Vec<SettingDescriptor> {
         // D4-T2: speed to lead and stale-lead rebalancing.
         SettingDescriptor::new(
             "sales.first_touch_minutes",
-            "Minutes a new lead may wait for its first activity or communication; when it waits longer, its owner's managers are notified (D4-T2). 0 turns it off.",
+            "Minutes a new lead may wait for its first activity or communication; when it waits longer, its owner's managers are notified. 0 turns it off.",
             || json!({"type": "integer", "minimum": 0, "maximum": 10080}),
             &[SettingScope::Deployment],
             false,
@@ -1442,7 +1435,7 @@ fn commission_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "sales.stale_lead_days",
-            "Days an open lead given out by an assignment rule may go without activity or change before the rule gives it to someone else (D4-T2). 0 turns it off.",
+            "Days an open lead given out by an assignment rule may go without activity or change before the rule gives it to someone else. 0 turns it off.",
             || json!({"type": "integer", "minimum": 0, "maximum": 365}),
             &[SettingScope::Deployment],
             false,
@@ -1457,7 +1450,7 @@ fn commission_settings() -> Vec<SettingDescriptor> {
              \"max_total_discount_pct\": \"10\", \"approval_process\": \"Manager discount\", \
              \"level\": 1}]. A quote over a threshold goes to the approval process the strictest \
              one names (an active process for quotes that starts on submit); within all of them \
-             it is sent. None by default (F2-T1).",
+             it is sent. None by default.",
             || {
                 json!({
                     "type": "array",
@@ -1586,7 +1579,7 @@ fn core_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "i18n.draft_locales",
             "Languages (BCP-47 tags such as ar-SA) whose missing metadata label translations an \
-             agent drafts for review each hour (A20-T2); none by default.",
+             agent drafts for review each hour; none by default.",
             || json!({"type": "array", "items": {"type": "string", "pattern": "^[a-z]{2}(-[A-Z]{2})?$"}}),
             &[SettingScope::Deployment],
             false,
@@ -1643,7 +1636,7 @@ fn core_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "core.country",
             "The country this deployment serves, as an ISO 3166 alpha-2 code \
-             (SA, AE, EG). Set by the first-run wizard (X12-T3), which also \
+             (SA, AE, EG). Set by the first-run wizard, which also \
              installs the regions pack and the matching locale, time zone and \
              calendar. Empty until then.",
             || json!({"type": "string", "pattern": "^([A-Z]{2})?$"}),
@@ -1654,7 +1647,7 @@ fn core_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "core.fx_source",
             "The exchange-rate source preferred when two sources published a \
-             rate for the same pair and day (A19-T2): `manual` for rates an \
+             rate for the same pair and day: `manual` for rates an \
              administrator entered, or the source name an import used. Empty: \
              no preference.",
             || json!({"type": "string", "pattern": "^([a-z0-9_.-]{1,64})?$"}),
@@ -1665,7 +1658,7 @@ fn core_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "email.tracking.enabled",
             "Whether outgoing record email carries tracked links and an open \
-             pixel (D16-T1). A contact, lead or account who withdrew the \
+             pixel. A contact, lead or account who withdrew the \
              email_tracking consent purpose is never tracked.",
             || json!({"type": "boolean"}),
             &[SettingScope::Deployment],
@@ -1676,7 +1669,7 @@ fn core_settings() -> Vec<SettingDescriptor> {
             "compliance.double_opt_in_countries",
             "Countries (ISO 3166 alpha-2 codes) where a marketing consent \
              captured from a public form counts only once the person confirms \
-             it from an email (E27-T3). A form that names no country uses \
+             it from an email. A form that names no country uses \
              core.country. Empty: consent counts when given.",
             || json!({"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z]{2}$"}, "maxItems": 250}),
             &[SettingScope::Deployment],
@@ -1686,7 +1679,7 @@ fn core_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "compliance.consent_expiry_days",
             "Days a marketing consent lasts before it lapses and must be given \
-             again (E27-T3); 0 means it does not lapse.",
+             again; 0 means it does not lapse.",
             || json!({"type": "integer", "minimum": 0, "maximum": 3650}),
             &[SettingScope::Deployment],
             false,
@@ -1696,7 +1689,7 @@ fn core_settings() -> Vec<SettingDescriptor> {
             "compliance.dsr_response_days",
             "Days a data-subject request (access, erasure, restriction, \
              rectification and the rest) must be answered within, counted from \
-             when it is recorded (R1-T1). 0 uses the law of core.country where \
+             when it is recorded. 0 uses the law of core.country where \
              the platform knows it (30 days under Saudi PDPL), else 30.",
             || json!({"type": "integer", "minimum": 0, "maximum": 365}),
             &[SettingScope::Deployment],
@@ -1754,7 +1747,7 @@ fn personal_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "notification.digest",
-            "How low-priority notifications reach you: off (each on its own), hourly or daily (one message at 08:00 your time listing them all) (M15-T2).",
+            "How low-priority notifications reach you: off (each on its own), hourly or daily (one message at 08:00 your time listing them all).",
             || json!({"type": "string", "enum": ["off", "hourly", "daily"]}),
             PERSONAL,
             false,
@@ -1763,7 +1756,7 @@ fn personal_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "mail_capture.enabled",
             "Whether emails in your connected mailbox with known contacts and \
-             leads are captured onto their records (D15-T2).",
+             leads are captured onto their records.",
             || json!({"type": "boolean"}),
             PERSONAL,
             false,
@@ -1772,7 +1765,7 @@ fn personal_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "mail_capture.excluded_domains",
             "Domains whose addresses are never captured, typically your \
-             organization's own, comma separated (D15-T2).",
+             organization's own, comma separated.",
             || json!({"type": "string", "maxLength": 2000}),
             PERSONAL,
             false,
@@ -1781,7 +1774,7 @@ fn personal_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "voice.agent_number",
             "Your own phone number (E.164) or PBX extension: a call placed \
-             from Attome rings it first, then the customer (J6-T1).",
+             from Attome rings it first, then the customer.",
             || json!({"type": "string", "maxLength": 40}),
             PERSONAL,
             false,
@@ -1790,7 +1783,7 @@ fn personal_settings() -> Vec<SettingDescriptor> {
         SettingDescriptor::new(
             "scan.record_location",
             "Whether a scan action records where the device was, when the \
-             device sends it (B16-T8). Off: the location is dropped.",
+             device sends it. Off: the location is dropped.",
             || json!({"type": "boolean"}),
             PERSONAL,
             false,
@@ -1872,7 +1865,7 @@ fn personal_settings() -> Vec<SettingDescriptor> {
         ),
         SettingDescriptor::new(
             "core.simple_mode",
-            "Simple mode (AK6-T2): hide advanced actions such as duplicating, sharing \
+            "Simple mode: hide advanced actions such as duplicating, sharing \
              and changesets, for people who only need the everyday ones.",
             || json!({"type": "boolean"}),
             PERSONAL,
@@ -1934,144 +1927,144 @@ fn feature_flag_settings() -> Vec<SettingDescriptor> {
     vec![
         scan(
             "feature.security.permission_sets",
-            "Stored policy value for the security.permission_sets feature flag (Q10-T12).",
+            "Stored policy value for the security.permission_sets feature flag.",
         ),
         scan(
             "feature.security.role_conflicts",
-            "Stored policy value for the security.role_conflicts feature flag (Q10-T12).",
+            "Stored policy value for the security.role_conflicts feature flag.",
         ),
         scan(
             "feature.security.grant_end_dates",
-            "Stored policy value for the security.grant_end_dates feature flag (Q10-T12).",
+            "Stored policy value for the security.grant_end_dates feature flag.",
         ),
         scan(
             "feature.security.child_units",
-            "Stored policy value for the security.child_units feature flag (Q10-T12).",
+            "Stored policy value for the security.child_units feature flag.",
         ),
         scan(
             "feature.revrec.basic",
-            "Stored policy value for the revrec.basic feature flag (F11-T11).",
+            "Stored policy value for the revrec.basic feature flag.",
         ),
         scan(
             "feature.revrec.contracts",
-            "Stored policy value for the revrec.contracts feature flag (F11-T11).",
+            "Stored policy value for the revrec.contracts feature flag.",
         ),
         scan(
             "feature.revrec.ssp_allocation",
-            "Stored policy value for the revrec.ssp_allocation feature flag (F11-T11).",
+            "Stored policy value for the revrec.ssp_allocation feature flag.",
         ),
         scan(
             "feature.revrec.usage_completion",
-            "Stored policy value for the revrec.usage_completion feature flag (F11-T11).",
+            "Stored policy value for the revrec.usage_completion feature flag.",
         ),
         scan(
             "feature.revrec.change_rules",
-            "Stored policy value for the revrec.change_rules feature flag (F11-T11).",
+            "Stored policy value for the revrec.change_rules feature flag.",
         ),
         scan(
             "feature.revrec.disclosure",
-            "Stored policy value for the revrec.disclosure feature flag (F11-T11).",
+            "Stored policy value for the revrec.disclosure feature flag.",
         ),
         scan(
             "feature.scan.enabled",
-            "Stored policy value for the scan.enabled feature flag (B16-T9), same shape as \
+            "Stored policy value for the scan.enabled feature flag, same shape as \
              feature.core.beta_ui.",
         ),
         scan(
             "feature.scan.actions_enabled",
-            "Stored policy value for the scan.actions_enabled feature flag (B16-T9).",
+            "Stored policy value for the scan.actions_enabled feature flag.",
         ),
         scan(
             "feature.scan.continuous_enabled",
-            "Stored policy value for the scan.continuous_enabled feature flag (B16-T9).",
+            "Stored policy value for the scan.continuous_enabled feature flag.",
         ),
         scan(
             "feature.content.seo_audit",
-            "Stored policy value for the content.seo_audit feature flag (E13-T2).",
+            "Stored policy value for the content.seo_audit feature flag.",
         ),
         scan(
             "feature.content.seo_clusters",
-            "Stored policy value for the content.seo_clusters feature flag (E13-T2).",
+            "Stored policy value for the content.seo_clusters feature flag.",
         ),
         scan(
             "feature.content.search_console",
-            "Stored policy value for the content.search_console feature flag (E13-T2).",
+            "Stored policy value for the content.search_console feature flag.",
         ),
         scan(
             "feature.content.instant_indexing",
-            "Stored policy value for the content.instant_indexing feature flag (E13-T2).",
+            "Stored policy value for the content.instant_indexing feature flag.",
         ),
         scan(
             "feature.content.seo_arabic_paths",
-            "Stored policy value for the content.seo_arabic_paths feature flag (E13-T2).",
+            "Stored policy value for the content.seo_arabic_paths feature flag.",
         ),
         scan(
             "feature.content.seo_agent",
-            "Stored policy value for the content.seo_agent feature flag (E13-T2).",
+            "Stored policy value for the content.seo_agent feature flag.",
         ),
         scan(
             "feature.marketing.tracking",
-            "Stored policy value for the marketing.tracking feature flag (E14-T1).",
+            "Stored policy value for the marketing.tracking feature flag.",
         ),
         scan(
             "feature.marketing.tracking_external_sites",
-            "Stored policy value for the marketing.tracking_external_sites feature flag (E14-T1).",
+            "Stored policy value for the marketing.tracking_external_sites feature flag.",
         ),
         scan(
             "feature.marketing.tracking_identify",
-            "Stored policy value for the marketing.tracking_identify feature flag (E14-T1).",
+            "Stored policy value for the marketing.tracking_identify feature flag.",
         ),
         scan(
             "feature.marketing.tracking_company",
-            "Stored policy value for the marketing.tracking_company feature flag (E14-T1).",
+            "Stored policy value for the marketing.tracking_company feature flag.",
         ),
         scan(
             "feature.marketing.tracking_custom_events",
-            "Stored policy value for the marketing.tracking_custom_events feature flag (E14-T1).",
+            "Stored policy value for the marketing.tracking_custom_events feature flag.",
         ),
         scan(
             "feature.marketing.tracking_alerts",
-            "Stored policy value for the marketing.tracking_alerts feature flag (E14-T1).",
+            "Stored policy value for the marketing.tracking_alerts feature flag.",
         ),
         scan(
             "feature.sales.opportunity_lines",
-            "Stored policy value for the sales.opportunity_lines feature flag (D6-T13).",
+            "Stored policy value for the sales.opportunity_lines feature flag.",
         ),
         scan(
             "feature.sales.recurring_lines",
-            "Stored policy value for the sales.recurring_lines feature flag (D6-T13).",
+            "Stored policy value for the sales.recurring_lines feature flag.",
         ),
         scan(
             "feature.sales.schedules",
-            "Stored policy value for the sales.schedules feature flag (D6-T13).",
+            "Stored policy value for the sales.schedules feature flag.",
         ),
         scan(
             "feature.sales.quote_sync",
-            "Stored policy value for the sales.quote_sync feature flag (D6-T13).",
+            "Stored policy value for the sales.quote_sync feature flag.",
         ),
         scan(
             "feature.sales.product_suggestions",
-            "Stored policy value for the sales.product_suggestions feature flag (D6-T13).",
+            "Stored policy value for the sales.product_suggestions feature flag.",
         ),
         scan(
             "feature.sales.deal_teams",
-            "Stored policy value for the sales.deal_teams feature flag (D7-T10).",
+            "Stored policy value for the sales.deal_teams feature flag.",
         ),
         scan(
             "feature.sales.splits",
-            "Stored policy value for the sales.splits feature flag (D7-T10).",
+            "Stored policy value for the sales.splits feature flag.",
         ),
         scan(
             "feature.sales.line_splits",
-            "Stored policy value for the sales.line_splits feature flag (D7-T10).",
+            "Stored policy value for the sales.line_splits feature flag.",
         ),
         scan(
             "feature.sales.partner_members",
-            "Stored policy value for the sales.partner_members feature flag (D7-T10).",
+            "Stored policy value for the sales.partner_members feature flag.",
         ),
         scan(
             "feature.sales.team_suggestions",
-            "Stored policy value for the sales.team_suggestions feature flag (D7-T10).",
+            "Stored policy value for the sales.team_suggestions feature flag.",
         ),
         SettingDescriptor::new(
             "feature.core.beta_ui",

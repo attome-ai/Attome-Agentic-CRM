@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { SdkService, WorkspaceState } from '@attome/base';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pageProviders } from '../../../testing/page-providers';
+import { pageProviders } from '../../../../testing/page-providers';
 import { type AppChecklist, openItems } from './checklist';
 import { DevelopStartComponent, openWorkspaces } from './develop-start.component';
 

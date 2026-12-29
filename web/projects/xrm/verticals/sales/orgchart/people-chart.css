@@ -1,0 +1,19 @@
+/* People as cards on a plane, with lines between them: the org chart of an account and the committee of a deal. */
+.canvas { overflow: auto; }
+.plane { position: relative; inline-size: var(--plane-w); block-size: var(--plane-h); margin: .75rem auto; transform: scale(var(--plane-zoom, 1)); transform-origin: top center; }
+.lines { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
+.lines .line { fill: none; stroke: color-mix(in srgb, var(--color-text-secondary) 45%, var(--color-border)); stroke-width: 1.5; }
+.lines .influence { fill: none; stroke: var(--color-accent); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.lines .head { fill: var(--color-accent); }
+.placed { position: absolute; inset-block-start: var(--at-y); inset-inline-start: var(--at-x); }
+.person { position: relative; display: grid; align-content: start; gap: .125rem; box-sizing: border-box; inline-size: 180px; min-block-size: var(--person-h, 72px); padding: .5rem .625rem;
+          border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); font-size: var(--text-label); }
+.person > :is(a, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person > a { margin-inline-end: 1.25rem; font-weight: 600; }
+.person[draggable='true'] { cursor: grab; }
+.person.gone { opacity: .6; }
+.person.found { border-color: var(--color-accent); box-shadow: var(--focus-ring); }
+.pick { position: absolute; inset-block-start: .125rem; inset-inline-end: .125rem; inline-size: 1.75rem; block-size: 1.75rem; }
+/* While somebody is picked, a card that can take them is one large button. */
+.take { position: absolute; inset: -1px; border: 2px solid var(--color-accent); border-radius: inherit; background: color-mix(in srgb, var(--color-accent) 10%, transparent); cursor: pointer; }
+.take:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--color-accent) 25%, transparent); }

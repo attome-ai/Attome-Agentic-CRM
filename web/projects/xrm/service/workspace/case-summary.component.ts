@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { SdkService, TranslatePipe } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
+import type { Subscription } from 'rxjs';
 
 interface SummaryOutcome {
   status: string;
@@ -60,6 +61,7 @@ export class CaseSummaryComponent {
   readonly loading = signal(false);
   /** False once the action is refused: AI is not available to this person. */
   readonly available = signal(true);
+  private asking?: Subscription;
 
   constructor() {
     effect(() => {
@@ -77,7 +79,9 @@ export class CaseSummaryComponent {
     const recordId = this.recordId();
     if (!entity || !recordId) return;
     this.loading.set(true);
-    this.sdk
+    // The answer about the case before must not land on this one.
+    this.asking?.unsubscribe();
+    this.asking = this.sdk
       .post<SummaryOutcome>('/api/v1/actions/record.summarize/invoke', { body: {
         args: { entity, record_id: recordId },
       } })

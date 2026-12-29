@@ -1582,3 +1582,45 @@ async fn seeded_lists_get_their_columns_once_the_attributes_exist() {
         ]
     );
 }
+
+/// The platform's own changesets write the table name of some lists without
+/// quotes, and a type may have nothing to show but its name: both stayed rows
+/// without any text.
+#[tokio::test]
+async fn a_seeded_list_gets_its_name_with_and_without_quotes() {
+    let db = skip_if_no_db!(test_db().await);
+    let logicalname = format!("test_prov_{}", Uuid::now_v7().simple());
+    let entity_id = ensure_entity(&db, &logicalname, "Named", Some("name"), false)
+        .await
+        .expect("ensure_entity");
+    ensure_entity_list_views(&db, entity_id, &logicalname, "Named")
+        .await
+        .expect("seed the lists");
+    ensure_attribute(
+        &db, entity_id, "name", "name", "text", false, false, false, false, None, None,
+    )
+    .await
+    .expect("ensure_attribute");
+    sqlx::query(
+        "UPDATE sql_query SET sql_query = replace(sql_query, '\"', '') \
+          WHERE entity_logical_name = $1 AND sql_query LIKE '%is_active = false'",
+    )
+    .bind(entity_id)
+    .execute(&db)
+    .await
+    .expect("write one of them as the platform's changesets do");
+
+    widen_seeded_lists(&db).await.expect("widen");
+    widen_seeded_lists(&db).await.expect("widen again");
+
+    let mut lists: Vec<String> =
+        sqlx::query_scalar("SELECT sql_query FROM sql_query WHERE entity_logical_name = $1")
+            .bind(entity_id)
+            .fetch_all(&db)
+            .await
+            .expect("read the lists");
+    lists.sort_by_key(|sql| sql.ends_with("true"));
+    let list =
+        |live: bool| format!(r#"SELECT id, "name" FROM "{logicalname}" WHERE is_active = {live}"#);
+    assert_eq!(lists, [list(false), list(true)]);
+}

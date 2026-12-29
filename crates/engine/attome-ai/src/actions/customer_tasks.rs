@@ -133,7 +133,7 @@ pub enum Parity {
 
 const SIGN_IN: Parity = Parity::Reason(
     "signing in, out and up, passwords, two-step sign-in and linked sign-in providers stay on \
-     the portal page: the chat signs in through its own code (N18-T5) and never handles a \
+     the portal page: the chat signs in through its own code and never handles a \
      credential",
 );
 const SESSIONS: Parity = Parity::Reason(
@@ -170,7 +170,7 @@ pub const PORTAL_PARITY: &[(&str, Parity)] = &[
     (
         "POST /{keyword}/api/v1/assistant/code",
         Parity::Reason(
-            "the code the signed-in portal page hands the chat to sign it in (N18-T2); the chat redeems it",
+            "the code the signed-in portal page hands the chat to sign it in; the chat redeems it",
         ),
     ),
     ("POST /{keyword}/api/v1/auth/email/verify", SIGN_IN),

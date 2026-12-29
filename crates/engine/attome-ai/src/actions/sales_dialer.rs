@@ -281,8 +281,8 @@ impl Action for Dialer {
                     };
                     if values.is_empty() && !members.is_empty() {
                         return Err(AppError::Validation(match by {
-                            "score" => "no points scores (D18) for this list's members; set up a scoring model first".into(),
-                            _ => "no deal risk (D19) for this list's members; risk is scored nightly for open opportunities".into(),
+                            "score" => "no points scores for this list's members; set up a scoring model first".into(),
+                            _ => "no deal risk for this list's members; risk is scored nightly for open opportunities".into(),
                         }));
                     }
                     let by_record: std::collections::HashMap<String, f64> =

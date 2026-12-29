@@ -40,6 +40,14 @@ describe('TranslateTextComponent (N20-T2)', () => {
     expect(el.querySelector('[data-test="translation"]')).toBeNull();
   });
 
+  it('takes the translation away when the text is edited', () => {
+    const fixture = render(vi.fn().mockReturnValue(of({ status: 'completed', result: { translation: 'يرجى الاتصال بالعميل.' } })));
+    fixture.componentInstance.translate();
+    fixture.componentRef.setInput('text', 'No need to call.');
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-test="translation"]')).toBeNull();
+  });
+
   it('says so when translation is unavailable', () => {
     const fixture = render(vi.fn().mockReturnValue(throwError(() => ({ message: 'not found' }))));
     fixture.componentInstance.translate();

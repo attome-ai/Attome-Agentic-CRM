@@ -60,7 +60,7 @@ export interface ScanHit {
     .sf-panel { position: absolute; inset-block-start: 100%; inset-inline-end: 0; z-index: 10; inline-size: min(22rem, 90vw);
                 padding: .75rem; display: grid; gap: .5rem; background: var(--color-bg);
                 border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: 0 6px 20px var(--color-card-shadow); }
-    .sf-video { inline-size: 100%; border-radius: var(--radius); background: var(--color-media-bg, var(--color-bg-alt)); }
+    .sf-video { inline-size: 100%; border-radius: var(--radius); background: var(--color-surface-muted); }
     .sf-form { display: flex; flex-wrap: wrap; gap: .375rem; align-items: center; }
     .sf-form label { flex-basis: 100%; font-size: var(--text-label); }
     .sf-form input { flex: 1; min-inline-size: 8rem; }

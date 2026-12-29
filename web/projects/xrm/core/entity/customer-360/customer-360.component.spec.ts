@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { Observable, of, throwError } from 'rxjs';
+import { isObservable, Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 import { openInTest } from '../../../testing/page';
 import { recordProviders } from '../../../testing/record';
@@ -16,7 +16,7 @@ async function open(books: Books, { entity = 'account', summary = { status: 'com
       const found = books[(body as { entity: string }).entity];
       return found ? of({ data: { records: found.records, total: found.total ?? found.records.length }, metadata: {} }) : refused();
     },
-    'post /api/v1/actions/record.summarize/invoke': () => of(summary),
+    'post /api/v1/actions/record.summarize/invoke': () => (isObservable(summary) ? summary : of(summary)),
     [`/api/v1/model/entities/${entity}/record-page`]: () => (page ? of({ id: 'p360', name: 'x' }) : refused()),
   });
   TestBed.configureTestingModule({ providers: record.providers });
@@ -61,6 +61,26 @@ describe('what goes on with a customer (G15-T1)', () => {
     const without = await open({}, { summary: { status: 'proposed' } });
     await without.press('.section-header button');
     expect(without.text('[role="alert"]')).toBe('customer360.noSummary');
+  });
+
+  // regression: the summary of one customer stayed on the card of the next.
+  it('forgets the summary at another customer, and drops an answer that comes too late', async () => {
+    const answer = new Subject<unknown>();
+    const card = await open({}, { summary: answer });
+    await card.press('.section-header button');
+    await card.give({ recordId: 'a2' });
+    expect(card.find<HTMLButtonElement>('.section-header button').disabled).toBe(false);
+    answer.next({ status: 'completed', result: { summary: 'Pays late.' } });
+    answer.complete();
+    await card.settle();
+    expect(card.has('[data-summary]')).toBe(false);
+
+    TestBed.resetTestingModule();
+    const next = await open({});
+    await next.press('.section-header button');
+    expect(next.text('[data-summary]')).toBe('Pays late.');
+    await next.give({ recordId: 'a2' });
+    expect(next.has('[data-summary]')).toBe(false);
   });
 
   it('leads to the record page of its type, when there is one (D1-T2)', async () => {

@@ -482,9 +482,7 @@ pub fn changeset_for(survey: Uuid, doc: &Value, seq: i32) -> Value {
     out.insert("closed_at".into(), json!(FIXED_TIME));
     out.insert(
         "description".into(),
-        json!(format!(
-            "The response entity of the survey {display} (G14-T1)."
-        )),
+        json!(format!("The response entity of the survey {display}.")),
     );
     out.insert("format".into(), json!("attome-changeset/v1"));
     out.insert("id".into(), json!(changeset_id(survey, doc).to_string()));

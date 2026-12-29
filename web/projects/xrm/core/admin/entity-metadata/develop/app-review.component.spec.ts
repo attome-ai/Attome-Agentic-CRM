@@ -4,7 +4,7 @@ import { DialogService } from '@attome/base/dialog';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { pageProviders } from '../../../testing/page-providers';
+import { pageProviders } from '../../../../testing/page-providers';
 import { AppReviewComponent, type ReviewPreview, draftEntities, groupOps, opKind } from './app-review.component';
 
 const op = (name: string, target: Record<string, unknown>, risky = false) =>

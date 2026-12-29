@@ -913,7 +913,7 @@ async fn download_run_errors(
     path = "/api/v1/admin/migration-projects/{project_id}/runs/{run_id}/rollback",
     tag = "admin",
     params(("project_id" = Uuid, Path, description = "The migration project"), ("run_id" = Uuid, Path, description = "The run")),
-    extensions(("x-audit-exempt" = json!(attome_audit::security::x_audit_exempt(attome_audit::security::ExemptReason::Delegated, Some("EngineJob::RollbackMigrationRun (rollback_one_item -> entity_mutation::update_one/delete_one)"), "the route only flips rollback_status to requested and enqueues the job; each reverted record's audit event is written by the generic entity_mutation path the job calls per item (D-062)")))),
+    extensions(("x-audit-exempt" = json!(attome_audit::security::x_audit_exempt(attome_audit::security::ExemptReason::Delegated, Some("EngineJob::RollbackMigrationRun (rollback_one_item -> entity_mutation::update_one/delete_one)"), "the route only flips rollback_status to requested and enqueues the job; each reverted record's audit event is written by the generic entity_mutation path the job calls per item")))),
     responses(
         (status = 202, description = "Rollback enqueued", body = MigrationRunDetail),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),

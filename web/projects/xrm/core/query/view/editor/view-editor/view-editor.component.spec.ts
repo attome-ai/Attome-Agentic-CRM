@@ -82,6 +82,8 @@ describe('ViewEditorComponent', () => {
     const { editor, add, columns, saved } = await open('v1');
     await add('amount');
     expect(columns()).toEqual(['name', 'stage', 'amount']);
+    // The server lets a list read a sensitive field of the record type it is for.
+    expect(post).toHaveBeenCalledWith('/api/v1/admin/queries/describe', { sql_query: expect.stringContaining('amount'), entity_logical_name: 'e-deal' });
     await editor.save();
     expect(patch).toHaveBeenCalledWith('/api/v1/admin/queries/q1', { sql_query: expect.stringContaining('amount') });
     expect((saved()!['table_definition'] as { name: string }[]).map(column => column.name)).toEqual(['name', 'stage', 'amount']);

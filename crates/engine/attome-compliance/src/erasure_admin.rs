@@ -222,7 +222,7 @@ pub async fn do_erase_record(
         batch_id: None,
         event_name: Some("erasure".to_string()),
         event_comment: Some(format!(
-            "crypto-shredding key destroyed for {logicalname}/{record_id} (D-107)"
+            "crypto-shredding key destroyed for {logicalname}/{record_id}"
         )),
         // Deliberately empty: there is nothing left to encrypt (the key is
         // already destroyed above) and nothing to reveal — this event

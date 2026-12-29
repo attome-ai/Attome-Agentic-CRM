@@ -58,8 +58,8 @@
 //!
 //! **Query-backed metrics run through `query_exec` under the metric service
 //! principal (D-786, implementing D-522's Class B).** A snapshot reads the
-//! query's *current published version* (`sql_query_version`, "current
-//! = MAX(id) for this query_id") and executes exactly that version, pinned,
+//! query's *current published version* (`sql_query_version`: the newest one
+//! of this query_id) and executes exactly that version, pinned,
 //! through `attome_records::query_exec::execute_stored_query` — the same
 //! function `POST /api/v1/query/execute` and scheduled reports (D-440) use —
 //! under the `SecurityContext` of the metric service principal
@@ -1651,8 +1651,8 @@ async fn lineage_for_query(
          JOIN sql_query_version v ON v.id = m.query_version_id \
          JOIN entity_info e ON e.id = m.entity_ref \
          WHERE v.query_id = ANY($1) \
-           AND v.id = (SELECT MAX(id) FROM sql_query_version \
-                       WHERE query_id = v.query_id)",
+           AND v.id = (SELECT id FROM sql_query_version \
+                       WHERE query_id = v.query_id ORDER BY id DESC LIMIT 1)",
     )
     .bind(&query_ids)
     .fetch_all(db)

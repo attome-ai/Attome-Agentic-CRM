@@ -1,8 +1,8 @@
 {
   "author": "attome-platform",
-  "checksum": "sha256:d3acfe3843860b760e120e7f48cb2a2d1e16c79c878eebfbbcaee6043ea794c1",
+  "checksum": "sha256:9b9244a29f7f8f84233dec28cdee5a484a09676332a379210f50c4b4ebb4cbf3",
   "closed_at": "2026-12-29T00:00:00Z",
-  "description": "The lists of activities, tickets, projects, people, knowledge and dashboards open with the columns people look for; the accounts the platform keeps for itself have a list of their own. The record an activity, a note, a risk or a decision is about is one field with a plain name, found by searching for it.",
+  "description": "The lists of activities, tickets, projects, people, knowledge and dashboards open with the columns people look for, and so do those of the service desk, the web portals and a project's work, which had none; the accounts the platform keeps for itself have a list of their own. The record an activity, a note, a risk or a decision is about is one field with a plain name, found by searching for it. Four rights and two roles say what they are for without internal numbers.",
   "format": "attome-changeset/v1",
   "id": "01a1ff00-0000-7f0c-8000-000000000098",
   "layer": "platform",
@@ -616,6 +616,528 @@
       "target": {
         "entity": "resource_allocation",
         "field": "regarding_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "description": "Plan and apply changesets, follow the changeset ledger, read and decide release-report items, read the rollout status and the caller's own approval requests. Never approves; reads no records.",
+          "key": "metadata.rollout",
+          "name": "Metadata Rollout"
+        }
+      },
+      "op": "ensure_privilege",
+      "phase": "expand",
+      "seq": 23,
+      "target": {
+        "privilege": "metadata.rollout"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "description": "Browse the data catalogue: the entities and attributes the holder may read, their lineage, usage and glossary terms. Shows no records.",
+          "key": "metadata.read",
+          "name": "Read Metadata"
+        }
+      },
+      "op": "ensure_privilege",
+      "phase": "expand",
+      "seq": 24,
+      "target": {
+        "privilege": "metadata.read"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "access_level": 0,
+          "description": "The fleet console's rollout credential on a customer server: only metadata.rollout. Held by the password-less attome-rollout user an S2S rollout client is bound to. An apply it requests on a production server still needs a human approver.",
+          "name": "Rollout operator"
+        }
+      },
+      "op": "upsert_role",
+      "phase": "expand",
+      "seq": 25,
+      "target": {
+        "role": "Rollout operator"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "description": "S2S clients only: sign a portal's users in with a password and create accounts for free usernames, on portals with trusted_server_login on",
+          "key": "webportal.trusted_login",
+          "name": "Web Portal Trusted Login"
+        }
+      },
+      "op": "ensure_privilege",
+      "phase": "expand",
+      "seq": 26,
+      "target": {
+        "privilege": "webportal.trusted_login"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "description": "Lets metric snapshots run a stored query under the metric service principal. Put it on a stored query's required_privilege to make that query usable as a metric source; held by the 'Metric Service' role.",
+          "key": "attome_metric.snapshot",
+          "name": "Run as Metric Snapshot"
+        }
+      },
+      "op": "ensure_privilege",
+      "phase": "expand",
+      "seq": 27,
+      "target": {
+        "privilege": "attome_metric.snapshot"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "access_level": 3,
+          "description": "The metric service principal's only role: query-backed metric snapshots run under it, never under the viewer or the caller. Ships with attome_metric.snapshot only; grant read on each entity a metric query reads through the role-grant admin API. Never grant administrator rights: the principal refuses to run as an admin.",
+          "name": "Metric Service"
+        }
+      },
+      "op": "upsert_role",
+      "phase": "expand",
+      "seq": 28,
+      "target": {
+        "role": "Metric Service"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_work_request",
+          "entity_mappings": [],
+          "name": "Active Work Requests",
+          "required_privilege": "service_work_request.read",
+          "sql": "SELECT id, reference, title, requester_id, status, priority, offering_id, work_queue_ref FROM service_work_request WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 29,
+      "target": {
+        "entity": "service_work_request",
+        "query": "Active Work Requests"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_offering",
+          "entity_mappings": [],
+          "name": "Active Service Offerings",
+          "required_privilege": "service_offering.read",
+          "sql": "SELECT id, name, category_ref, default_queue_ref, default_priority, requires_approval, is_public FROM service_offering WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 30,
+      "target": {
+        "entity": "service_offering",
+        "query": "Active Service Offerings"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_offering_version",
+          "entity_mappings": [],
+          "name": "Active Offering Versions",
+          "required_privilege": "service_offering_version.read",
+          "sql": "SELECT id, offering_ref, version_number, published_at FROM service_offering_version WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 31,
+      "target": {
+        "entity": "service_offering_version",
+        "query": "Active Offering Versions"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_work_queue",
+          "entity_mappings": [],
+          "name": "Active Work Queues",
+          "required_privilege": "service_work_queue.read",
+          "sql": "SELECT id, name, lead_ref, distribution, capacity, escalate_after_minutes FROM service_work_queue WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 32,
+      "target": {
+        "entity": "service_work_queue",
+        "query": "Active Work Queues"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_work_queue_member",
+          "entity_mappings": [],
+          "name": "Active Work Queue Members",
+          "required_privilege": "service_work_queue_member.read",
+          "sql": "SELECT id, queue_ref, user_ref FROM service_work_queue_member WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 33,
+      "target": {
+        "entity": "service_work_queue_member",
+        "query": "Active Work Queue Members"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_sla_policy",
+          "entity_mappings": [],
+          "name": "Active SLA Policys",
+          "required_privilege": "service_sla_policy.read",
+          "sql": "SELECT id, name, severity, priority, resolution_target_minutes, warn_at_percent FROM service_sla_policy WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 34,
+      "target": {
+        "entity": "service_sla_policy",
+        "query": "Active SLA Policys"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_sla_clock",
+          "entity_mappings": [],
+          "name": "Active SLA Clocks",
+          "required_privilege": "service_sla_clock.read",
+          "sql": "SELECT id, ticket_ref, state, next_due_kind, next_due_at FROM service_sla_clock WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 35,
+      "target": {
+        "entity": "service_sla_clock",
+        "query": "Active SLA Clocks"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_sla_calculation",
+          "entity_mappings": [],
+          "name": "Active SLA Calculations",
+          "required_privilege": "service_sla_calculation.read",
+          "sql": "SELECT id, ticket_ref, calculation_type, outcome, start_at, result_due_at FROM service_sla_calculation WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 36,
+      "target": {
+        "entity": "service_sla_calculation",
+        "query": "Active SLA Calculations"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_escalation_rule",
+          "entity_mappings": [],
+          "name": "Active Escalation Rules",
+          "required_privilege": "service_escalation_rule.read",
+          "sql": "SELECT id, name, is_enabled FROM service_escalation_rule WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 37,
+      "target": {
+        "entity": "service_escalation_rule",
+        "query": "Active Escalation Rules"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_conversion_map",
+          "entity_mappings": [],
+          "name": "Active Conversion Maps",
+          "required_privilege": "service_conversion_map.read",
+          "sql": "SELECT id, name, offering_ref, target_entity, direct_create FROM service_conversion_map WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 38,
+      "target": {
+        "entity": "service_conversion_map",
+        "query": "Active Conversion Maps"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_order_guide",
+          "entity_mappings": [],
+          "name": "Active Order Guides",
+          "required_privilege": "service_order_guide.read",
+          "sql": "SELECT id, name FROM service_order_guide WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 39,
+      "target": {
+        "entity": "service_order_guide",
+        "query": "Active Order Guides"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_request_item",
+          "entity_mappings": [],
+          "name": "Active Request Items",
+          "required_privilege": "service_request_item.read",
+          "sql": "SELECT id, offering_ref, work_request_ref, quantity, status FROM service_request_item WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 40,
+      "target": {
+        "entity": "service_request_item",
+        "query": "Active Request Items"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_fulfilment_task",
+          "entity_mappings": [],
+          "name": "Active Fulfilment Tasks",
+          "required_privilege": "service_fulfilment_task.read",
+          "sql": "SELECT id, title, item_ref, assignee_id, status FROM service_fulfilment_task WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 41,
+      "target": {
+        "entity": "service_fulfilment_task",
+        "query": "Active Fulfilment Tasks"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_catalog",
+          "entity_mappings": [],
+          "name": "Active Service Catalogs",
+          "required_privilege": "service_catalog.read",
+          "sql": "SELECT id, name, description FROM service_catalog WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 42,
+      "target": {
+        "entity": "service_catalog",
+        "query": "Active Service Catalogs"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_category",
+          "entity_mappings": [],
+          "name": "Active Service Categories",
+          "required_privilege": "service_category.read",
+          "sql": "SELECT id, name, catalog_ref, parent_ref FROM service_category WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 43,
+      "target": {
+        "entity": "service_category",
+        "query": "Active Service Categories"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "webportal",
+          "entity_mappings": [],
+          "name": "Active Web Portals",
+          "required_privilege": "webportal.read",
+          "sql": "SELECT id, name, keyword, portal_type, owning_team_ref, mfa_policy, is_enabled FROM webportal WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 44,
+      "target": {
+        "entity": "webportal",
+        "query": "Active Web Portals"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "webportal_user",
+          "entity_mappings": [],
+          "name": "Active Web Portal Users",
+          "required_privilege": "webportal_user.read",
+          "sql": "SELECT id, name, username, email, webportal_ref, contact_ref, status FROM webportal_user WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 45,
+      "target": {
+        "entity": "webportal_user",
+        "query": "Active Web Portal Users"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "authentication_type",
+          "entity_mappings": [],
+          "name": "All Authentication Types",
+          "required_privilege": "authentication_type.read",
+          "sql": "SELECT id, name, description FROM authentication_type WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 46,
+      "target": {
+        "entity": "authentication_type",
+        "query": "All Authentication Types"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "project_work_item",
+          "entity_mappings": [],
+          "name": "Active Tasks",
+          "required_privilege": "project_work_item.read",
+          "sql": "SELECT id, name, project_id, owner_id, status, due_date, item_type FROM project_work_item WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 47,
+      "target": {
+        "entity": "project_work_item",
+        "query": "Active Tasks"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "project_timesheet",
+          "entity_mappings": [],
+          "name": "Active Timesheets",
+          "required_privilege": "project_timesheet.read",
+          "sql": "SELECT id, user_id, week_start_date, status, approved_by, approved_at FROM project_timesheet WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 48,
+      "target": {
+        "entity": "project_timesheet",
+        "query": "Active Timesheets"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "project_time_entry",
+          "entity_mappings": [],
+          "name": "Active Time Entries",
+          "required_privilege": "project_time_entry.read",
+          "sql": "SELECT id, user_id, work_item_id, entry_date, hours, is_billable FROM project_time_entry WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 49,
+      "target": {
+        "entity": "project_time_entry",
+        "query": "Active Time Entries"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "project_issue",
+          "entity_mappings": [],
+          "name": "Active Issues & Risks",
+          "required_privilege": "project_issue.read",
+          "sql": "SELECT id, title, project_id, issue_type, severity, status, owner_id FROM project_issue WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 50,
+      "target": {
+        "entity": "project_issue",
+        "query": "Active Issues & Risks"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "project_deliverable",
+          "entity_mappings": [],
+          "name": "Active Deliverables",
+          "required_privilege": "project_deliverable.read",
+          "sql": "SELECT id, name, project_id, status, due_date, invoice_amount FROM project_deliverable WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 51,
+      "target": {
+        "entity": "project_deliverable",
+        "query": "Active Deliverables"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "project_change_request",
+          "entity_mappings": [],
+          "name": "Active Change Requests",
+          "required_privilege": "project_change_request.read",
+          "sql": "SELECT id, title, project_id, status, signoff_status, requested_by FROM project_change_request WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 52,
+      "target": {
+        "entity": "project_change_request",
+        "query": "Active Change Requests"
       }
     }
   ],

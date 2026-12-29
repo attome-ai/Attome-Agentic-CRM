@@ -444,6 +444,9 @@ struct EntityMappingInfo {
 #[derive(Deserialize, ToSchema)]
 struct DescribeQueryBody {
     sql_query: String,
+    /// The entity the query is for, as in the body that saves it: a plain list
+    /// of its own fields may read its sensitive ones.
+    entity_logical_name: Option<Uuid>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -626,6 +629,40 @@ async fn fetch_current_entity_mappings(
 // ── Publish-time relation lint + version capture (P-stored-query-containment,
 // phases 1(b)/2, D-126) ─────────────────────────────────────────────────────
 
+/// The pool a query over `entity` is planned on: the one it will run on. That
+/// is the read-only role's, except for a plain list of the entity's own fields
+/// which that role could not answer
+/// ([`crate::query_exec::own_list_needs_runtime`]): a payout from a payment
+/// provider has nothing but sensitive fields, and a list of payouts shows each
+/// reader those they have a right to. The fields are read from the database,
+/// not from the registry, which does not know yet a type that the same
+/// installation created a moment ago.
+async fn planning_pool<'a>(
+    db: &'a DbPool,
+    db_readonly: &'a DbPool,
+    entity: Option<Uuid>,
+    sql_query: &str,
+) -> Result<&'a DbPool, AppError> {
+    let Some(entity) = entity else {
+        return Ok(db_readonly);
+    };
+    let fields: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT e.logicalname, a.logicalname FROM entity_info e \
+         LEFT JOIN attribute_info a ON a.entity_ref = e.id AND a.is_sensitive \
+              AND (a.is_active IS NULL OR a.is_active = true) \
+         WHERE e.id = $1 AND e.logicalname IS NOT NULL",
+    )
+    .bind(entity)
+    .fetch_all(db)
+    .await
+    .map_err(AppError::internal)?;
+    let own_list = fields.first().is_some_and(|(table, _)| {
+        let sensitive = fields.iter().filter_map(|(_, field)| field.as_deref());
+        crate::query_exec::own_list_needs_runtime(table, sensitive, sql_query)
+    });
+    Ok(if own_list { db } else { db_readonly })
+}
+
 /// Plans the candidate SQL on the **readonly** pool — the same identity
 /// `query/execute` runs stored queries under — so phase 1(a)'s per-table
 /// grants (migration 0046, `attome_metadata::provision::grant_readonly_select`)
@@ -698,8 +735,8 @@ fn reject_unsafe_single_entity_join(
 
 /// AA14-T9: the planner's view of reading every row stored query `query_id`
 /// matches, on this deployment's data as it is now: the plan's total cost and
-/// its estimated rows. Nothing runs (`EXPLAIN` without `ANALYZE`, on the
-/// read-only pool, as the publish lint plans it). `None` for a query that is
+/// its estimated rows. Nothing runs (`EXPLAIN` without `ANALYZE`, on the pool
+/// the publish lint plans it on). `None` for a query that is
 /// not found, inactive, or has no SQL (a spec-only query is compiled and
 /// costed on every run).
 pub async fn full_read_estimate(
@@ -707,18 +744,22 @@ pub async fn full_read_estimate(
     db_readonly: &DbPool,
     query_id: Uuid,
 ) -> Result<Option<(f64, i64)>, AppError> {
-    let sql: Option<String> =
-        sqlx::query_scalar("SELECT sql_query FROM sql_query WHERE id = $1 AND is_active = true")
-            .bind(query_id)
-            .fetch_optional(db)
-            .await
-            .map_err(AppError::internal)?;
-    let Some(sql) = sql.filter(|s| !s.trim().is_empty()) else {
+    let query: Option<(Option<String>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT sql_query, entity_logical_name FROM sql_query WHERE id = $1 AND is_active = true",
+    )
+    .bind(query_id)
+    .fetch_optional(db)
+    .await
+    .map_err(AppError::internal)?;
+    let Some((Some(sql), entity)) = query else {
         return Ok(None);
     };
+    if sql.trim().is_empty() {
+        return Ok(None);
+    }
     let explain_sql = format!("EXPLAIN (FORMAT JSON) SELECT * FROM ({sql}) AS t");
     let plan: Value = sqlx::query_scalar(&explain_sql)
-        .fetch_one(db_readonly)
+        .fetch_one(planning_pool(db, db_readonly, entity, &sql).await?)
         .await
         .map_err(|e| AppError::Validation(format!("the view's query failed to plan: {e}")))?;
     let cost = plan
@@ -748,8 +789,9 @@ async fn lint_and_plan(
                 .is_some_and(|code| code == "42501");
             AppError::Validation(if denied {
                 "sql_query reads a sensitive field or a protected table, which a stored SQL \
-                 query may not do; leave that field out, or declare the query as a QuerySpec, \
-                 which checks each reader's right to the field"
+                 query may do only as a plain list of its own entity's fields, without \
+                 functions and other names; leave that field out, or declare the query as a \
+                 QuerySpec, which checks each reader's right to the field"
                     .into()
             } else {
                 format!("sql_query failed to plan: {e}")
@@ -982,9 +1024,9 @@ fn cost_has_drifted(previous: f64, current: f64) -> bool {
 }
 
 /// Re-runs the publish-time relation lint (`lint_and_plan`) for every
-/// currently active `sql_query` row, on the same readonly pool/identity
-/// `query/execute` itself runs under — so a revalidation that passes is a
-/// genuine guarantee, not just a self-report. Appends a fresh
+/// currently active `sql_query` row, on the pool `query/execute` itself runs
+/// it on ([`planning_pool`]) — so a revalidation that passes is a genuine
+/// guarantee, not just a self-report. Appends a fresh
 /// `sql_query_version` row only when the newly measured cost or
 /// relation set has actually drifted from the current version
 /// (`cost_has_drifted`); otherwise this run is a no-op for that query beyond
@@ -998,8 +1040,8 @@ pub async fn revalidate_all(
     db_readonly: &DbPool,
     db: &DbPool,
 ) -> Result<RevalidationSummary, AppError> {
-    let queries: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, sql_query FROM sql_query \
+    let queries: Vec<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, sql_query, entity_logical_name FROM sql_query \
          WHERE (is_active IS NULL OR is_active = true) AND sql_query IS NOT NULL \
            AND sql_query <> ''",
     )
@@ -1013,8 +1055,9 @@ pub async fn revalidate_all(
         failed: 0,
     };
 
-    for (query_id, sql_query) in queries {
-        let (cost_estimate, relations) = match lint_and_plan(db_readonly, &sql_query).await {
+    for (query_id, sql_query, entity) in queries {
+        let planner = planning_pool(db, db_readonly, entity, &sql_query).await?;
+        let (cost_estimate, relations) = match lint_and_plan(planner, &sql_query).await {
             Ok(result) => result,
             Err(e) => {
                 tracing::warn!(
@@ -1381,7 +1424,14 @@ async fn describe_query(
     // just provisioned an entity can otherwise `EXPLAIN` against a replica
     // that has not replayed the DDL yet and get a spurious "relation does not
     // exist" back.
-    let pool = state.base.readonly_query_pool(ctx.user_id).await;
+    let readonly = state.base.readonly_query_pool(ctx.user_id).await;
+    let pool = planning_pool(
+        &state.base.db,
+        readonly,
+        body.entity_logical_name,
+        sql_query,
+    )
+    .await?;
     lint_and_plan(pool, sql_query).await?;
     Ok(Json(describe_columns(pool, sql_query).await?))
 }
@@ -2201,14 +2251,16 @@ async fn publish_new_query(
         .base
         .readonly_query_pool(p.actor.unwrap_or(Uuid::nil()))
         .await;
+    let planner =
+        planning_pool(&state.base.db, readonly, p.entity_logical_name, p.sql_query).await?;
     let (cost_estimate, relations) =
-        plan_or_trust(readonly, p.sql_query, p.skip_containment_lint).await?;
+        plan_or_trust(planner, p.sql_query, p.skip_containment_lint).await?;
     reject_unsafe_single_entity_join(p.entity_logical_name, &relations)?;
 
     // M01 Core C-12: validated here, on the readonly pool, before the write
     // transaction below opens — see `validate_entity_mappings`'s doc comment.
     let entity_mappings =
-        validate_entity_mappings(readonly, p.sql_query, &relations, p.entity_mappings).await?;
+        validate_entity_mappings(planner, p.sql_query, &relations, p.entity_mappings).await?;
 
     // §11(d): the row insert, the version row, the entity-mapping rows, and
     // the audit event all land in one transaction — a failure at any step
@@ -2406,14 +2458,16 @@ async fn republish_query(
         .base
         .readonly_query_pool(p.actor.unwrap_or(Uuid::nil()))
         .await;
+    let planner =
+        planning_pool(&state.base.db, readonly, p.entity_logical_name, p.sql_query).await?;
     let (cost_estimate, relations) =
-        plan_or_trust(readonly, p.sql_query, p.skip_containment_lint).await?;
+        plan_or_trust(planner, p.sql_query, p.skip_containment_lint).await?;
     reject_unsafe_single_entity_join(p.entity_logical_name, &relations)?;
 
     // M01 Core C-12: validated here, on the readonly pool, before the write
     // transaction below opens — see `validate_entity_mappings`'s doc comment.
     let entity_mappings =
-        validate_entity_mappings(readonly, p.sql_query, &relations, p.entity_mappings).await?;
+        validate_entity_mappings(planner, p.sql_query, &relations, p.entity_mappings).await?;
 
     // §11(d): same transactional wrap as publish_new_query — the UPDATE, the
     // version row, the entity-mapping rows, and the audit event either all

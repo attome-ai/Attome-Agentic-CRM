@@ -44,8 +44,6 @@ export interface DealContact {
   influence?: string | null;
   attitude?: string | null;
   met_recently: boolean;
-  /** O7 relationship strength (0-100), only when the API returns it. */
-  strength?: number | null;
 }
 
 /** An "influences" link between two contacts on the deal. */
@@ -93,12 +91,17 @@ export class OrgChartService {
 
   /** Records that `from` influences `to`: a `record_relationship` row
    * through the generic entity API. */
-  addInfluence(from: string, to: string): Observable<unknown> {
+  addInfluence(from: string, to: string): Observable<{ id: string }> {
     return this.entities.create('record_relationship', {
       from_entity_name: 'contact', from_record_id: from,
       to_entity_name: 'contact', to_record_id: to,
       relationship_type: 'influences',
     });
+  }
+
+  /** Takes such a link back. */
+  removeInfluence(link: string): Observable<void> {
+    return this.entities.delete('record_relationship', link);
   }
 
   /**

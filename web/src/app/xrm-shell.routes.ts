@@ -72,7 +72,7 @@ export const xrmShellRoutes: Routes = [
               {
                 path: 'entities',
                 canActivate: [authGuard],
-                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.EntityManagerComponent),
+                loadComponent: () => import('@attome/xrm/core/admin/entity-metadata').then(m => m.EntityManagerComponent),
               },
               {
                 // Singular + `?id=`, matching the entity form convention this
@@ -84,7 +84,7 @@ export const xrmShellRoutes: Routes = [
                 path: 'entity',
                 // Without an id there is nothing to edit: the list picks one.
                 canActivate: [authGuard, needsId('/xrm/admin/entities')],
-                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.EntityEditorComponent),
+                loadComponent: () => import('@attome/xrm/core/admin/entity-metadata').then(m => m.EntityEditorComponent),
               },
               {
                 // Every entity's editor URL was `/xrm/admin/entities/:id` until
@@ -227,31 +227,31 @@ export const xrmShellRoutes: Routes = [
                 // T1-T1 — the Develop start screen.
                 path: 'develop',
                 providers: [provideLayerCatalog(
-                  () => import('@attome/xrm/core/admin').then(m => m.dataModelEn),
-                  () => import('@attome/xrm/core/admin').then(m => m.dataModelAr),
+                  () => import('@attome/xrm/core/admin/entity-metadata').then(m => m.dataModelEn),
+                  () => import('@attome/xrm/core/admin/entity-metadata').then(m => m.dataModelAr),
                 )],
                 canActivate: [authGuard, layerCatalogsReady],
-                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.DevelopStartComponent),
+                loadComponent: () => import('@attome/xrm/core/admin/entity-metadata').then(m => m.DevelopStartComponent),
               },
               {
                 // AD4-T2 — review and publish a whole draft app.
                 path: 'develop/review/:id',
                 providers: [provideLayerCatalog(
-                  () => import('@attome/xrm/core/admin').then(m => m.dataModelEn),
-                  () => import('@attome/xrm/core/admin').then(m => m.dataModelAr),
+                  () => import('@attome/xrm/core/admin/entity-metadata').then(m => m.dataModelEn),
+                  () => import('@attome/xrm/core/admin/entity-metadata').then(m => m.dataModelAr),
                 )],
                 canActivate: [authGuard, layerCatalogsReady],
-                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.AppReviewComponent),
+                loadComponent: () => import('@attome/xrm/core/admin/entity-metadata').then(m => m.AppReviewComponent),
               },
               {
                 // A1-T14 — the data model as a diagram.
                 path: 'data-model',
                 providers: [provideLayerCatalog(
-                  () => import('@attome/xrm/core/admin').then(m => m.dataModelEn),
-                  () => import('@attome/xrm/core/admin').then(m => m.dataModelAr),
+                  () => import('@attome/xrm/core/admin/entity-metadata').then(m => m.dataModelEn),
+                  () => import('@attome/xrm/core/admin/entity-metadata').then(m => m.dataModelAr),
                 )],
                 canActivate: [authGuard, layerCatalogsReady],
-                loadComponent: () => import('@attome/xrm/core/admin').then(m => m.DataModelDiagramComponent),
+                loadComponent: () => import('@attome/xrm/core/admin/entity-metadata').then(m => m.DataModelDiagramComponent),
               },
               {
                 // D-432 / M13 — the duplicate-candidate steward queue.

@@ -10,7 +10,7 @@
 .value { display: block; overflow: hidden; max-inline-size: 24rem; min-block-size: 1.25rem; text-overflow: ellipsis; }
 
 .grid td.pending { background: var(--color-warning-soft); }
-.grid td.active { outline: 2px solid var(--color-border-strong, var(--color-accent)); outline-offset: -2px; }
+.grid td.active { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .grid:focus-within td.active { outline-color: var(--color-accent); }
 .grid td.in-fill { outline: 1px dashed var(--color-accent); outline-offset: -2px; }
 .grid td.issue { box-shadow: inset 0 -2px 0 var(--color-danger); }

@@ -1505,6 +1505,111 @@ fn freshly_provisioned_entity_is_queryable_with_zero_manual_grants() {
     })
 }
 
+/// A list of an entity's own fields may name its sensitive ones. The read-only
+/// role is not granted those, so such a list is planned and run by the
+/// application's own role, in a transaction that cannot write, and each reader
+/// gets the fields they have a right to. Anything beyond a plain list stays
+/// with the read-only role, which refuses it when it is published.
+///
+/// Regression: a list with a sensitive field and an order answered 500
+/// ("Payouts with differences"), and none could be published, so an app that
+/// brings one ("Commission payouts") did not install.
+#[test]
+fn a_plain_list_of_its_own_sensitive_fields_is_published_and_runs() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let admin_cookie = seed_admin(&system).await;
+        let state = system.state().clone();
+        let db = state.base.db.clone();
+        let app = full_app(system);
+        let table = format!("secret_list_{}", Uuid::now_v7().simple());
+        let entity_id = create_entity(&app, &admin_cookie, &table).await;
+        create_text_field(&app, &admin_cookie, entity_id, "title").await;
+        let (status, created) = send_json(
+            &app,
+            "POST",
+            &format!("/api/v1/admin/entities/{entity_id}/fields"),
+            &admin_cookie,
+            serde_json::json!({
+                "logicalname": "secret", "name": "secret", "field_type": "text",
+                "max_length": 100, "is_sensitive": true,
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "sensitive field: {created:?}");
+
+        // Published before the registry knows the type, as an installation
+        // that creates both does.
+        let list = format!(
+            "SELECT id, title, secret FROM \"{table}\" WHERE is_active IS NOT FALSE ORDER BY secret DESC"
+        );
+        let own = |sql: &str| serde_json::json!({ "sql_query": sql, "entity_logical_name": entity_id, "required_privilege": format!("{table}.read") });
+        let (status, columns) = send_json(
+            &app,
+            "POST",
+            "/api/v1/admin/queries/describe",
+            &admin_cookie,
+            own(&list),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "describe: {columns:?}");
+        assert_eq!(columns[2]["name"], "secret", "{columns:?}");
+        let (status, published) = send_json(
+            &app,
+            "POST",
+            "/api/v1/admin/queries",
+            &admin_cookie,
+            own(&list),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "publish: {published:?}");
+
+        sync_registry(&state).await;
+        create_record(
+            &app,
+            &admin_cookie,
+            &table,
+            serde_json::json!({ "title": "one", "secret": "x" }),
+        )
+        .await;
+        let run = serde_json::json!({ "query_id": published["id"] });
+        let seen = execute_body(app.clone(), &admin_cookie, run.clone()).await;
+        assert_eq!(seen["data"]["records"][0]["secret"], "x", "{seen:?}");
+        let (_, reader_cookie, _) = seed_rls_reader(&db, &table).await;
+        let seen = execute_body(app.clone(), &reader_cookie, run).await;
+        assert_eq!(seen["data"]["records"][0]["title"], "one", "{seen:?}");
+        assert!(!seen.to_string().contains("\"x\""), "{seen:?}");
+
+        for beyond in [
+            format!("SELECT id, secret AS title FROM \"{table}\""),
+            format!("SELECT id, upper(secret) AS secret FROM \"{table}\""),
+            format!("SELECT id, secret, {table} FROM \"{table}\""),
+            format!("SELECT t.id, t.secret FROM \"{table}\" t JOIN user_account u ON true"),
+        ] {
+            let (status, refused) = send_json(
+                &app,
+                "POST",
+                "/api/v1/admin/queries",
+                &admin_cookie,
+                own(&beyond),
+            )
+            .await;
+            assert_eq!(
+                status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{beyond}: {refused:?}"
+            );
+            assert!(
+                refused.to_string().contains("sensitive field"),
+                "{refused:?}"
+            );
+        }
+        // Nor is it a list of nobody's own.
+        let (status, refused) = create_query_via_admin(app, &admin_cookie, &list).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused:?}");
+    })
+}
+
 /// Addendum §11(c) — `revalidate_all` immediately after a publish must be a
 /// no-op: the plan hasn't had a chance to drift yet, so it must count as
 /// `unchanged` and must not append a second `sql_query_version` row.

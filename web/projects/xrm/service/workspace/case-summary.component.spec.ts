@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { SdkService, LangService } from '@attome/base';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CaseSummaryComponent, summaryText } from './case-summary.component';
@@ -48,6 +48,19 @@ describe('CaseSummaryComponent (G1-T3)', () => {
     expect(el.querySelector('[data-testid="case-summary-text"]')?.textContent).toContain('Waiting on the customer.');
     (el.querySelector('[data-testid="case-summary-refresh"]') as HTMLButtonElement).click();
     expect(api.post).toHaveBeenCalledTimes(2);
+  });
+
+  // regression: an answer that came late showed one case's summary on the next.
+  it('drops the answer about the case before', () => {
+    const [first, second] = [new Subject<unknown>(), new Subject<unknown>()];
+    api.post.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const fixture = render();
+    fixture.componentRef.setInput('recordId', 't2');
+    fixture.detectChanges();
+    second.next({ status: 'completed', result: { summary: 'Printer fixed.' } });
+    first.next({ status: 'completed', result: { summary: 'Waiting on the customer.' } });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="case-summary-text"]')?.textContent).toBe('Printer fixed.');
   });
 
   it('shows nothing when AI is not available', () => {

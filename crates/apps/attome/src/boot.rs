@@ -37,7 +37,7 @@ use attome_server::AppState;
 // not compile, so no customer image can carry the console's code.
 #[cfg(all(feature = "fleet-console", not(debug_assertions)))]
 compile_error!(
-    "the `fleet-console` feature is for the developer's debug build only (D-792); build without it for release"
+    "the `fleet-console` feature is for the developer's debug build only; build without it for release"
 );
 
 // Path is relative to this crate's Cargo.toml (crates/server) — sqlx::migrate!
@@ -1741,7 +1741,7 @@ fn validate_operation_registries(config: &AppConfig) -> Result<(), Box<dyn std::
             return Err(format!(
                 "idempotency.mandatory_operations is missing {missing_mandatory:?} — every \
                  operation in attome_records::bulk::MANDATORY_TIER_OPERATIONS must be listed when \
-                 app.deployment_profile = \"production\" (D-327): a critical deployment must not \
+                 app.deployment_profile = \"production\": a critical deployment must not \
                  boot with an irreversible/retry-sensitive operation left unprotected by the \
                  durable idempotency tier"
             )

@@ -519,7 +519,7 @@ fn record(state: &EngineState, capability: Capability, outcome: ProbeOutcome, er
             enforcing = state.base.capabilities.is_enforced(),
             "capability UNAVAILABLE — operations that cannot durably complete without it \
              will be refused with 503 capability_unavailable while this lasts; this node's \
-             readiness and all other traffic are deliberately unaffected (D-167/D-344)",
+             readiness and all other traffic are deliberately unaffected",
         ),
         CapabilityState::Available => tracing::info!(
             capability = capability.as_str(),

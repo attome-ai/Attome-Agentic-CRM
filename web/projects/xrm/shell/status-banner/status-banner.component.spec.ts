@@ -1,5 +1,7 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SdkService, LangService } from '@attome/base';
+import { MenuService } from '@attome/xrm/core/admin/data';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +9,8 @@ import { OpsNotice, StatusBannerComponent, SystemStatus } from './status-banner.
 import { sdkFromApi } from '../../testing/sdk-from-api';
 
 describe('StatusBannerComponent (AB5-T9)', () => {
+  const url = signal('/xrm/account');
+
   function create(status: SystemStatus, notice: OpsNotice | null = null) {
     TestBed.configureTestingModule({
       imports: [StatusBannerComponent],
@@ -15,6 +19,7 @@ describe('StatusBannerComponent (AB5-T9)', () => {
           get: vi.fn((url: string) => of(url.includes('/ops/status/banner') ? notice : status)),
         }) },
         { provide: LangService, useValue: { translate: (k: string) => k } },
+        { provide: MenuService, useValue: { url } },
       ],
     });
     const fixture = TestBed.createComponent(StatusBannerComponent);
@@ -33,6 +38,25 @@ describe('StatusBannerComponent (AB5-T9)', () => {
   it('hides when nothing degraded', () => {
     const fixture = create({ read_only: false, degraded: [] });
     expect(fixture.nativeElement.querySelector('[data-status-banner]')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('says that AI does not answer on the pages of AI, and nowhere else', () => {
+    const fixture = create({ read_only: false, degraded: [{ feature: 'ai', message_key: 'systemStatus.ai' }] });
+    const shown = () => {
+      fixture.detectChanges();
+      return fixture.nativeElement.querySelector('[data-feature="ai"]') !== null;
+    };
+    expect(shown()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-status-banner]')).toBeNull();
+    for (const page of ['/xrm/ai/spend', '/xrm/ai/sessions?of=me', '/xrm/model/agents']) {
+      url.set(page);
+      expect(shown()).toBe(true);
+    }
+    for (const page of ['/xrm/aircraft', '/xrm/model/pages']) {
+      url.set(page);
+      expect(shown()).toBe(false);
+    }
     fixture.destroy();
   });
 

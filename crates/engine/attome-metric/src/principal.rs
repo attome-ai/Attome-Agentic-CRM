@@ -210,7 +210,7 @@ async fn ensure(state: &EngineState, trigger: Trigger) -> Result<(), PrincipalEr
     )
     .named("metric.service_principal.provisioned")
     .comment(format!(
-        "metric service principal provisioned and granted the '{METRIC_ROLE_NAME}' role (D-786)"
+        "metric service principal provisioned and granted the '{METRIC_ROLE_NAME}' role"
     ))
     .source(trigger.source);
     let mut tx = SecurityTx::begin(state, event).await?;

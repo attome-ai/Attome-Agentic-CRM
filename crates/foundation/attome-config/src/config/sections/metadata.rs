@@ -204,7 +204,7 @@ impl ChangesetsSection {
                 format!(
                     "must be \"project\" in this release, got {:?}: automatic changesets \
                      in the customer layer need the Phase 3 authoring rules, and platform or \
-                     product changes are always authored (D-785)",
+                     product changes are always authored",
                     self.auto_layer.as_str()
                 ),
             ));

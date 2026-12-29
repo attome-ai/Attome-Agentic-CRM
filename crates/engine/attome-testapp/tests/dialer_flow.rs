@@ -1,8 +1,9 @@
 //! D21-T13: the power dialer end to end on the throwaway database, with the
-//! fake telephone: a list built from three leads, a claim that passes over
-//! the one without consent and snoozes the one outside calling hours, a
-//! call, an outcome whose rule changes the lead's status, and the calling
-//! metric counting the call for the person who made it.
+//! fake telephone: a list built from four leads, a claim that passes over
+//! the one without consent and the one who withdrew it and snoozes the one
+//! outside calling hours, a call, an outcome whose rule changes the lead's
+//! status, and the calling metric counting the call for the person who made
+//! it.
 //!
 //! ```powershell
 //! .\scripts\run-integration-tests.ps1 -TestArgs "-p attome-testapp --test dialer_flow"
@@ -64,8 +65,8 @@ async fn lead(app: &TestApp, name: &str, phone: &str) -> Uuid {
     .unwrap()
 }
 
-/// Sales calls need consent; `granted` holds it.
-async fn consent(app: &TestApp, granted: &[Uuid]) {
+/// Sales calls need consent; `granted` hold it, `withdrawn` held it once.
+async fn consent(app: &TestApp, granted: &[Uuid], withdrawn: Uuid) {
     let existing: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM audit_consent_purpose WHERE key = 'sales_calls' AND is_active IS NOT FALSE \
          LIMIT 1",
@@ -83,14 +84,17 @@ async fn consent(app: &TestApp, granted: &[Uuid]) {
         .unwrap();
     }
     // Every sales_calls purpose, so the one a claim reads is covered.
-    for person in granted {
+    let given = granted.iter().map(|person| (*person, "granted"));
+    let changed_mind = [(withdrawn, "granted"), (withdrawn, "withdrawn")];
+    for (person, status) in given.chain(changed_mind) {
         sqlx::query(
             "INSERT INTO audit_consent (purpose_ref, regarding_entity, regarding_id, \
                  subject_reference, status, source, is_active, row_version) \
-             SELECT id, 'lead', $1, $1, 'granted', 'manual', true, 0 \
+             SELECT id, 'lead', $1, $1, $2, 'manual', true, 0 \
                FROM audit_consent_purpose WHERE key = 'sales_calls' AND is_active IS NOT FALSE",
         )
         .bind(person.to_string())
+        .bind(status)
         .execute(app.db())
         .await
         .unwrap();
@@ -122,6 +126,7 @@ struct Flow {
     list: Uuid,
     called: Uuid,
     no_consent: Uuid,
+    withdrawn: Uuid,
     out_of_hours: Uuid,
     skipped: Vec<(Uuid, SkipReason)>,
     member: Uuid,
@@ -132,9 +137,10 @@ async fn build_and_claim(app: &TestApp) -> Flow {
     install(app).await;
     calling_hours(app).await;
     let no_consent = lead(app, "No consent", "+966500000002").await;
+    let withdrawn = lead(app, "Changed their mind", "+966500000003").await;
     let out_of_hours = lead(app, "New York", "+12125550100").await;
     let called = lead(app, "Callable", "+966500000001").await;
-    consent(app, &[called, out_of_hours]).await;
+    consent(app, &[called, out_of_hours], withdrawn).await;
 
     let list: Uuid = sqlx::query_scalar(
         "INSERT INTO call_list (name, source_kind, is_active, row_version) \
@@ -159,7 +165,7 @@ async fn build_and_claim(app: &TestApp) -> Flow {
         .resolve_strict(app.admin.id)
         .await
         .unwrap();
-    let records = [no_consent, out_of_hours, called]
+    let records = [no_consent, withdrawn, out_of_hours, called]
         .into_iter()
         .map(|record_id| CallListRecord {
             entity: "lead".into(),
@@ -169,7 +175,7 @@ async fn build_and_claim(app: &TestApp) -> Flow {
     let stats = build_list(&app.state, &ctx, list, &SalesBuildListBody { records })
         .await
         .unwrap();
-    assert_eq!(stats.added, 3);
+    assert_eq!(stats.added, 4);
 
     let claimed = claim_next(&app.state, app.admin.id, list, now())
         .await
@@ -180,6 +186,7 @@ async fn build_and_claim(app: &TestApp) -> Flow {
         list,
         called,
         no_consent,
+        withdrawn,
         out_of_hours,
         skipped: claimed
             .skipped
@@ -212,11 +219,13 @@ fn power_dialer_full_flow() {
         };
         let flow = build_and_claim(&app).await;
 
-        let (_, status, reason) = member_of(&app, flow.list, flow.no_consent).await;
-        assert_eq!(
-            (status.as_str(), reason.as_deref()),
-            ("skipped", Some("no_consent"))
-        );
+        for person in [flow.no_consent, flow.withdrawn] {
+            let (_, status, reason) = member_of(&app, flow.list, person).await;
+            assert_eq!(
+                (status.as_str(), reason.as_deref()),
+                ("skipped", Some("no_consent"))
+            );
+        }
         let (_, status, reason) = member_of(&app, flow.list, flow.out_of_hours).await;
         assert_eq!(
             (status.as_str(), reason.as_deref()),
@@ -302,7 +311,7 @@ fn skipped_number_is_audited() {
             return;
         };
         let flow = build_and_claim(&app).await;
-        assert_eq!(flow.skipped.len(), 2, "{:?}", flow.skipped);
+        assert_eq!(flow.skipped.len(), 3, "{:?}", flow.skipped);
         assert!(
             flow.skipped
                 .iter()

@@ -1,123 +1,138 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { LangService } from '@attome/base';
-import { of } from 'rxjs';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CARD_W, OrgChartComponent, isUnder, layoutChart, matches } from './org-chart.component';
-import { OrgChart, OrgChartService, OrgNode } from './orgchart.service';
+import { openInTest } from '../../../testing/page';
+import { pageProviders } from '../../../testing/page-providers';
+import { OrgChartComponent } from './org-chart.component';
+import { type OrgChart, OrgChartService, type OrgNode } from './orgchart.service';
 
-const person = (id: string, name: string, children: OrgNode[] = []): OrgNode => ({
-  id, full_name: name, job_title: null, department: null, department_ar: null,
-  is_former_employee: false, children, collapsed_children: null,
-});
+const person = (id: string, name: string, children: OrgNode[] = []): OrgNode => ({ id, full_name: name, is_former_employee: false, children });
+const card = (id: string) => `[data-testid="person"][data-id="${id}"]`;
+const by = (id: string) => `[data-testid="${id}"]`;
 
-const ceo = (): OrgNode => person('ceo', 'Ceo', [person('a', 'Amal'), person('b', 'Badr')]);
-
-describe('org chart layout (D23-T11)', () => {
-  it('centres a manager over the reports', () => {
-    const { cards, connectors, width } = layoutChart([ceo()], false);
-    const at = (id: string) => cards.find(c => c.node.id === id)!;
-    expect(at('a').x).toBeLessThan(at('b').x);
-    expect(at('ceo').x).toBe((at('a').x + at('b').x) / 2);
-    expect(at('a').y).toBeGreaterThan(at('ceo').y);
-    expect(connectors.map(c => c.to)).toEqual(['a', 'b']);
-    expect(width).toBe(2 * CARD_W + 24);
-  });
-
-  it('tree mirrors in right to left', () => {
-    const ltr = layoutChart([ceo()], false);
-    const rtl = layoutChart([ceo()], true);
-    const x = (l: typeof ltr, id: string) => l.cards.find(c => c.node.id === id)!.x;
-    // The first report is on the right in Arabic.
-    expect(x(rtl, 'a')).toBeGreaterThan(x(rtl, 'b'));
-    expect(x(rtl, 'a')).toBe(ltr.width - x(ltr, 'a') - CARD_W);
-    expect(x(rtl, 'ceo')).toBe(x(ltr, 'ceo'));
-  });
-
-  it('finds people and refuses a loop', () => {
-    expect(matches(person('x', 'Huda Saleh'), 'huda')).toBe(true);
-    expect(matches(person('x', 'Huda Saleh'), '')).toBe(false);
-    expect(isUnder([ceo()], 'ceo', 'b')).toBe(true);
-    expect(isUnder([ceo()], 'a', 'b')).toBe(false);
-  });
-});
-
-describe('OrgChartComponent (D23-T11)', () => {
+describe('OrgChartComponent', () => {
   const service = { chart: vi.fn(), setManager: vi.fn() };
-  const current = signal<'en' | 'ar'>('en');
-  const chart: OrgChart = { roots: [ceo()], unplaced: [person('u', 'Unplaced')], companies: [{ id: 'acc', name: 'Acme' }] };
+  let rights: string[];
+  let chart: OrgChart;
 
   beforeEach(() => {
     vi.resetAllMocks();
-    current.set('en');
-    service.chart.mockReturnValue(of(chart));
-    service.setManager.mockImplementation((contact: string) => of({
-      contact_id: contact, row_version: 2, previous_manager_id: contact === 'a' ? 'ceo' : 'b',
-    }));
+    rights = ['contact.update', 'contact.create'];
+    chart = {
+      roots: [person('ceo', 'Ceo', [person('a', 'Amal'), person('b', 'Badr')]), person('new', 'Nora')],
+      unplaced: [person('u', 'Umar')], companies: [{ id: 'acc', name: 'Acme' }],
+    };
+    service.chart.mockImplementation(() => of(chart));
+    service.setManager.mockReturnValue(of({ contact_id: 'a', row_version: 2, previous_manager_id: 'ceo' }));
     TestBed.configureTestingModule({
-      imports: [OrgChartComponent],
       providers: [
-        provideRouter([]),
+        ...pageProviders({}),
         { provide: OrgChartService, useValue: service },
-        {
-          provide: LangService,
-          useValue: {
-            translate: (k: string) => k, current, errorText: () => 'failed',
-            isRtl: () => current() === 'ar',
-          },
-        },
+        { provide: AccessService, useValue: { ready: () => of(undefined), hasPrivilege: (right: string) => rights.includes(right) } },
       ],
     });
   });
 
-  function render() {
-    const fixture = TestBed.createComponent(OrgChartComponent);
-    fixture.componentRef.setInput('id', 'acc');
-    fixture.detectChanges();
-    TestBed.flushEffects();
-    fixture.detectChanges();
-    return fixture;
-  }
+  const open = () => openInTest(OrgChartComponent, { id: 'acc' });
 
-  function card(root: HTMLElement, id: string): HTMLElement {
-    return root.querySelector(`[data-testid="oc-card"][data-id="${id}"]`) as HTMLElement;
-  }
-
-  it('drag sets manager and undo restores it', () => {
-    const fixture = render();
-    const root: HTMLElement = fixture.nativeElement;
+  it('draws who reports to whom, and below them who has no place', async () => {
+    const { page, text } = await open();
     expect(service.chart).toHaveBeenCalledWith('acc', false, []);
-    expect(root.querySelectorAll('[data-testid="oc-card"]').length).toBe(3);
+    expect([...page.querySelectorAll(`.plane ${by('person')}`)].map(one => one.getAttribute('data-id'))).toEqual(['ceo', 'a', 'b']);
+    expect(text(card('a'))).toContain('salesOrgChart.under Ceo');
+    expect(text(by('alone'))).toContain('Nora');
+    expect(text(`${card('u')} ${by('cut-off')}`)).toBe('salesOrgChart.hidden');
+    expect(page.querySelector('.page-crumb a')?.getAttribute('href')).toContain('/account/form?id=acc');
+  });
 
-    card(root, 'a').dispatchEvent(new Event('dragstart'));
-    card(root, 'b').dispatchEvent(new Event('drop'));
-    fixture.detectChanges();
+  it('gives a dropped person a new manager, and takes it back', async () => {
+    const { find, press, settle, text, has } = await open();
+    find(card('a')).dispatchEvent(new Event('dragstart'));
+    find(card('b')).dispatchEvent(new Event('drop'));
+    await settle();
     expect(service.setManager).toHaveBeenCalledWith('a', 'b');
-    expect(root.querySelector('[data-testid="oc-undo"]')?.textContent).toContain('Amal');
-
-    (root.querySelector('[data-testid="oc-undo-button"]') as HTMLButtonElement).click();
-    fixture.detectChanges();
+    expect(service.chart).toHaveBeenCalledTimes(2);
+    expect(text(by('moved'))).toContain('salesOrgChart.moved Amal Badr');
+    await press(by('undo'));
     expect(service.setManager).toHaveBeenLastCalledWith('a', 'ceo');
-    expect(root.querySelector('[data-testid="oc-undo"]')).toBeNull();
+    expect(has(by('moved'))).toBe(false);
   });
 
-  it('refuses a move under the person’s own report', () => {
-    const fixture = render();
-    const root: HTMLElement = fixture.nativeElement;
-    card(root, 'ceo').dispatchEvent(new Event('dragstart'));
-    card(root, 'a').dispatchEvent(new Event('drop'));
-    fixture.detectChanges();
+  it('does the same without a mouse, and offers nobody who is under the person', async () => {
+    const { page, press, text, has } = await open();
+    await press(`${card('ceo')} ${by('pick')}`);
+    expect(text(by('picking'))).toContain('salesOrgChart.choose Ceo');
+    expect([...page.querySelectorAll(by('take'))].map(one => one.closest(by('person'))?.getAttribute('data-id'))).toEqual(['new', 'u']);
+    await press(by('stop'));
+    expect(has(by('take'))).toBe(false);
+    await press(`${card('new')} ${by('pick')}`);
+    await press(`${card('b')} ${by('take')}`);
+    expect(service.setManager).toHaveBeenCalledWith('new', 'b');
+    await press(`${card('b')} ${by('pick')}`);
+    await press(by('nobody'));
+    expect(service.setManager).toHaveBeenLastCalledWith('b', null);
+    expect(text(by('moved'))).toContain('salesOrgChart.movedTop Badr');
+  });
+
+  it('refuses a circle, and says what the server refuses', async () => {
+    const { find, settle, text } = await open();
+    const drop = async (moved: string, onto: string) => {
+      find(card(moved)).dispatchEvent(new Event('dragstart'));
+      find(card(onto)).dispatchEvent(new Event('drop'));
+      await settle();
+    };
+    await drop('ceo', 'a');
     expect(service.setManager).not.toHaveBeenCalled();
-    expect(root.querySelector('[role="alert"]')?.textContent).toContain('salesOrgChart.loop');
+    expect(text('[role="alert"]')).toBe('salesOrgChart.loop');
+    service.setManager.mockReturnValue(throwError(() => ({ kind: 'validation' })));
+    await drop('a', 'b');
+    expect(text('[role="alert"]')).toBe('words for the error');
   });
 
-  it('mirrors in Arabic and lists the unplaced', () => {
-    current.set('ar');
-    const fixture = render();
-    const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelector('[data-testid="oc"]')?.getAttribute('dir')).toBe('rtl');
-    expect(root.querySelector('[data-testid="oc-unplaced"]')?.textContent).toContain('Unplaced');
+  it('counts who a search finds, opens a branch, and shows the whole group', async () => {
+    chart.roots[0].children[0].collapsed_children = 4;
+    const { press, type, text, page } = await open();
+    await type(by('find'), 'ba');
+    expect(text(by('hits'))).toBe('salesOrgChart.hits 1 1');
+    expect([...page.querySelectorAll('.found')].map(one => one.getAttribute('data-id'))).toEqual(['b']);
+    await press(by('open-branch'));
+    expect(service.chart).toHaveBeenLastCalledWith('acc', false, ['a']);
+    await press(by('group'));
+    expect(service.chart).toHaveBeenLastCalledWith('acc', true, ['a']);
+    await press(by('smaller'));
+    expect(text(by('zoom'))).toBe('90%');
+  });
+
+  it('changes nothing for somebody who may only read', async () => {
+    rights = [];
+    const { has, find } = await open();
+    expect([by('add-person'), by('pick')].map(has)).toEqual([false, false]);
+    expect(find(card('a')).getAttribute('draggable')).toBe('false');
+  });
+
+  it('says when nobody is there yet, when some are missing, and when it failed', async () => {
+    chart = { roots: [], unplaced: [], companies: [] };
+    const { fixture, text, has } = await open();
+    expect(text('base-message')).toContain('salesOrgChart.empty');
+    fixture.destroy();
+    chart = { roots: [person('ceo', 'Ceo')], unplaced: [], companies: [], next_cursor: 'x' };
+    const large = await open();
+    expect(large.has(by('partial'))).toBe(true);
+    large.fixture.destroy();
+    service.chart.mockReturnValueOnce(throwError(() => ({ kind: 'not_found' })));
+    const failed = await open();
+    expect(failed.text('base-message')).toContain('words for the error');
+    await failed.press('base-message button');
+    expect(failed.has(card('ceo'))).toBe(true);
+    expect(has(by('partial'))).toBe(false);
+  });
+
+  it('turns the cards round in Arabic, and leaves the plane as it is', async () => {
+    vi.spyOn(TestBed.inject(LangService), 'isRtl').mockReturnValue(true);
+    const { find } = await open();
+    expect([find('.plane').getAttribute('dir'), find(card('a')).getAttribute('dir')]).toEqual(['ltr', 'rtl']);
   });
 });

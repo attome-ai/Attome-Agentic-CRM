@@ -444,9 +444,9 @@ pub async fn set_default_query_display_column(
 /// How many attributes a widened list shows beside the record's name.
 const LIST_COLUMNS: usize = 5;
 
-/// A seeded list: its query, whether it lists live records, and the entity's
-/// id, logical name and primary name attribute.
-type SeededList = (Uuid, bool, Uuid, String, Option<String>);
+/// A seeded list: its query and the text of it, and the entity's id, logical
+/// name and primary name attribute.
+type SeededList = (Uuid, String, Uuid, String, Option<String>);
 
 /// One attribute a seeded list may show.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -485,10 +485,14 @@ fn list_rank(a: &ListAttribute) -> Option<u8> {
         "address",
     ];
     let name = a.logicalname.as_str();
-    if a.is_multi
-        || COMPANIONS.iter().any(|end| name.ends_with(end))
-        || PROSE.iter().any(|word| name.contains(word))
-    {
+    let kind = a
+        .kind
+        .and_then(FieldType::from_int)
+        .unwrap_or(FieldType::Text);
+    // The platform names its own links `owner_id`, `project_id`: a link is
+    // shown by the name of its record, so it is no companion.
+    let companion = kind != FieldType::Lookup && COMPANIONS.iter().any(|end| name.ends_with(end));
+    if a.is_multi || companion || PROSE.iter().any(|word| name.contains(word)) {
         return None;
     }
     let status = ["status", "stage", "state"]
@@ -497,11 +501,7 @@ fn list_rank(a: &ListAttribute) -> Option<u8> {
     let contact = ["email", "phone", "number", "code"]
         .iter()
         .any(|word| name.ends_with(word));
-    let rank = match a
-        .kind
-        .and_then(FieldType::from_int)
-        .unwrap_or(FieldType::Text)
-    {
+    let rank = match kind {
         FieldType::Choice if status => 0,
         FieldType::Text if contact => 2,
         FieldType::Lookup => 3,
@@ -554,25 +554,26 @@ fn list_columns(primary: Option<&str>, attributes: &[ListAttribute]) -> Vec<Stri
 /// no text at all. This runs after each changeset and at boot, which also
 /// repairs a deployment installed before it.
 ///
-/// Only a query still byte-identical to what this module seeded, on a row
-/// nobody customized, is rewritten; a list somebody chose the columns of
-/// never matches. Sensitive attributes are left out: a stored list runs as
-/// the read-only role, which cannot read them. Idempotent: a rewritten list
-/// no longer matches. Answers how many lists were rewritten.
+/// Only a query still byte-identical to what was seeded (by this module, or
+/// by a platform changeset, some of which leave the table name unquoted), on
+/// a row nobody customized, is rewritten; a list somebody chose the columns
+/// of never matches. Sensitive attributes are left out, as most readers would
+/// see them masked. Idempotent: a list that has its columns is left alone.
+/// Answers how many lists were rewritten.
 pub async fn widen_seeded_lists(db: &DbPool) -> Result<u64, AppError> {
     let lists: Vec<SeededList> = sqlx::query_as(
-        r#"SELECT q.id, q.sql_query LIKE '%is_active = true', e.id, e.logicalname,
-                  e.primary_name_attribute
+        r#"SELECT q.id, q.sql_query, e.id, e.logicalname, e.primary_name_attribute
              FROM sql_query q
              JOIN entity_info e ON e.id = q.entity_logical_name
              JOIN LATERAL (VALUES ('id'),
                                   ('id, "' || e.primary_name_attribute || '"')) c(cols) ON TRUE
+             JOIN LATERAL (VALUES ('"' || e.logicalname || '"'), (e.logicalname)) t(name) ON TRUE
              JOIN LATERAL (VALUES ('true'), ('false')) l(live) ON TRUE
             WHERE (q.is_active IS NULL OR q.is_active = true)
               AND (e.is_active IS NULL OR e.is_active = true)
               AND q.is_customized = false
-              AND q.sql_query = 'SELECT ' || c.cols || ' FROM "' || e.logicalname
-                                || '" WHERE is_active = ' || l.live"#,
+              AND q.sql_query = 'SELECT ' || c.cols || ' FROM ' || t.name
+                                || ' WHERE is_active = ' || l.live"#,
     )
     .fetch_all(db)
     .await
@@ -611,26 +612,18 @@ pub async fn widen_seeded_lists(db: &DbPool) -> Result<u64, AppError> {
     }
 
     let (mut ids, mut before, mut after) = (Vec::new(), Vec::new(), Vec::new());
-    for (query_id, live, entity_id, entity, primary) in &lists {
+    for (query_id, seeded, entity_id, entity, primary) in &lists {
         let Some(attributes) = by_entity.get(entity_id) else {
             continue;
         };
         let columns = list_columns(primary.as_deref(), attributes);
-        let shown = attributes
-            .iter()
-            .find(|a| Some(&a.logicalname) == primary.as_ref())
-            .map(|a| a.logicalname.as_str());
-        let sql = list_sql(entity, &columns, *live);
-        let seeded = [
-            seeded_view_sql(entity, None, *live),
-            seeded_view_sql(entity, shown, *live),
-        ];
-        if columns.is_empty() || seeded[1] == sql {
+        let sql = list_sql(entity, &columns, seeded.ends_with("true"));
+        if columns.is_empty() || *seeded == sql {
             continue;
         }
         reject_unsafe_default_query_sql(&sql)?;
         ids.push(*query_id);
-        before.push(seeded.join("\n"));
+        before.push(seeded.as_str());
         after.push(sql);
     }
     // The old text is checked again in the write, so a list customized since
@@ -638,8 +631,7 @@ pub async fn widen_seeded_lists(db: &DbPool) -> Result<u64, AppError> {
     let written = sqlx::query(
         "UPDATE sql_query q SET sql_query = w.after \
            FROM unnest($1::uuid[], $2::text[], $3::text[]) AS w(id, before, after) \
-          WHERE q.id = w.id AND q.is_customized = false \
-            AND q.sql_query = ANY(string_to_array(w.before, E'\\n'))",
+          WHERE q.id = w.id AND q.is_customized = false AND q.sql_query = w.before",
     )
     .bind(&ids)
     .bind(&before)
@@ -773,7 +765,7 @@ pub fn reject_unsafe_default_query_sql(sql_query: &str) -> Result<(), AppError> 
     if upper.contains(" ORDER BY ") {
         return Err(AppError::internal(format!(
             "ensure_default_query/set_default_query_display_column: sql_query must not carry its own \
-             ORDER BY (D-350) — query/execute wraps it as a subquery, which PostgreSQL then cannot \
+             ORDER BY — query/execute wraps it as a subquery, which PostgreSQL then cannot \
              flatten, so the sort runs over the whole relation before the outer LIMIT applies. Let the \
              caller's order_by/order_dir do the ordering outside the subquery: {sql_query}"
         )));
@@ -820,6 +812,16 @@ mod list_tests {
                 "currency"
             ]
         );
+    }
+
+    #[test]
+    fn a_link_is_shown_and_the_id_of_something_elsewhere_is_not() {
+        let task = [
+            attribute("name", FieldType::Text, true),
+            attribute("project_id", FieldType::Lookup, true),
+            attribute("external_id", FieldType::Text, false),
+        ];
+        assert_eq!(list_columns(Some("name"), &task), ["name", "project_id"]);
     }
 
     #[test]

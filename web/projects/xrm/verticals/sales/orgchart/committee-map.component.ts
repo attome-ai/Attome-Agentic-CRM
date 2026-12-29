@@ -1,255 +1,250 @@
-import {
-  ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { PageHeaderComponent } from '@attome/base/ui';
-import { entityFormRoute } from '@attome/xrm/core/entity';
-import { catchError, of } from 'rxjs';
+import { type ApiError, LangService, TranslatePipe } from '@attome/base';
+import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { entityFormRoute } from '@attome/xrm/core/entity/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
 
-import { CARD_H, CARD_W, ChartLayout, layoutChart } from './org-chart.component';
-import { CoverageGap, DealContact, DealMap, InfluenceLink, OrgChartService, OrgNode } from './orgchart.service';
+import { type DealContact, type DealMap, OrgChartService, type OrgNode } from './orgchart.service';
+import { influenceLines, layoutChart } from './people-chart';
 
-/** An "influences" line where the layout put both cards. */
-export interface InfluenceLine {
-  from: string;
-  to: string;
-  path: string;
-}
+/** The height of a card with roles, an attitude and an influence. */
+const TALL = 112;
+
+/** Somebody on the deal, with every part they play in it. */
+interface Member extends DealContact { roles: string[] }
 
 /**
- * The cards to lay out: the account's chart when the API sent one, else the
- * deal's contacts side by side. A deal contact missing from the chart is
- * added as its own root, so everyone on the committee has a card. Pure.
+ * Who to draw: everybody on the deal, under those of the account they report
+ * to. Somebody on the deal who is not on the account's chart stands alone. Pure.
  */
 export function committeeRoots(map: DealMap): OrgNode[] {
-  const roots = [...(map.chart?.roots ?? [])];
-  const onChart = new Set<string>();
-  const walk = (n: OrgNode) => { onChart.add(n.id); n.children.forEach(walk); };
-  roots.forEach(walk);
-  for (const c of map.contacts) {
-    if (onChart.has(c.contact_id)) continue;
-    onChart.add(c.contact_id);
-    roots.push({
-      id: c.contact_id, full_name: c.full_name, is_former_employee: false, children: [],
-    });
+  const wanted = new Set(map.contacts.map(one => one.contact_id));
+  const drawn = new Set<string>();
+  const keep = (person: OrgNode): OrgNode[] => {
+    const children = person.children.flatMap(keep);
+    if (!children.length && !wanted.has(person.id)) return [];
+    drawn.add(person.id);
+    return [{ ...person, children, collapsed_children: null }];
+  };
+  const roots = [...(map.chart?.roots ?? []), ...(map.chart?.unplaced ?? [])].flatMap(keep);
+  for (const one of map.contacts) {
+    if (drawn.has(one.contact_id)) continue;
+    drawn.add(one.contact_id);
+    roots.push({ id: one.contact_id, full_name: one.full_name, is_former_employee: false, children: [] });
   }
   return roots;
 }
 
-/** Dashed curves from one card's centre to another's, bowing away from the tree. Pure. */
-export function influenceLines(layout: ChartLayout, links: readonly InfluenceLink[]): InfluenceLine[] {
-  const at = new Map(layout.cards.map(c => [c.node.id, c]));
-  const lines: InfluenceLine[] = [];
-  for (const l of links) {
-    const a = at.get(l.from_contact);
-    const b = at.get(l.to_contact);
-    if (!a || !b) continue;
-    const x1 = a.x + CARD_W / 2;
-    const y1 = a.y + CARD_H / 2;
-    const x2 = b.x + CARD_W / 2;
-    const y2 = b.y + CARD_H / 2;
-    const bow = Math.max(24, Math.abs(x2 - x1) / 4);
-    const cx = (x1 + x2) / 2;
-    const cy = Math.min(y1, y2) - bow;
-    lines.push({ from: l.from_contact, to: l.to_contact, path: `M${x1},${y1} Q${cx},${cy} ${x2},${y2}` });
-  }
-  return lines;
-}
-
 /**
- * The buying-committee map on an opportunity (roadmap D23-T12): the
- * account's chart with each deal contact's role, influence and attitude as
- * badges, the "influences" links as dashed curves, and the coverage gaps
- * with an action each. Dragging a card's handle onto another card records
- * that the first influences the second (a `record_relationship` row through
- * the generic API). Influence and attitude come only through the Deal
- * Attitude field profile: the API leaves them out for anyone else and this
- * shows nothing in their place. O7 relationship strength shows only when the
- * API returns it.
+ * The buying committee of a deal: its people with the part each plays, whom
+ * they report to, who influences whom, and beside it what is missing, with a
+ * way to fill it. Dragging the arrow of one card onto another records that
+ * the first influences the second; pressing the arrow and then the other card
+ * does the same. How much influence people have and what they think of the
+ * deal comes only to those who may know: the server leaves it out for anyone
+ * else, and nothing stands in its place.
  */
 @Component({
   selector: 'xrm-sales-committee-map',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PageHeaderComponent, RouterLink, TranslatePipe],
+  imports: [MessageComponent, PageHeaderComponent, RouterLink, TranslatePipe],
+  host: { class: 'page-stack', '(keydown.escape)': 'picked.set(null)' },
   template: `
-    <section class="page-stack cm" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" aria-labelledby="cm-title" data-testid="cm">
-      <base-page-header [heading]="'salesCommittee.title' | translate" />
-      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
-      @if (linked()) { <p class="cm-note" role="status">{{ 'salesCommittee.linked' | translate }}</p> }
-
-      <div class="cm-body">
-        <div class="cm-canvas">
-          <!-- The layout mirrors x itself, so the drawing plane is always left to right. -->
-          <div class="cm-plane" dir="ltr" [style.--cm-w]="layout().width + 'px'" [style.--cm-h]="layout().height + 'px'">
-            <svg class="cm-lines" [attr.viewBox]="'0 0 ' + layout().width + ' ' + layout().height" aria-hidden="true">
-              @for (l of layout().connectors; track l.from + l.to) { <path class="cm-tree" [attr.d]="l.path" /> }
-              @for (l of lines(); track l.from + l.to) { <path class="cm-influence" data-testid="cm-influence" [attr.d]="l.path" /> }
-            </svg>
-            @for (c of layout().cards; track c.node.id) {
-              <article class="cm-card" data-testid="cm-card" [attr.data-id]="c.node.id"
-                       [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'"
-                       [class.cm-member]="!!member(c.node.id)" [class.cm-former]="c.node.is_former_employee"
-                       [style.--cm-x]="c.x + 'px'" [style.--cm-y]="c.y + 'px'"
-                       (dragover)="$event.preventDefault()" (drop)="dropOn($event, c.node.id)">
-                <strong>{{ c.node.full_name }}</strong>
-                @if (member(c.node.id); as m) {
-                  <span class="cm-badges">
-                    @if (m.role) { <span class="cm-badge" data-testid="cm-role">{{ label('roles', m.role) }}</span> }
-                    @if (m.influence) {
-                      <span class="cm-badge" data-testid="cm-influence-badge">{{ 'salesCommittee.influence' | translate }}: {{ label('influences', m.influence) }}</span>
-                    }
-                    @if (m.attitude) {
-                      <span class="cm-badge" [class]="'cm-badge cm-attitude-' + m.attitude" data-testid="cm-attitude">{{ label('attitudes', m.attitude) }}</span>
-                    }
-                    @if (m.strength !== null && m.strength !== undefined) {
-                      <span class="cm-badge" data-testid="cm-strength">{{ 'salesCommittee.strength' | translate }} <span dir="ltr">{{ m.strength }}</span></span>
-                    }
-                  </span>
-                  <button type="button" class="cm-handle" draggable="true" data-testid="cm-handle"
-                          [attr.aria-label]="'salesCommittee.linkFrom' | translate"
-                          (dragstart)="dragStart(c.node.id)">⋮</button>
+    <base-page-header [heading]="'salesCommittee.title' | translate" [lead]="'salesCommittee.lead' | translate" [crumb]="deal()" [crumbLink]="back()">
+      @if (mayAdd()) {
+        <a class="btn btn-primary" [routerLink]="role" [queryParams]="{ opportunity_ref: id() }" data-testid="add-person"><i class="las la-user-plus" aria-hidden="true"></i>{{ 'salesCommittee.add' | translate }}</a>
+      }
+    </base-page-header>
+    @if (refused(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
+    @if (picked(); as who) {
+      <div class="notice" role="status" data-testid="picking">
+        <i class="las la-hand-pointer" aria-hidden="true"></i><p>{{ 'salesCommittee.choose' | translate: { name: nameOf(who) } }}</p>
+        <button type="button" class="btn-sm" data-testid="stop" (click)="picked.set(null)">{{ 'common.cancel' | translate }}</button>
+      </div>
+    } @else if (made(); as link) {
+      <div class="notice" data-tone="good" role="status" data-testid="linked">
+        <i class="las la-check-circle" aria-hidden="true"></i><p>{{ link.text }}</p>
+        <button type="button" class="btn-sm" data-testid="undo" (click)="takeBack(link.id)">{{ 'salesCommittee.undo' | translate }}</button>
+      </div>
+    }
+    @if (found.value(); as map) {
+      <div class="with-aside">
+        <div>
+          @if (layout().cards.length) {
+            <div class="card canvas" [attr.aria-busy]="found.loading()">
+              <!-- The layout mirrors x itself, so the drawing plane is always left to right. -->
+              <div class="plane" dir="ltr" [style.--plane-w]="layout().width + 'px'" [style.--plane-h]="layout().height + 'px'" [style.--person-h]="layout().tall + 'px'">
+                <svg class="lines" [attr.viewBox]="'0 0 ' + layout().width + ' ' + layout().height" aria-hidden="true">
+                  <defs><marker id="influence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="head" d="M0,1 L9,5 L0,9 z" /></marker></defs>
+                  @for (line of layout().connectors; track line.from + line.to) { <path class="line" [attr.d]="line.path" /> }
+                  @for (line of lines(); track line.from + line.to) { <path class="influence" data-testid="influence" marker-end="url(#influence-arrow)" [attr.d]="line.path" /> }
+                </svg>
+                @for (card of layout().cards; track card.node.id) {
+                  <div class="placed" [style.--at-x]="card.x + 'px'" [style.--at-y]="card.y + 'px'">
+                    <article class="person" data-testid="person" [attr.data-id]="card.node.id" [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" [class.gone]="card.node.is_former_employee" [class.on-deal]="!!member(card.node.id)"
+                             (dragover)="$event.preventDefault()" (drop)="dropOn($event, card.node.id)">
+                      <a class="cell-link" [routerLink]="contact" [queryParams]="{ id: card.node.id }" dir="auto">{{ card.node.full_name || ('names.unnamed' | translate) }}</a>
+                      @if (card.node.job_title; as title) { <span class="muted" dir="auto">{{ title }}</span> }
+                      @if (card.lead; as lead) { <span class="sr-only">{{ 'salesOrgChart.under' | translate: { name: lead.full_name || ('names.unnamed' | translate) } }}</span> }
+                      @if (member(card.node.id); as one) {
+                        <span class="badges">
+                          @if (one.is_primary) { <span class="badge" data-tone="accent" data-part="main">{{ 'salesCommittee.main' | translate }}</span> }
+                          @for (part of one.roles; track part) { <span class="badge" data-part="role">{{ label('roles', part) }}</span> }
+                          @if (one.attitude; as is) { <span class="badge" data-part="attitude" [attr.data-tone]="tone(is)">{{ label('attitudes', is) }}</span> }
+                        </span>
+                        @if (one.influence; as is) { <span class="muted" data-part="influence">{{ label('influence', is) }}</span> }
+                        @if (mayTake(card.node.id)) {
+                          <button type="button" class="take" data-testid="take" [attr.aria-label]="nameOf(card.node.id)" (click)="link(picked(), card.node.id)"></button>
+                        } @else if (mayLink() && (!picked() || picked() === card.node.id)) {
+                          <button type="button" class="icon-btn pick" draggable="true" data-testid="pick" [attr.aria-pressed]="picked() === card.node.id" [title]="'salesCommittee.linkFrom' | translate"
+                                  [attr.aria-label]="'salesCommittee.linkOf' | translate: { name: nameOf(card.node.id) }" (dragstart)="dragged = card.node.id" (click)="picked.set(picked() ? null : card.node.id)"><i class="las la-share" aria-hidden="true"></i></button>
+                        }
+                      }
+                    </article>
+                  </div>
                 }
-              </article>
-            }
-          </div>
-        </div>
-
-        <aside class="cm-gaps" aria-labelledby="cm-gaps-title">
-          <h2 id="cm-gaps-title">{{ 'salesCommittee.gaps' | translate }}</h2>
-          @if (gaps().length === 0) {
-            <p class="muted" data-testid="cm-no-gaps">{{ 'salesCommittee.noGaps' | translate }}</p>
+              </div>
+            </div>
           } @else {
-            <ul data-testid="cm-gap-list">
-              @for (g of gaps(); track gapKey(g)) {
-                <li data-testid="cm-gap">
-                  @if (g.kind === 'missing_role') {
-                    <span>{{ 'salesCommittee.missingRole' | translate }}: <strong>{{ label('roles', g.role ?? '') }}</strong></span>
-                    <a [routerLink]="newRole" [queryParams]="{ opportunity_ref: id(), role: g.role }"
-                       data-testid="cm-add-role">{{ 'salesCommittee.addRole' | translate }}</a>
-                  } @else {
-                    <span>{{ 'salesCommittee.unmet' | translate }}: <strong>{{ nameOf(g.contact_id) }}</strong></span>
-                  }
+            <base-message kind="empty" icon="las la-users" [heading]="'salesCommittee.empty' | translate" [text]="'salesCommittee.emptyText' | translate" />
+          }
+        </div>
+        <aside><section class="card">
+          <h2>{{ 'salesCommittee.gaps' | translate }}</h2>
+          @if (map.gaps.length) {
+            <ul class="row-list" data-testid="gaps">
+              @for (gap of map.gaps; track $index) {
+                <li>
+                  @if (gap.kind === 'missing_role') {
+                    <span class="row-text">{{ 'salesCommittee.missingRole' | translate: { role: label('roles', gap.role ?? '') } }}</span>
+                    @if (mayAdd()) { <a class="btn-sm" [routerLink]="role" [queryParams]="{ opportunity_ref: id(), role: gap.role }" data-testid="fill">{{ 'salesCommittee.addRole' | translate }}</a> }
+                  } @else { <span class="row-text">{{ 'salesCommittee.unmet' | translate: { name: nameOf(gap.contact_id) } }}</span> }
                 </li>
               }
             </ul>
-          }
-        </aside>
+          } @else { <p class="muted" data-testid="no-gaps">{{ (map.required_roles.length ? 'salesCommittee.noGaps' : 'salesCommittee.noRules') | translate }}</p> }
+          @if (layout().cards.length) { <p class="hint">{{ 'salesCommittee.legend' | translate }}</p> }
+        </section></aside>
       </div>
-    </section>
+    } @else if (found.error(); as text) { <base-message kind="error" [text]="text" (retry)="turn.set(turn() + 1)" /> }
+    @else { <base-message kind="loading" /> }
   `,
-  styles: [`
-    .cm { display: grid; gap: .75rem; }
-    .cm-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem); gap: .75rem; }
-    @media (max-width: 48rem) { .cm-body { grid-template-columns: minmax(0, 1fr); } }
-    .cm-canvas { overflow: auto; border: 1px solid var(--color-border); border-radius: var(--radius); padding: .75rem; }
-    .cm-plane { position: relative; inline-size: var(--cm-w); block-size: var(--cm-h); }
-    .cm-lines { position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: var(--cm-w);
-                block-size: var(--cm-h); overflow: visible; }
-    .cm-lines path { fill: none; stroke-width: 1.5; }
-    .cm-tree { stroke: var(--color-border); }
-    .cm-influence { stroke: var(--color-primary); stroke-dasharray: 6 4; }
-    .cm-card { position: absolute; inset-block-start: var(--cm-y); inset-inline-start: var(--cm-x);
-               inline-size: 180px; min-block-size: 72px; box-sizing: border-box; padding: .375rem .5rem;
-               padding-inline-end: 1.5rem; display: grid; gap: 2px; font-size: var(--text-label); align-content: start;
-               background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius); }
-    .cm-card.cm-member { border-color: var(--color-primary); }
-    .cm-card.cm-former { opacity: .55; }
-    .cm-badges { display: flex; flex-wrap: wrap; gap: 2px; }
-    .cm-badge { font-size: var(--text-note); padding: 0 .375rem; border-radius: var(--radius-round); background: var(--color-bg-alt); }
-    .cm-attitude-champion, .cm-attitude-supporter { background: var(--color-success-soft); }
-    .cm-attitude-sceptic, .cm-attitude-blocker { background: var(--color-danger-soft); }
-    .cm-handle { position: absolute; inset-block-start: .25rem; inset-inline-end: .25rem; cursor: grab;
-                 border: none; background: none; padding: 0 .25rem; }
-    .cm-gaps ul { margin: 0; padding-inline-start: 1rem; display: grid; gap: .5rem; }
-    .cm-gaps li { display: grid; gap: 2px; }
-    .cm-error { color: var(--color-danger); }
-  `],
+  styleUrl: './people-chart.css',
+  styles: `
+    .person:not(.on-deal) { border-style: dashed; }
+    .badges { display: flex; flex-wrap: wrap; gap: .25rem; }
+  `,
 })
 export class CommitteeMapComponent {
   private readonly service = inject(OrgChartService);
+  private readonly names = inject(RecordNames);
+  private readonly access = inject(AccessService);
   protected readonly lang = inject(LangService);
-  protected readonly newRole = entityFormRoute('opportunity_contact_role');
+  protected readonly role = entityFormRoute('opportunity_contact_role');
+  protected readonly contact = entityFormRoute('contact');
 
   /** The opportunity (route parameter or host input). */
   readonly id = input.required<string>();
 
-  protected readonly map = signal<DealMap | null>(null);
-  protected readonly error = signal<string | null>(null);
-  protected readonly linked = signal(false);
-  private dragged: string | null = null;
+  protected readonly deal = computed(() => this.names.record('opportunity', this.id()));
+  protected readonly back = computed(() => `${entityFormRoute('opportunity').join('/')}?id=${this.id()}`);
+  protected readonly turn = signal(0);
+  protected readonly refused = signal<string | null>(null);
+  /** The link just recorded, to take it back. */
+  protected readonly made = signal<{ id: string; text: string } | null>(null);
+  /** Whose influence is being recorded, without a mouse. */
+  protected readonly picked = signal<string | null>(null);
+  protected dragged: string | null = null;
 
-  private readonly members = computed(
-    () => new Map((this.map()?.contacts ?? []).map(c => [c.contact_id, c])),
-  );
-  protected readonly layout = computed(() => {
-    const map = this.map();
-    return layoutChart(map ? committeeRoots(map) : [], this.lang.isRtl());
+  protected readonly mayAdd = computed(() => this.access.hasPrivilege('opportunity_contact_role.create'));
+  protected readonly mayLink = computed(() => this.members().size > 1 && this.access.hasPrivilege('record_relationship.create'));
+
+  protected readonly found = answerTo(() => ({ id: this.id(), turn: this.turn() }), ({ id }) => this.service.committeeMap(id));
+  private readonly members = computed(() => {
+    const members = new Map<string, Member>();
+    for (const one of this.found.value()?.contacts ?? []) {
+      const known = members.get(one.contact_id);
+      members.set(one.contact_id, {
+        ...one,
+        is_primary: one.is_primary || !!known?.is_primary,
+        influence: known?.influence ?? one.influence,
+        attitude: known?.attitude ?? one.attitude,
+        roles: [...new Set([...(known?.roles ?? []), ...(one.role ? [one.role] : [])])],
+      });
+    }
+    return members;
   });
-  protected readonly lines = computed(() => influenceLines(this.layout(), this.map()?.influences ?? []));
-  protected readonly gaps = computed(() => this.map()?.gaps ?? []);
+  protected readonly layout = computed(() => {
+    const map = this.found.value();
+    return layoutChart(map ? committeeRoots(map) : [], this.lang.isRtl(), TALL);
+  });
+  protected readonly lines = computed(() => influenceLines(this.layout(), this.found.value()?.influences ?? []));
 
   constructor() {
-    effect(() => {
-      const id = this.id();
-      untracked(() => this.load(id));
-    });
+    this.access.ready().subscribe();
   }
 
-  protected member(contact: string): DealContact | undefined {
+  protected member(contact: string): Member | undefined {
     return this.members().get(contact);
   }
 
   protected nameOf(contact: string | null | undefined): string {
-    return (contact && this.members().get(contact)?.full_name) || contact || '';
+    return (contact && this.member(contact)?.full_name) || this.lang.translate('names.unnamed');
   }
 
-  /** An option code's label (`roles`, `influences`, `attitudes`), falling
-   * back to the code for one the catalog lacks. */
-  protected label(group: string, code: string): string {
+  /** What an option is called; one of somebody's own goes by its code. */
+  protected label(group: 'roles' | 'attitudes' | 'influence', code: string): string {
     const key = `salesCommittee.${group}.${code}`;
     const label = this.lang.translate(key);
     return label === key ? code : label;
   }
 
-  protected gapKey(g: CoverageGap): string {
-    return `${g.kind}:${g.role ?? ''}:${g.contact_id ?? ''}`;
+  protected tone(attitude: string): 'good' | 'danger' | null {
+    if (attitude === 'champion' || attitude === 'supporter') return 'good';
+    return attitude === 'sceptic' || attitude === 'blocker' ? 'danger' : null;
   }
 
-  protected dragStart(contact: string): void {
-    this.dragged = contact;
+  /** Whether a link from the picked person to this one would be new. */
+  protected mayTake(contact: string): boolean {
+    return this.isNew(this.picked(), contact);
   }
 
   protected dropOn(event: Event, target: string): void {
     event.preventDefault();
     const from = this.dragged;
     this.dragged = null;
-    if (!from || from === target || !this.member(target)) return;
-    const known = (this.map()?.influences ?? []).some(l => l.from_contact === from && l.to_contact === target);
-    if (known) return;
-    this.error.set(null);
-    this.linked.set(false);
-    this.service.addInfluence(from, target).pipe(
-      catchError((e: unknown) => {
-        this.error.set(this.lang.errorText(e as ApiError));
-        return of(null);
-      }),
-    ).subscribe(answer => {
-      if (answer === null) return;
-      this.linked.set(true);
-      this.load(this.id());
+    this.link(from, target);
+  }
+
+  protected link(from: string | null, target: string): void {
+    this.picked.set(null);
+    if (!from || !this.isNew(from, target)) return;
+    const text = this.lang.translate('salesCommittee.linked', { name: this.nameOf(from), other: this.nameOf(target) });
+    this.refused.set(null);
+    this.made.set(null);
+    this.service.addInfluence(from, target).subscribe({
+      next: ({ id }) => {
+        this.made.set({ id, text });
+        this.turn.update(turn => turn + 1);
+      },
+      error: (e: ApiError) => this.refused.set(this.lang.errorText(e)),
     });
   }
 
-  private load(id: string): void {
-    this.service.committeeMap(id).pipe(
-      catchError((e: unknown) => {
-        this.error.set(this.lang.errorText(e as ApiError));
-        return of(null);
-      }),
-    ).subscribe(map => {
-      if (map) this.map.set(map);
+  protected takeBack(link: string): void {
+    this.made.set(null);
+    this.service.removeInfluence(link).subscribe({
+      next: () => this.turn.update(turn => turn + 1),
+      error: (e: ApiError) => this.refused.set(this.lang.errorText(e)),
     });
+  }
+
+  private isNew(from: string | null, target: string): boolean {
+    return !!from && from !== target && !!this.member(target)
+      && !this.found.value()?.influences.some(link => link.from_contact === from && link.to_contact === target);
   }
 }

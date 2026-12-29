@@ -131,8 +131,7 @@ impl FleetSection {
         };
         Some((
             field.into(),
-            "must be absent when app.deployment_profile = \"production\" — the fleet console \
-             (D-792) runs only on the developer's own debug build, and a production server must \
+            "must be absent when app.deployment_profile = \"production\" — the fleet console runs only on the developer's own debug build, and a production server must \
              never carry the fleet key or its settings; remove the `fleet` section"
                 .into(),
         ))

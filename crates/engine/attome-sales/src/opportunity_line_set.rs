@@ -118,11 +118,14 @@ struct Stored {
     recurring: bool,
 }
 
+/// Id, product, list price and kind.
+type StoredRow = (Uuid, Option<Uuid>, Option<String>, Option<String>);
+
 async fn stored_lines(
     tx: &mut attome_db::Tx<'_>,
     opportunity: Uuid,
 ) -> Result<HashMap<Uuid, Stored>, AppError> {
-    let rows: Vec<(Uuid, Option<Uuid>, Option<String>, Option<String>)> = sqlx::query_as(
+    let rows: Vec<StoredRow> = sqlx::query_as(
         "SELECT id, product_ref, list_price::text, line_kind FROM opportunity_line \
          WHERE opportunity_ref = $1 AND (is_active IS NULL OR is_active = true)",
     )

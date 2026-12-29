@@ -102,7 +102,7 @@ impl DeploymentSection {
             return Err((
                 "deployment.staff_hosts".into(),
                 "must be set when deployment.portal_hosts is: otherwise the staff API also \
-                 answers on portal hosts (D-585)"
+                 answers on portal hosts"
                     .into(),
             ));
         }
@@ -113,7 +113,7 @@ impl DeploymentSection {
         {
             return Err((
                 "deployment.portal_hosts".into(),
-                format!("{both:?} is also a staff host; the two sets must be disjoint (D-585)"),
+                format!("{both:?} is also a staff host; the two sets must be disjoint"),
             ));
         }
         for origin in allowed_origins {
@@ -124,7 +124,7 @@ impl DeploymentSection {
                     "cors.allowed_origins".into(),
                     format!(
                         "{origin:?} is a portal host; a portal origin must never be on the \
-                         staff CORS allow-list (D-585)"
+                         staff CORS allow-list"
                     ),
                 ));
             }

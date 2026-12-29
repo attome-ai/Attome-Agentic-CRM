@@ -1307,7 +1307,7 @@ impl AppConfig {
                 field: "database.ssl_mode".into(),
                 reason: format!(
                     "must be one of {VALID_SSL_MODES:?}, got {:?} — a typo here must never \
-                     silently fall back to plaintext (D-038)",
+                     silently fall back to plaintext",
                     self.database.ssl_mode
                 ),
             });
@@ -2039,7 +2039,7 @@ impl AppConfig {
                 field: "security.strict_privileged_authz".into(),
                 reason: "must be true when app.deployment_profile = \"production\" — false \
                          skips the fail-closed authz-epoch re-check ahead of the privileged/\
-                         admin-gated route bundles (D-116), so a just-revoked administrator \
+                         admin-gated route bundles, so a just-revoked administrator \
                          keeps performing privileged operations from a still-live L1 cache \
                          entry for the rest of the 60s TTL"
                     .into(),
@@ -2083,7 +2083,7 @@ impl AppConfig {
                          `XrmSecurityResolver::resolve` (xrm-security/src/cache.rs) skip the \
                          fail-closed authz-epoch re-check on ordinary (non-privileged-bundle) \
                          requests, reopening up to a 60s cross-node staleness window on a \
-                         revoked privilege/role/field-security grant (D-027/D-116)"
+                         revoked privilege/role/field-security grant"
                     .into(),
             });
         }
@@ -2135,8 +2135,7 @@ impl AppConfig {
                     "must be true when app.deployment_profile = \"production\" — false selects \
                          the pre-P1.13 synchronous audit append, which holds a per-organization \
                          advisory lock inside every mutation's own transaction and fails ordinary \
-                         concurrent saves with 409 Conflict once its retry budget runs out \
-                         (D-316). Deploy the `audit_chainer` process alongside the server; \
+                         concurrent saves with 409 Conflict once its retry budget runs out. Deploy the `audit_chainer` process alongside the server; \
                          without it, events stay durably captured in xrm_audit_ingest but are \
                          never chained, and the ingest backlog gate eventually refuses mutations"
                         .into(),
@@ -2161,7 +2160,7 @@ impl AppConfig {
                          a dedicated key) and leave erasure_enabled unset or true. Without it \
                          audit field values, snapshots, remarks, IP addresses and user agents \
                          are stored in plaintext and personal data in the ledger can never be \
-                         erased (D-540)"
+                         erased"
                     .into(),
             });
         }
@@ -2169,7 +2168,7 @@ impl AppConfig {
             return Err(ConfigError::Insecure {
                 field: "audit.erasure_key_encryption_key".into(),
                 reason: "must hold at least one key when app.deployment_profile = \
-                         \"production\" (D-540)"
+                         \"production\""
                     .into(),
             });
         }

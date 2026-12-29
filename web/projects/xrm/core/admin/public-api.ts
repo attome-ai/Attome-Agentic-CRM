@@ -21,8 +21,6 @@ export type {
   RuleRoleRef, RuleEditorWarning, RuleIssue, RuleValidateResponse, RuleTestRequest,
   RuleTestAudience, RuleTestResponse, BusinessRuleFilter, AudienceRoleOption,
 } from '@attome/xrm/core/admin/data';
-export { EntityManagerComponent }     from './entity-metadata/list/entity-manager/entity-manager.component';
-export { EntityEditorComponent }      from './entity-metadata/form/entity-editor/entity-editor.component';
 export { SidebarManagerComponent }    from './sidebar-manager/sidebar-manager.component';
 export { SystemSettingsComponent }    from './system-settings/system-settings.component';
 // Z1-T14: the secret inventory and the configuration history.
@@ -43,17 +41,3 @@ export { RulesManagerComponent }      from './rules-manager/rules-manager.compon
 export { businessRulesAr, businessRulesEn } from './rules-manager.i18n';
 // Y14-T4: this screen's own catalogue.
 export { duplicatesManagerAr, duplicatesManagerEn } from './duplicates-manager.i18n';
-// A1-T14: the data model as a diagram, with what uses a field before a change.
-export { DataModelDiagramComponent } from './entity-metadata/diagram/data-model-diagram.component';
-export { layoutDiagram } from './entity-metadata/diagram/layout';
-export type { Diagram, DiagramEdge, DiagramNode, DiagramRole } from './entity-metadata/diagram/layout';
-export { dataModelAr, dataModelEn } from './entity-metadata/diagram/data-model.i18n';
-// AD1-T2: a building agent's draft, accepted or rejected per item.
-export { DraftReviewComponent, acceptedCalls, layoutDraft } from './entity-metadata/diagram/draft-review.component';
-// T1-T1: the Develop start screen.
-export { DevelopStartComponent, openWorkspaces } from './develop/develop-start.component';
-export { openItems } from './develop/checklist';
-export { AppReviewComponent, draftEntities, groupOps, opKind } from './develop/app-review.component';
-// A1-T14 step 4: the designer's refactor dialog.
-export { RefactorDialogComponent } from './entity-metadata/diagram/refactor-dialog.component';
-export type { DraftCall, DraftResult, DraftStep } from './entity-metadata/diagram/draft-review.component';

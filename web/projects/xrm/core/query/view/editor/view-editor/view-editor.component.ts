@@ -221,7 +221,7 @@ export class ViewEditorComponent {
   private async plainParts(entity: string) {
     const schema = await firstValueFrom(this.entities.getSchema(entity));
     const sql = plainSelect(entity, schema.primary_name_attribute);
-    return { schema, query: null, sql, columns: matchColumns([], await firstValueFrom(this.queryApi.describeQuery(sql))), usual: false };
+    return { schema, query: null, sql, columns: matchColumns([], await firstValueFrom(this.queryApi.describeQuery(sql, schema.id))), usual: false };
   }
 
   /** The columns the server gives a view that names none. */
@@ -315,7 +315,7 @@ export class ViewEditorComponent {
 
   /** The SQL with this field in it, as the server accepts it; null when a person has to write it. */
   private async sqlWith(field: string): Promise<string | null> {
-    const returns = async (sql: string) => (await firstValueFrom(this.queryApi.describeQuery(sql))).some(one => one.name === field);
+    const returns = async (sql: string) => (await firstValueFrom(this.queryApi.describeQuery(sql, this.schema()?.id))).some(one => one.name === field);
     try {
       if (await returns(this.sql())) return this.sql();
       const next = withField(this.sql(), this.entity() ?? '', field);
@@ -378,7 +378,7 @@ export class ViewEditorComponent {
   }
 
   private async readColumns(): Promise<void> {
-    const returned = await firstValueFrom(this.queryApi.describeQuery(this.sql().trim()));
+    const returned = await firstValueFrom(this.queryApi.describeQuery(this.sql().trim(), this.schema()?.id));
     const keys = new Map(this.columns().map(column => [column.name, column.key]));
     this.arrange(matchColumns(this.columns(), returned).map(({ ...column }) => ({ ...column, key: keys.get(column.name) ?? nextKey++ })));
     this.unread = false;

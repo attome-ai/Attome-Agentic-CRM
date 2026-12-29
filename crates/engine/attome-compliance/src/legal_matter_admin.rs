@@ -206,7 +206,8 @@ async fn place_holds_batch(
              ) \
              RETURNING record_id \
          ) \
-         SELECT (SELECT max(id) FROM batch), (SELECT count(*) FROM batch)::bigint, \
+         SELECT (SELECT id FROM batch ORDER BY id DESC LIMIT 1), \
+                (SELECT count(*) FROM batch)::bigint, \
                 (SELECT count(*) FROM inserted)::bigint"
     );
 

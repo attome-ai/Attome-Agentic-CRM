@@ -117,7 +117,7 @@ pub fn descriptors() -> Vec<ActionDescriptor> {
         ),
         descriptor(
             AGENT_KILL,
-            "Permanently revoke an agent session (TODO-039). Not resumable — \
+            "Permanently revoke an agent session. Not resumable — \
              a killed session must be started fresh.",
         ),
     ]
