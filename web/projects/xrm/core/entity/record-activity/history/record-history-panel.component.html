@@ -1,81 +1,51 @@
-<ng-template #cell let-v>
-  @if (v.text === null) {
-    <span class="rh-empty">{{ 'recordHistory.emptyValue' | translate }}</span>
-  } @else if (v.isDate) {
-    <time [attr.datetime]="v.text">{{ v.text | moment }}</time>
-  } @else {
-    {{ v.text }}
-  }
-</ng-template>
-
-<section class="rh" data-testid="record-history">
-  @if (error()) {
-    <p class="rh-error" role="alert">{{ 'recordHistory.error' | translate }}</p>
-  }
-
-  @if (changes().length === 0 && !loading() && !error()) {
-    <p class="muted" data-testid="history-empty">{{ 'recordHistory.empty' | translate }}</p>
-  }
-
-  @for (change of changes(); track change.audit_id; let i = $index) {
-    <article class="rh-change" data-testid="history-change" [attr.data-group]="change.group_id"
-             [class.rh-continues]="continuesGroup(i)">
-      <header class="rh-head">
-        <span class="rh-op">{{ operationLabel(change) }}</span>
-        @if (groupLabel(change); as group) {
-          <span class="rh-group" data-testid="history-group">{{ group }}</span>
-        }
-        <span class="rh-by">
-          {{ 'recordHistory.by' | translate: { user: change.user_display_name || ('recordHistory.system' | translate) } }}
-        </span>
-        <time class="rh-when" [attr.datetime]="change.changed_on">
-          {{ change.changed_on | moment }}
-        </time>
-      </header>
-
-      @if (change.fields.length > 0) {
-        <table class="rh-fields">
-          <thead>
-            <tr>
-              <th scope="col">{{ 'recordHistory.field' | translate }}</th>
-              <th scope="col">{{ 'recordHistory.oldValue' | translate }}</th>
-              <th scope="col">{{ 'recordHistory.newValue' | translate }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (field of change.fields; track field.field_name) {
-              <tr [attr.data-field]="field.field_name" data-testid="history-field">
-                <th scope="row">{{ fieldLabel(field) }}</th>
-                @if (field.masked) {
-                  <td colspan="2" class="rh-masked" data-testid="history-masked">
-                    <i class="las la-lock" aria-hidden="true"></i>
-                    {{ 'recordHistory.masked' | translate }}
-                  </td>
-                } @else {
-                  @let oldV = value(field, 'old');
-                  @let newV = value(field, 'new');
-                  <td class="rh-old">
-                    <ng-container *ngTemplateOutlet="cell; context: { $implicit: oldV }" />
-                  </td>
-                  <td>
-                    <ng-container *ngTemplateOutlet="cell; context: { $implicit: newV }" />
-                  </td>
+<section class="page-stack" data-testid="record-history">
+  @if (saves().length) {
+    <div class="card">
+      <ol class="row-list">
+        @for (save of saves(); track save.change.audit_id) {
+          <li data-testid="history-change">
+            <span class="avatar" aria-hidden="true"><i [class]="icon(save)"></i></span>
+            <div class="row-text">
+              <span>{{ title(save) }}</span>
+              <span class="row-note">
+                @if (save.change.actor === 'user' && save.change.user_id) { <xrm-record-name [id]="save.change.user_id" [name]="save.change.user_display_name" /> }
+                @else { {{ save.change.user_display_name || ('recordHistory.actors.' + save.change.actor | translate) }} }
+                @if (way(save); as how) { · <span data-testid="history-group">{{ how }}</span> }
+                · <time [attr.datetime]="save.change.changed_on" [title]="save.change.changed_on | ago">{{ save.change.changed_on | moment }}</time>
+              </span>
+              @if (save.fields.length) {
+                <dl class="facts">
+                  @for (field of open().has(save.change.audit_id) ? save.fields : save.fields.slice(0, SHOWN); track field.field) {
+                    <dt [attr.data-field]="field.field">{{ field.name }}</dt>
+                    <dd data-testid="history-field">
+                      @if (field.masked) {
+                        <span class="muted" data-testid="history-masked"><i class="las la-lock" aria-hidden="true"></i> {{ 'recordHistory.masked' | translate }}</span>
+                      } @else {
+                        @if (field.from) { <del dir="auto">{{ field.from }}</del>&ngsp;<i class="las la-arrow-right flip-rtl" aria-hidden="true"></i>&ngsp;}
+                        @if (field.to) { <span dir="auto">{{ field.to }}</span> } @else { <span class="muted">{{ 'recordHistory.emptyValue' | translate }}</span> }
+                      }
+                    </dd>
+                  }
+                </dl>
+                @if (save.fields.length > SHOWN && !open().has(save.change.audit_id)) {
+                  <button type="button" class="btn-link" data-testid="history-all-fields" (click)="showAll(save.change.audit_id)">
+                    {{ 'recordHistory.allFields' | translate: { count: save.fields.length } }}
+                  </button>
                 }
-              </tr>
-            }
-          </tbody>
-        </table>
-      }
-    </article>
+              }
+            </div>
+          </li>
+        }
+      </ol>
+    </div>
   }
-
-  @if (loading()) {
-    <p class="rh-hint" aria-live="polite">
-      <i class="las la-spinner" aria-hidden="true"></i> {{ 'recordHistory.loading' | translate }}
-    </p>
+  @if (error(); as wrong) {
+    <base-message kind="error" [text]="wrong" (retry)="load()" />
+  } @else if (loading()) {
+    <base-message kind="loading" [rows]="saves().length ? 2 : 6" />
   } @else if (nextCursor()) {
-    <button type="button" class="btn btn-sm" (click)="loadMore()" data-testid="history-load-more">
-      {{ 'recordHistory.loadMore' | translate }}
-    </button>
+    <button type="button" class="btn more" data-testid="history-load-more" (click)="load()">{{ 'recordHistory.loadMore' | translate }}</button>
+  } @else if (!saves().length) {
+    <base-message kind="empty" icon="las la-history" data-testid="history-empty" [heading]="'recordHistory.empty' | translate" />
   }
 </section>

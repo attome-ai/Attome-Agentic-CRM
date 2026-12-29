@@ -2870,8 +2870,14 @@ export const xrmAr = {
     unpin: 'إلغاء التثبيت',
     reply: 'رد',
     gap: 'لا تواصل منذ {days} يومًا',
-    summaryLoading: 'جارٍ التلخيص…',
     citedEvents: 'الأحداث التي يستند إليها الملخص',
+    latest: 'آخر المستجدات', seeAll: 'عرض الكل',
+    changed: 'تغيّر: {fields}', changedMore: 'تغيّر: {fields} و{count} غيرها', moved: '{field}: {from} ← {to}',
+    noTitle: 'بلا عنوان',
+    agentChanged: '{count, plural, =0 {قرأ هذا السجل} one {أجرى تغييرًا واحدًا} two {أجرى تغييرين} few {أجرى # تغييرات} many {أجرى # تغييرًا} other {أجرى # تغيير}}',
+    visited: '{pages, plural, one {زار صفحة واحدة من الموقع، {time}} two {زار صفحتين من الموقع، {time}} few {زار # صفحات من الموقع، {time}} many {زار # صفحة من الموقع، {time}} other {زار # صفحة من الموقع، {time}}}',
+    one: { communication: 'رسالة', note: 'ملاحظة', activity: 'نشاط', decision: 'قرار', approval: 'موافقة', flow_run: 'سير عمل', agent_run: 'المساعد' },
+    actors: { person: 'شخص ما', agent: 'المساعد', flow: 'عبر سير عمل', system: 'تلقائيًا' },
   },
   // U6 (D-601) — انظر en.catalog.ts
   systemStatus: {
@@ -2893,18 +2899,14 @@ export const xrmAr = {
   recordTree: { path: 'الموقع في الشجرة' },
   recordHistory: {
     group_batch: 'استيراد أو تغيير جماعي', group_agent: 'تشغيل وكيل', group_run: 'تشغيل سير عمل',
-    by: 'بواسطة {user}',
     system: 'النظام',
-    field: 'الحقل',
-    oldValue: 'قبل',
-    newValue: 'بعد',
+    actors: {
+      user: 'شخص ما', agent: 'المساعد', system: 'تلقائيًا', portal_user: 'العميل', impersonation: 'مسؤول بصلاحيات هذا الشخص',
+    },
     emptyValue: '(فارغ)',
     masked: 'تم التغيير (القيمة مخفية)',
-    yes: 'نعم',
-    no: 'لا',
+    allFields: 'عرض كل الحقول ({count})',
     empty: 'لم تُسجَّل أي تغييرات لهذا السجل.',
-    error: 'تعذر تحميل سجل التغييرات.',
-    loading: 'جاري التحميل…',
     loadMore: 'تحميل المزيد',
     operations: {
       created: 'إنشاء', updated: 'تحديث', soft_deleted: 'حذف', hard_deleted: 'حذف نهائي',

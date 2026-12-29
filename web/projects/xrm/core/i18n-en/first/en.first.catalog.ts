@@ -418,8 +418,15 @@ export const xrmEnFirst = {
     unpin: 'Unpin',
     reply: 'Reply',
     gap: 'No contact for {days} days',
-    summaryLoading: 'Summarising…',
     citedEvents: 'Events the summary draws on',
+    // One entry in words (happenings.ts), and the "Latest" card beside a record.
+    latest: 'Latest', seeAll: 'View all',
+    changed: 'Changed: {fields}', changedMore: 'Changed: {fields} and {count} more', moved: '{field}: {from} → {to}',
+    noTitle: 'No subject',
+    agentChanged: '{count, plural, =0 {Read this record} one {Made 1 change} other {Made # changes}}',
+    visited: '{pages, plural, one {Visited 1 page of the website, {time}} other {Visited # pages of the website, {time}}}',
+    one: { communication: 'Message', note: 'Note', activity: 'Activity', decision: 'Decision', approval: 'Approval', flow_run: 'Flow', agent_run: 'Assistant' },
+    actors: { person: 'Somebody', agent: 'Assistant', flow: 'By a flow', system: 'Automatically' },
   },
   // U6 (D-601) — <xrm-record-history-panel>.
   systemStatus: {
@@ -441,18 +448,14 @@ export const xrmEnFirst = {
   recordTree: { path: 'Place in the tree' },
   recordHistory: {
     group_batch: 'Import or bulk change', group_agent: 'Agent run', group_run: 'Flow run',
-    by: 'by {user}',
     system: 'System',
-    field: 'Field',
-    oldValue: 'Before',
-    newValue: 'After',
+    actors: {
+      user: 'Somebody', agent: 'Assistant', system: 'Automatically', portal_user: 'The customer', impersonation: 'An administrator with this person’s access',
+    },
     emptyValue: '(empty)',
     masked: 'Changed (value hidden)',
-    yes: 'Yes',
-    no: 'No',
+    allFields: 'Show all {count} fields',
     empty: 'No changes have been recorded for this record.',
-    error: 'The change history could not be loaded.',
-    loading: 'Loading…',
     loadMore: 'Load more',
     operations: {
       created: 'Created', updated: 'Updated', soft_deleted: 'Deleted', hard_deleted: 'Permanently deleted',

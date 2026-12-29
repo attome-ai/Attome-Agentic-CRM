@@ -5,27 +5,14 @@ import { DOCUMENT } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Observable } from 'rxjs';
-import { DayPipe, LiveChannel, MomentPipe, TranslatePipe } from '@attome/base';
+import { DayPipe, LiveChannel, TranslatePipe } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
+import { HappeningComponent } from '../happening.component';
+import { withoutEchoes } from '../happenings';
 import {
   InlineActivity, RecordTimelineService, TIMELINE_KINDS, TimelineEntry, TimelineEntryKind, TimelineSummary,
   isPinned,
 } from './record-timeline.service';
-
-// Keyed by string so the B1-T1 kinds render before and after the API types
-// list them.
-const KIND_ICONS: Record<string, string> = {
-  audit_event:      'las la-pen',
-  state_transition: 'las la-sync',
-  communication:    'las la-envelope',
-  note:             'las la-sticky-note',
-  activity:         'las la-tasks',
-  decision:         'las la-gavel',
-  approval:         'las la-check-circle',
-  flow_run:         'las la-project-diagram',
-  agent_run:        'las la-robot',
-  web_visit:        'las la-globe',
-};
 
 /** Entries fetched per page. */
 export const TIMELINE_PAGE_SIZE = 25;
@@ -92,7 +79,7 @@ export type InlineForm = 'note' | 'call' | 'task' | null;
   selector: 'xrm-record-timeline-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DayPipe, FormsModule, MessageComponent, MomentPipe, TranslatePipe],
+  imports: [DayPipe, FormsModule, HappeningComponent, MessageComponent, TranslatePipe],
   styleUrls: ['./record-timeline-panel.component.css'],
   templateUrl: './record-timeline-panel.component.html',
 })
@@ -190,10 +177,6 @@ export class RecordTimelinePanelComponent {
           this.summaryLoading.set(false);
         },
       });
-  }
-
-  icon(kind: TimelineEntryKind): string {
-    return KIND_ICONS[kind] ?? 'las la-circle';
   }
 
   pinned(entry: TimelineEntry): boolean {
@@ -321,7 +304,7 @@ export class RecordTimelinePanelComponent {
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
         if (generation !== this.generation) return;
-        this.entries.update(list => [...list, ...page.items]);
+        this.entries.update(list => withoutEchoes([...list, ...page.items]));
         this.nextCursor.set(page.next_cursor ?? null);
         this.loading.set(false);
       },

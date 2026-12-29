@@ -8,8 +8,10 @@
 // the first time a Timeline or History tab is opened, so a form that never
 // opens them never downloads them.
 export { RecordTimelinePanelComponent, TIMELINE_PAGE_SIZE } from './timeline/record-timeline-panel.component';
-export { RecordHistoryPanelComponent, historyValue }      from './history/record-history-panel.component';
-export type { HistoryValue }                              from './history/record-history-panel.component';
+export { RecordHistoryPanelComponent, together }          from './history/record-history-panel.component';
+export { RecordLatestComponent }                          from './latest/record-latest.component';
+export { HappeningComponent }                             from './happening.component';
+export { Happenings, withoutEchoes }                      from './happenings';
 export { RecordTimelineService, TIMELINE_KINDS }          from './timeline/record-timeline.service';
 export type {
   RecordHistoryChange, RecordHistoryField, RecordHistoryPage, TimelineEntry, TimelineEntryKind,

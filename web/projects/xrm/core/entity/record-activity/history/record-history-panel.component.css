@@ -1,53 +1,5 @@
-.rh { display: flex; flex-direction: column; gap: 12px; }
-
-.rh-change {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.rh-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
-.rh-op { font-weight: 600; color: var(--color-text-primary); }
-.rh-by,
-.rh-when { font-size: var(--text-note); color: var(--color-text-secondary); }
-
-.rh-fields { width: 100%; border-collapse: collapse; font-size: var(--text-label); }
-
-.rh-fields th,
-.rh-fields td {
-  text-align: start;
-  padding: 4px 8px;
-  border-block-start: 1px solid var(--color-border);
-  vertical-align: top;
-  overflow-wrap: anywhere;
-}
-
-.rh-fields thead th {
-  border-block-start: none;
-  font-size: var(--text-note);
-  text-transform: uppercase;
-  letter-spacing: .03em;
-  color: var(--color-text-secondary);
-  font-weight: 600;
-}
-
-.rh-fields tbody th { font-weight: 500; color: var(--color-text-secondary); width: 30%; }
-.rh-old { text-decoration: line-through; color: var(--color-text-secondary); }
-.rh-empty { font-style: italic; color: var(--color-text-secondary); }
-.rh-masked { color: var(--color-text-secondary); }
-
-.rh-hint { margin: 0; font-size: var(--text-label); color: var(--color-text-secondary); }
-.rh-error { margin: 0; color: var(--color-danger); }
-
-/* B2-T1: the change set a change belongs to; consecutive changes of one set sit together. */
-.rh-group {
-  font-size: var(--text-note);
-  padding-inline: 6px;
-  border-radius: var(--radius-round);
-  border: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
-}
-.rh-continues { margin-block-start: -8px; border-start-start-radius: 0; border-start-end-radius: 0; }
+.row-list > li { align-items: flex-start; }
+.facts { margin-block-start: .5rem; }
+.btn-link { justify-self: start; }
+.more { justify-self: center; align-self: center; }
+del { color: var(--color-text-secondary); }

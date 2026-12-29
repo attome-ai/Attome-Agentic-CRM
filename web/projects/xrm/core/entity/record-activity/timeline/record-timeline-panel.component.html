@@ -1,167 +1,118 @@
-<section class="rt" data-testid="record-timeline">
+<section class="page-stack" data-testid="record-timeline">
   @if (summaryLoading()) {
     <base-message kind="loading" [rows]="2" />
   } @else if (summary(); as s) {
-    <div class="rt-digest" role="note" [attr.aria-label]="'recordTimeline.summaryTitle' | translate"
-         data-testid="timeline-summary">
-      <p class="rt-digest-text">{{ s.answer }}</p>
-      @if (s.citations.length) {
-        <div class="rt-cites" [attr.aria-label]="'recordTimeline.citedEvents' | translate">
-          @for (c of s.citations; track c.evidence) {
-            <button type="button" class="rt-cite" (click)="showEntry(c.source_id)"
-                    [attr.data-testid]="'timeline-cite-' + c.source_id">
-              {{ 'recordTimeline.kinds.' + c.kind | translate }} ·
-              {{ c.occurred_at | day }}
-            </button>
-          }
-        </div>
-      }
+    <div class="notice" data-tone="info" role="note" data-testid="timeline-summary" [attr.aria-label]="'recordTimeline.summaryTitle' | translate">
+      <i class="las la-magic" aria-hidden="true"></i>
+      <div>
+        <p class="summary" dir="auto">{{ s.answer }}</p>
+        @if (s.citations.length) {
+          <div class="btn-row-inline" role="group" [attr.aria-label]="'recordTimeline.citedEvents' | translate">
+            @for (c of s.citations; track c.evidence) {
+              <button type="button" class="btn-link" [attr.data-testid]="'timeline-cite-' + c.source_id" (click)="showEntry(c.source_id)">
+                {{ 'recordTimeline.kinds.' + c.kind | translate }}, {{ c.occurred_at | day }}
+              </button>
+            }
+          </div>
+        }
+      </div>
     </div>
   }
 
-  <div class="rt-actions" role="group" [attr.aria-label]="'recordTimeline.actionsLabel' | translate">
-    <button type="button" class="rt-chip" [class.rt-chip-on]="form() === 'note'"
-            [attr.aria-pressed]="form() === 'note'" (click)="openForm('note')" data-testid="timeline-add-note">
-      <i class="las la-sticky-note" aria-hidden="true"></i> {{ 'recordTimeline.addNote' | translate }}
-    </button>
-    <button type="button" class="rt-chip" [class.rt-chip-on]="form() === 'call'"
-            [attr.aria-pressed]="form() === 'call'" (click)="openForm('call')" data-testid="timeline-log-call">
-      <i class="las la-phone" aria-hidden="true"></i> {{ 'recordTimeline.logCall' | translate }}
-    </button>
-    <button type="button" class="rt-chip" [class.rt-chip-on]="form() === 'task'"
-            [attr.aria-pressed]="form() === 'task'" (click)="openForm('task')" data-testid="timeline-add-task">
-      <i class="las la-tasks" aria-hidden="true"></i> {{ 'recordTimeline.addTask' | translate }}
-    </button>
-    @if (fresh() > 0) {
-      <button type="button" class="btn-link" (click)="showFresh()" data-testid="timeline-fresh"
-              aria-live="polite">
-        {{ 'recordTimeline.fresh' | translate: { count: fresh() } }}
+  <div class="filter-bar">
+    <div class="prefix-tabs" role="group" [attr.aria-label]="'recordTimeline.filterLabel' | translate">
+      <button type="button" data-testid="timeline-chip-all" [attr.aria-pressed]="selected().size === 0" (click)="clearFilter()">{{ 'recordTimeline.all' | translate }}</button>
+      @for (kind of kinds; track kind) {
+        <button type="button" [attr.data-testid]="'timeline-chip-' + kind" [attr.aria-pressed]="isSelected(kind)" (click)="toggle(kind)">
+          {{ 'recordTimeline.kinds.' + kind | translate }}
+        </button>
+      }
+    </div>
+    <div class="btn-row-inline adds" role="group" [attr.aria-label]="'recordTimeline.actionsLabel' | translate">
+      <button type="button" class="btn btn-sm" data-testid="timeline-add-note" [attr.aria-expanded]="form() === 'note'" (click)="openForm('note')">
+        <i class="las la-sticky-note" aria-hidden="true"></i>{{ 'recordTimeline.addNote' | translate }}
       </button>
-    }
+      <button type="button" class="btn btn-sm" data-testid="timeline-log-call" [attr.aria-expanded]="form() === 'call'" (click)="openForm('call')">
+        <i class="las la-phone" aria-hidden="true"></i>{{ 'recordTimeline.logCall' | translate }}
+      </button>
+      <button type="button" class="btn btn-sm" data-testid="timeline-add-task" [attr.aria-expanded]="form() === 'task'" (click)="openForm('task')">
+        <i class="las la-tasks" aria-hidden="true"></i>{{ 'recordTimeline.addTask' | translate }}
+      </button>
+    </div>
   </div>
 
   @if (form(); as f) {
-    <form class="rt-form" (ngSubmit)="saveForm()" data-testid="timeline-form">
-      <label>
+    <form class="card field-stack" data-testid="timeline-form" (ngSubmit)="saveForm()">
+      <label class="field">
         <span>{{ 'recordTimeline.forms.' + f | translate }}</span>
-        <textarea name="text" [ngModel]="formText()" (ngModelChange)="formText.set($event)"
-                  data-testid="timeline-form-text"></textarea>
+        <textarea name="text" rows="3" dir="auto" data-testid="timeline-form-text" [ngModel]="formText()" (ngModelChange)="formText.set($event)"></textarea>
       </label>
       @if (f === 'task') {
-        <label>
+        <label class="field">
           <span>{{ 'recordTimeline.due' | translate }}</span>
-          <input type="date" name="due" [ngModel]="formDue()" (ngModelChange)="formDue.set($event)"
-                 data-testid="timeline-form-due" />
+          <input type="date" name="due" data-testid="timeline-form-due" [ngModel]="formDue()" (ngModelChange)="formDue.set($event)" />
         </label>
       }
-      <div class="rt-form-actions">
-        <button type="submit" class="btn-link" [disabled]="saving() || !formText().trim()"
-                data-testid="timeline-form-save">
-          {{ 'recordTimeline.save' | translate }}
-        </button>
-        <button type="button" class="btn-link" (click)="openForm(null)">
-          {{ 'recordTimeline.cancel' | translate }}
-        </button>
+      <div class="btn-row">
+        <button type="submit" class="btn-primary" data-testid="timeline-form-save" [disabled]="saving() || !formText().trim()">{{ 'recordTimeline.save' | translate }}</button>
+        <button type="button" class="btn" (click)="openForm(null)">{{ 'recordTimeline.cancel' | translate }}</button>
       </div>
     </form>
   }
-
   @if (actionError()) {
-    <p class="rt-error" role="alert" data-testid="timeline-action-error">{{ 'recordTimeline.actionError' | translate }}</p>
+    <p class="notice" data-tone="danger" role="alert" data-testid="timeline-action-error">
+      <i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'recordTimeline.actionError' | translate }}
+    </p>
   }
 
   @if (pinnedEntries().length) {
-    <div class="rt-pinned" data-testid="timeline-pinned">
-      <h4 class="rt-pinned-title">
-        <i class="las la-thumbtack" aria-hidden="true"></i> {{ 'recordTimeline.pinned' | translate }}
-      </h4>
-      <ol class="rt-list">
+    <section class="card" data-testid="timeline-pinned">
+      <h2><i class="las la-thumbtack" aria-hidden="true"></i> {{ 'recordTimeline.pinned' | translate }}</h2>
+      <ol class="row-list">
         @for (entry of pinnedEntries(); track entry.kind + ':' + entry.source_id) {
-          <li class="rt-item" [attr.data-kind]="entry.kind" data-testid="timeline-pinned-entry">
-            <span class="rt-icon" aria-hidden="true"><i [class]="icon(entry.kind)"></i></span>
-            <div class="rt-body">
-              <div class="rt-summary">{{ entry.summary }}</div>
-              <div class="rt-meta">
-                <span class="rt-kind">{{ 'recordTimeline.kinds.' + entry.kind | translate }}</span>
-                <time [attr.datetime]="entry.occurred_at">
-                  {{ entry.occurred_at | moment }}
-                </time>
-              </div>
-            </div>
+          <li [attr.data-kind]="entry.kind" data-testid="timeline-pinned-entry"><xrm-happening [entry]="entry" /></li>
+        }
+      </ol>
+    </section>
+  }
+
+  @if (fresh() > 0) {
+    <button type="button" class="btn fresh" data-testid="timeline-fresh" aria-live="polite" (click)="showFresh()">
+      <i class="las la-arrow-up" aria-hidden="true"></i>{{ 'recordTimeline.fresh' | translate: { count: fresh() } }}
+    </button>
+  }
+
+  @if (error()) {
+    <base-message kind="error" [text]="'recordTimeline.error' | translate" (retry)="reload()" />
+  } @else if (!entries().length && loading()) {
+    <base-message kind="loading" [rows]="6" />
+  } @else if (!entries().length) {
+    <base-message kind="empty" icon="las la-stream" data-testid="timeline-empty" [heading]="'recordTimeline.empty' | translate" />
+  } @else {
+    <div class="card">
+      <ol class="row-list">
+        @for (entry of entries(); track entry.kind + ':' + entry.source_id; let i = $index) {
+          @if (gaps().get(i); as days) {
+            <li class="gap" role="separator" data-testid="timeline-gap">{{ 'recordTimeline.gap' | translate: { days: days } }}</li>
+          }
+          <li data-testid="timeline-entry" [attr.data-kind]="entry.kind" [attr.id]="'tl-' + entry.source_id" [attr.aria-current]="highlighted() === entry.source_id ? 'true' : null">
+            <xrm-happening [entry]="entry" />
+            @if (entry.kind === 'communication') {
+              <button type="button" class="icon-btn" data-testid="timeline-reply" [attr.aria-label]="'recordTimeline.reply' | translate" [title]="'recordTimeline.reply' | translate" (click)="reply.emit(entry)">
+                <i class="las la-reply" aria-hidden="true"></i>
+              </button>
+            }
+            <button type="button" class="icon-btn" [attr.data-testid]="'timeline-pin-' + entry.source_id" [attr.aria-pressed]="pinned(entry)"
+                    [disabled]="pinning() === entry.kind + ':' + entry.source_id" [title]="(pinned(entry) ? 'recordTimeline.unpin' : 'recordTimeline.pin') | translate"
+                    [attr.aria-label]="(pinned(entry) ? 'recordTimeline.unpin' : 'recordTimeline.pin') | translate" (click)="togglePin(entry)">
+              <i class="las la-thumbtack" aria-hidden="true"></i>
+            </button>
           </li>
         }
       </ol>
     </div>
-  }
-
-  <div class="rt-chips" role="group" [attr.aria-label]="'recordTimeline.filterLabel' | translate">
-    <button type="button" class="rt-chip" [class.rt-chip-on]="selected().size === 0"
-            [attr.aria-pressed]="selected().size === 0" (click)="clearFilter()"
-            data-testid="timeline-chip-all">
-      {{ 'recordTimeline.all' | translate }}
-    </button>
-    @for (kind of kinds; track kind) {
-      <button type="button" class="rt-chip" [class.rt-chip-on]="isSelected(kind)"
-              [attr.aria-pressed]="isSelected(kind)" (click)="toggle(kind)"
-              [attr.data-testid]="'timeline-chip-' + kind">
-        <i [class]="icon(kind)" aria-hidden="true"></i>
-        {{ 'recordTimeline.kinds.' + kind | translate }}
-      </button>
+    @if (nextCursor()) {
+      <button type="button" class="btn more" data-testid="timeline-load-more" [disabled]="loading()" (click)="loadMore()">{{ (loading() ? 'recordTimeline.loading' : 'recordTimeline.loadMore') | translate }}</button>
     }
-  </div>
-
-  @if (error()) {
-    <p class="rt-error" role="alert">{{ 'recordTimeline.error' | translate }}</p>
-  }
-
-  @if (entries().length === 0 && !loading() && !error()) {
-    <p class="muted" data-testid="timeline-empty">{{ 'recordTimeline.empty' | translate }}</p>
-  }
-
-  <ol class="rt-list">
-    @for (entry of entries(); track entry.kind + ':' + entry.source_id; let i = $index) {
-      @if (gaps().get(i); as days) {
-        <li class="rt-gap" role="separator" data-testid="timeline-gap">
-          {{ 'recordTimeline.gap' | translate: { days: days } }}
-        </li>
-      }
-      <li class="rt-item" [attr.data-kind]="entry.kind" [attr.id]="'tl-' + entry.source_id"
-          [class.rt-item-cited]="highlighted() === entry.source_id" data-testid="timeline-entry">
-        <span class="rt-icon" aria-hidden="true"><i [class]="icon(entry.kind)"></i></span>
-        <div class="rt-body">
-          <div class="rt-summary">{{ entry.summary }}</div>
-          <div class="rt-meta">
-            <span class="rt-kind">{{ 'recordTimeline.kinds.' + entry.kind | translate }}</span>
-            <time [attr.datetime]="entry.occurred_at">
-              {{ entry.occurred_at | moment }}
-            </time>
-          </div>
-        </div>
-        <div class="rt-item-actions">
-          @if (entry.kind === 'communication') {
-            <button type="button" class="icon-btn" (click)="reply.emit(entry)"
-                    [attr.aria-label]="'recordTimeline.reply' | translate" data-testid="timeline-reply">
-              <i class="las la-paper-plane" aria-hidden="true"></i>
-            </button>
-          }
-          <button type="button" class="icon-btn" [class.rt-icon-btn-on]="pinned(entry)"
-                  [attr.aria-pressed]="pinned(entry)" [disabled]="pinning() === entry.kind + ':' + entry.source_id"
-                  [attr.aria-label]="(pinned(entry) ? 'recordTimeline.unpin' : 'recordTimeline.pin') | translate"
-                  (click)="togglePin(entry)" [attr.data-testid]="'timeline-pin-' + entry.source_id">
-            <i class="las la-thumbtack" aria-hidden="true"></i>
-          </button>
-        </div>
-      </li>
-    }
-  </ol>
-
-  @if (loading()) {
-    <p class="rt-hint" aria-live="polite">
-      <i class="las la-spinner" aria-hidden="true"></i> {{ 'recordTimeline.loading' | translate }}
-    </p>
-  } @else if (nextCursor()) {
-    <button type="button" class="btn-link" (click)="loadMore()" data-testid="timeline-load-more">
-      {{ 'recordTimeline.loadMore' | translate }}
-    </button>
   }
 </section>

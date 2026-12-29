@@ -13,7 +13,7 @@ function entry(id: string, kind: TimelineEntry['kind'], summary: string): Timeli
     source_entity: kind === 'note' ? 'note' : 'audit_header',
     source_id: id,
     summary,
-    detail: {},
+    detail: kind === 'audit_event' ? { operation: 'updated', changed_fields: ['name'] } : { title: summary, subject: summary },
     actor: null,
     actor_kind: 'person',
     run_id: null,
@@ -67,6 +67,7 @@ describe('RecordTimelinePanelComponent', () => {
     const el: HTMLElement = fixture.nativeElement;
     const items = el.querySelectorAll('[data-testid="timeline-entry"]');
     expect(items.length).toBe(2);
+    expect(items[0].textContent).toContain('recordTimeline.changed Name');
     expect(items[1].textContent).toContain('Note: hi');
     expect(el.querySelector('[data-testid="timeline-load-more"]')).toBeNull();
   });
@@ -123,8 +124,8 @@ describe('RecordTimelinePanelComponent', () => {
     expect(el.querySelector('[data-testid="timeline-summary"]')?.textContent).toContain('The discount was approved.');
     el.querySelector<HTMLButtonElement>('[data-testid="timeline-cite-a"]')!.click();
     fixture.detectChanges();
-    expect(el.querySelector('#tl-a')?.classList.contains('rt-item-cited')).toBe(true);
-    expect(el.querySelector('#tl-b')?.classList.contains('rt-item-cited')).toBe(false);
+    expect(el.querySelector('#tl-a')?.getAttribute('aria-current')).toBe('true');
+    expect(el.querySelector('#tl-b')?.hasAttribute('aria-current')).toBe(false);
   });
 
   it('shows no summary when there is none or AI is unavailable', () => {
@@ -133,7 +134,7 @@ describe('RecordTimelinePanelComponent', () => {
     const fixture = mount();
     const el: HTMLElement = fixture.nativeElement;
     expect(el.querySelector('[data-testid="timeline-summary"]')).toBeNull();
-    expect(el.querySelector('[data-testid="timeline-summary-loading"]')).toBeNull();
+    expect(el.querySelector('[data-testid="message-loading"]')).toBeNull();
     expect(el.querySelector('[role="alert"]')).toBeNull();
   });
 
