@@ -17,7 +17,7 @@ const PANELS: Readonly<Record<RecordTabId, () => Promise<Type<unknown>>>> = {
   sharing:        () => import('@attome/xrm/core/entity/sharing-panel').then(m => m.SharingPanelComponent),
   golden:         () => import('@attome/xrm/core/admin/governance/master-data').then(m => m.GoldenRecordPanelComponent),
   fulfilment:     () => import('@attome/xrm/fulfilment').then(m => m.OrderFulfilmentPanelComponent),
-  lines:          () => import('@attome/xrm/sales').then(m => m.LineGridComponent),
+  lines:          () => import('@attome/xrm/sales').then(m => m.DealLinesComponent),
   team:           () => import('@attome/xrm/sales').then(m => m.TeamPanelComponent),
   splits:         () => import('@attome/xrm/sales').then(m => m.SplitsPanelComponent),
   convert:        () => import('@attome/xrm/sales').then(m => m.LeadConvertComponent),

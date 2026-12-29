@@ -59,11 +59,8 @@ pub struct Totals {
 
 const HUNDRED: Decimal = Decimal::ONE_HUNDRED;
 
-fn round_once(value: Decimal, minor_units: u8) -> Decimal {
-    value.round_dp_with_strategy(
-        u32::from(minor_units),
-        RoundingStrategy::MidpointAwayFromZero,
-    )
+fn round_once(value: Decimal, minor_units: u32) -> Decimal {
+    value.round_dp_with_strategy(minor_units, RoundingStrategy::MidpointAwayFromZero)
 }
 
 /// Prices every line; `deal_discount_percent` applies after each line's own
@@ -71,7 +68,7 @@ fn round_once(value: Decimal, minor_units: u8) -> Decimal {
 pub fn price_lines(
     inputs: &[PriceInput],
     deal_discount_percent: Option<Decimal>,
-    minor_units: u8,
+    minor_units: u32,
 ) -> Vec<PricedLine> {
     inputs
         .iter()

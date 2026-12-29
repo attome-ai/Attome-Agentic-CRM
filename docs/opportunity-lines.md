@@ -29,9 +29,15 @@ split amounts are recalculated.
 - A line's product must be on the deal's price list, in the deal's currency; otherwise the call is
   refused with `422 product_not_on_price_list`. The list price always comes from the price list,
   never from the caller.
-- `GET /api/v1/sales/price-lists/{id}/products?q=&sku=&on=` is the product picker: the products a
-  line may use on a date, with their list price and quantity breaks, searched by name or SKU and
-  filtered by the caller's product record rules.
+- `GET /api/v1/sales/price-lists/{id}/products?q=&sku=&product=&on=` is the product picker: the products
+  a line may use on a date, with their list price and quantity breaks, filtered by the caller's product
+  record rules. `q` is a part of the name or the SKU, `sku` a whole SKU, and `product` asks for one.
+- `PUT /api/v1/sales/opportunities/{id}/lines` writes all lines at once, in the order they are sent, with
+  the deal's price list (`price_list_ref`; without it the deal keeps its own) and the discount on the whole
+  deal (`deal_discount_percent`): a line without an `id` is new, one that is not sent is removed, and what
+  a line leaves out is empty again. It is all written or, with one line that cannot be, nothing is, and the
+  answer names that line (`lines[2].product_ref`). A line that keeps its product keeps the list price it was
+  added with, also when the deal gets another price list.
 - `opportunity_line` is written only through these routes. Its `line_total` and `list_price`, and the
   deal's `has_lines`, `one_time_total`, `recurring_annual` and `total_contract_value`, are managed by
   the engine: an ordinary record update cannot set them.
@@ -44,13 +50,13 @@ last line leaves the amount as it was.
 
 ### The Lines tab
 
-An opportunity's form has a Lines tab (while `sales.opportunity_lines` is on). It lists the lines
-with quantity, list price, sales price, discount and line total; the total follows the typing at
-once, and a field is saved when it loses focus, after which the server's prices replace what was
-typed. Products are added by name from the deal's price list, and a line can be copied. Amounts show
-in the deal's currency with its minor units (three for KWD, BHD and OMR), and numbers stay left to
-right in Arabic. A unit cost column shows only when the server sends the cost to the person. Sync
-with the quote asks, when both sides changed, whether to keep the deal's lines or take the quote's.
+An opportunity's page has a Lines tab while `sales.opportunity_lines` is on. Whoever may change the
+deal types into it as into the lines of a quote: products by name from the deal's price list, which is
+chosen there too, quantity, price, discount, and the discount on the whole deal. The totals follow the
+typing, and Save writes all lines together. With `sales.recurring_lines` on, a line says whether it is
+paid once, monthly or yearly, and the yearly value and the value over the whole term stand below.
+Amounts have the decimals of the deal's currency (three for KWD, BHD and OMR). With `sales.quote_sync`
+on, a deal with a primary quote can take over the quote's lines, which replaces its own.
 
 ## Pricing order
 

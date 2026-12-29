@@ -9,14 +9,16 @@
 //! A line's product must be on the deal's price list, in the deal's
 //! currency (`422 product_not_on_price_list`); its list price comes from
 //! the price list, never the caller. `opportunity_line` is written only
-//! here.
+//! here and, all lines at once, in [`crate::opportunity_line_set`].
+
+use std::collections::HashMap;
 
 use attome_audit::AuditOperation;
 use attome_core::EngineState;
 use attome_security::RecordAction;
 use attome_server::authz::{Authorized, Privilege, PrivilegeKey};
 use attome_server::security::SecurityContext;
-use attome_types::{AppError, ErrorResponse, PaginatedResponse};
+use attome_types::{AppError, ErrorResponse, FieldError, PaginatedResponse};
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -41,17 +43,26 @@ impl PrivilegeKey for OpportunityRead {
 /// Most lines one page lists.
 pub const MAX_LINES_PAGE: i64 = 500;
 
-fn dec(text: Option<&str>) -> Option<Decimal> {
+pub(crate) fn dec(text: Option<&str>) -> Option<Decimal> {
     text.and_then(|t| t.trim().parse().ok())
+}
+
+/// A refusal of what one field holds.
+pub(crate) fn refused(field: &str, code: &str, message: String) -> AppError {
+    AppError::FieldValidation(vec![FieldError {
+        field: field.into(),
+        code: code.into(),
+        message,
+    }])
 }
 
 fn parse_dec(field: &str, text: &str) -> Result<Decimal, AppError> {
     text.trim()
         .parse()
-        .map_err(|_| AppError::Validation(format!("{field} is not a number")))
+        .map_err(|_| refused(field, "invalid", format!("{field} is not a number")))
 }
 
-fn if_match(headers: &HeaderMap) -> Result<i64, AppError> {
+pub(crate) fn if_match(headers: &HeaderMap) -> Result<i64, AppError> {
     let raw = headers.get(IF_MATCH).ok_or_else(|| {
         AppError::Validation("If-Match: \"<row_version>\" of the opportunity is required".into())
     })?;
@@ -74,7 +85,7 @@ fn opportunity_entity(state: &EngineState) -> Result<Uuid, AppError> {
         .ok_or(AppError::NotFound)
 }
 
-async fn require(
+pub(crate) async fn require(
     state: &EngineState,
     ctx: &SecurityContext,
     opportunity: Uuid,
@@ -138,12 +149,13 @@ pub async fn reprice_in_tx(
     tx: &mut attome_db::Tx<'_>,
     opportunity: Uuid,
 ) -> Result<crate::pricing::Totals, AppError> {
-    let discount: Option<String> =
-        sqlx::query_scalar("SELECT deal_discount_percent::text FROM opportunity WHERE id = $1")
-            .bind(opportunity)
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(AppError::internal)?;
+    let (discount, currency): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT deal_discount_percent::text, currency FROM opportunity WHERE id = $1",
+    )
+    .bind(opportunity)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
     let rows: Vec<LineRow> = sqlx::query_as(
         "SELECT id, quantity::text, list_price::text, sales_price::text, discount_percent::text, \
                 discount_amount::text, line_kind, recurrence, term_months::text \
@@ -169,7 +181,11 @@ pub async fn reprice_in_tx(
             },
         )
         .collect();
-    let priced = crate::pricing::price_lines(&inputs, dec(discount.as_deref()), 2);
+    let priced = crate::pricing::price_lines(
+        &inputs,
+        dec(discount.as_deref()),
+        crate::line_totals::places(currency.as_deref()),
+    );
     for line in &priced {
         sqlx::query(
             "UPDATE opportunity_line SET line_total = $2::numeric, modified_at = now(), \
@@ -204,7 +220,7 @@ pub async fn reprice_in_tx(
 
 /// Opens the change: the deal's lock, its row at the expected version, and
 /// its price list and currency.
-async fn begin_change<'a>(
+pub(crate) async fn begin_change<'a>(
     state: &'a EngineState,
     opportunity: Uuid,
     expected: i64,
@@ -228,41 +244,47 @@ async fn begin_change<'a>(
     Ok((tx, price_list, currency))
 }
 
-/// The product's list price on the deal's price list, in its currency.
-async fn list_price(
+/// The list prices of `products` on the deal's price list, in its currency;
+/// a product without one is left out ([`not_listed`]).
+pub(crate) async fn list_prices(
     tx: &mut attome_db::Tx<'_>,
     price_list: Option<Uuid>,
     currency: Option<&str>,
-    product: Uuid,
-) -> Result<Decimal, AppError> {
-    let refused = || {
-        AppError::Validation(
-            "product_not_on_price_list: the product is not on this deal's price list in its currency"
-                .into(),
-        )
-    };
-    let Some(price_list) = price_list else {
-        return Err(refused());
-    };
-    let price: Option<Option<String>> = sqlx::query_scalar(
-        "SELECT COALESCE(i.list_price, i.price)::text FROM price_list_item i \
-         JOIN price_list l ON l.id = i.price_list_ref \
-         WHERE i.price_list_ref = $1 AND i.product_ref = $2 \
+    products: &[Uuid],
+) -> Result<HashMap<Uuid, Decimal>, AppError> {
+    let rows: Vec<(Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT DISTINCT ON (i.product_ref) i.product_ref, \
+                COALESCE(i.list_price, i.price)::text \
+         FROM price_list_item i JOIN price_list l ON l.id = i.price_list_ref \
+         WHERE i.price_list_ref = $1 AND i.product_ref = ANY($2) \
            AND (i.is_active IS NULL OR i.is_active = true) \
            AND (l.is_active IS NULL OR l.is_active = true) \
            AND COALESCE(l.is_active_list, true) \
            AND (l.valid_from IS NULL OR l.valid_from::date <= now()::date) \
            AND (l.valid_to IS NULL OR l.valid_to::date >= now()::date) \
            AND ($3::text IS NULL OR l.currency IS NULL OR l.currency = $3) \
-         LIMIT 1",
+         ORDER BY i.product_ref, i.id",
     )
     .bind(price_list)
-    .bind(product)
+    .bind(products)
     .bind(currency)
-    .fetch_optional(&mut **tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(AppError::internal)?;
-    dec(price.flatten().as_deref()).ok_or_else(refused)
+    Ok(rows
+        .into_iter()
+        .filter_map(|(product, price)| Some((product, dec(price.as_deref())?)))
+        .collect())
+}
+
+/// The refusal of a product, named in `field`, that the deal's price list has
+/// no price for.
+pub(crate) fn not_listed(field: &str) -> AppError {
+    refused(
+        field,
+        "product_not_on_price_list",
+        "The product is not on this deal's price list in the deal's currency.".into(),
+    )
 }
 
 async fn event(
@@ -434,7 +456,11 @@ pub struct SalesLinesChanged {
     pub snapshot_id: Option<Uuid>,
 }
 
-fn changed(opportunity: Uuid, line: Option<Uuid>, t: crate::pricing::Totals) -> SalesLinesChanged {
+pub(crate) fn changed(
+    opportunity: Uuid,
+    line: Option<Uuid>,
+    t: crate::pricing::Totals,
+) -> SalesLinesChanged {
     SalesLinesChanged {
         opportunity_id: opportunity,
         line_id: line,
@@ -464,7 +490,7 @@ async fn check_recurring(
     Ok(())
 }
 
-fn check_kind(kind: Option<&str>, recurrence: Option<&str>) -> Result<(), AppError> {
+pub(crate) fn check_kind(kind: Option<&str>, recurrence: Option<&str>) -> Result<(), AppError> {
     if !matches!(kind, None | Some("one_time" | "recurring")) {
         return Err(AppError::Validation(
             "line_kind is one_time or recurring".into(),
@@ -478,9 +504,21 @@ fn check_kind(kind: Option<&str>, recurrence: Option<&str>) -> Result<(), AppErr
     Ok(())
 }
 
-fn optional_dec(field: &str, text: Option<&str>) -> Result<Option<String>, AppError> {
+pub(crate) fn optional_dec(field: &str, text: Option<&str>) -> Result<Option<String>, AppError> {
     text.map(|t| parse_dec(field, t).map(|d| d.to_string()))
         .transpose()
+}
+
+/// A percent from 0 to 100, as text; absent is none.
+pub(crate) fn optional_percent(
+    field: &str,
+    text: Option<&str>,
+) -> Result<Option<String>, AppError> {
+    let percent = text.map(|t| parse_dec(field, t)).transpose()?;
+    if percent.is_some_and(|p| p.is_sign_negative() || p > Decimal::ONE_HUNDRED) {
+        return Err(refused(field, "invalid", format!("{field} is 0 to 100")));
+    }
+    Ok(percent.map(|p| p.to_string()))
 }
 
 /// Add a line to a deal
@@ -532,12 +570,17 @@ pub async fn add_line(
     check_kind(body.line_kind.as_deref(), body.recurrence.as_deref())?;
     let quantity = optional_dec("quantity", body.quantity.as_deref())?.unwrap_or("1".into());
     let sales = optional_dec("sales_price", body.sales_price.as_deref())?;
-    let pct = optional_dec("discount_percent", body.discount_percent.as_deref())?;
+    let pct = optional_percent("discount_percent", body.discount_percent.as_deref())?;
     let amt = optional_dec("discount_amount", body.discount_amount.as_deref())?;
     require(state, ctx, opportunity, RecordAction::Update).await?;
     check_recurring(state, ctx, body.line_kind.as_deref()).await?;
     let (mut tx, price_list, currency) = begin_change(state, opportunity, expected).await?;
-    let list = list_price(&mut tx, price_list, currency.as_deref(), body.product_ref).await?;
+    let listed = [body.product_ref];
+    let list = list_prices(&mut tx, price_list, currency.as_deref(), &listed)
+        .await?
+        .get(&body.product_ref)
+        .copied()
+        .ok_or_else(|| not_listed("product_ref"))?;
     let line: Uuid = sqlx::query_scalar(
         "INSERT INTO opportunity_line \
            (opportunity_ref, product_ref, name, quantity, list_price, sales_price, \
@@ -646,7 +689,7 @@ pub async fn change_line(
     check_kind(body.line_kind.as_deref(), body.recurrence.as_deref())?;
     let quantity = optional_dec("quantity", body.quantity.as_deref())?;
     let sales = optional_dec("sales_price", body.sales_price.as_deref())?;
-    let pct = optional_dec("discount_percent", body.discount_percent.as_deref())?;
+    let pct = optional_percent("discount_percent", body.discount_percent.as_deref())?;
     let amt = optional_dec("discount_amount", body.discount_amount.as_deref())?;
     require(state, ctx, opportunity, RecordAction::Update).await?;
     check_recurring(state, ctx, body.line_kind.as_deref()).await?;
@@ -810,14 +853,7 @@ pub(crate) async fn post_sales_deal_discount(
     Json(body): Json<SalesDealDiscountBody>,
 ) -> Result<Json<SalesLinesChanged>, AppError> {
     let expected = if_match(&headers)?;
-    let percent = body
-        .percent
-        .as_deref()
-        .map(|p| parse_dec("percent", p))
-        .transpose()?;
-    if percent.is_some_and(|p| p.is_sign_negative() || p > Decimal::ONE_HUNDRED) {
-        return Err(AppError::Validation("percent is 0 to 100".into()));
-    }
+    let percent = optional_percent("percent", body.percent.as_deref())?;
     require(&state, &ctx, opportunity, RecordAction::Update).await?;
     let (mut tx, _, _) = begin_change(&state, opportunity, expected).await?;
     let before = crate::undo::capture_lines(&mut tx, opportunity).await?;
@@ -829,7 +865,7 @@ pub(crate) async fn post_sales_deal_discount(
             .map_err(AppError::internal)?;
     sqlx::query("UPDATE opportunity SET deal_discount_percent = $2::numeric WHERE id = $1")
         .bind(opportunity)
-        .bind(percent.map(|p| p.to_string()))
+        .bind(percent)
         .execute(&mut *tx)
         .await
         .map_err(AppError::internal)?;

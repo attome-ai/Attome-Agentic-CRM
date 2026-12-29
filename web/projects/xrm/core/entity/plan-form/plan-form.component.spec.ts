@@ -103,6 +103,16 @@ describe('PlanFormComponent (A12-T5)', () => {
     expect(html.querySelector('.xf-grid-2')).not.toBeNull();
   });
 
+  // regression: a lead given up without its reason was refused, and nothing on the page asked for one.
+  it('shows a section that waits for a value once the server refused what is in it', async () => {
+    const { fixture, html } = await render('d-1');
+    fixture.componentInstance.edit();
+    fixture.componentInstance.serverFieldErrors.set(new Map([['industry', 'It needs a reason.']]));
+    fixture.detectChanges();
+    const section = [...html.querySelectorAll('.xf-section')].find(one => one.querySelector('.xf-section-title')?.textContent?.trim() === 'Enrichment');
+    expect(section?.textContent).toContain('It needs a reason.');
+  });
+
   // regression: a list placed on a form never showed on the record.
   it('draws the lists under a section by their names, and asks to save a new record first', async () => {
     const lists: FormPlanShape = { ...PLAN, sections: [

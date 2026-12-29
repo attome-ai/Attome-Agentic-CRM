@@ -303,6 +303,168 @@ fn product_not_on_price_list_422() {
     });
 }
 
+async fn set_lines(app: &TestApp, deal: Uuid, at: &str, body: Value) -> (StatusCode, Value) {
+    app.request_with(
+        Method::PUT,
+        &format!("/api/v1/sales/opportunities/{deal}/lines"),
+        &[("if-match", at)],
+        Some(body),
+    )
+    .await
+}
+
+// feature: D6
+// negative: PUT /api/v1/sales/opportunities/{id}/lines
+#[test]
+fn lines_are_set_together_or_not_at_all() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let f = setup(&app).await;
+        let first = line(&app, f.deal, f.product, "2").await;
+        line(&app, f.deal, f.other_product, "1").await;
+        let stale = version(&app, f.deal).await;
+
+        // A new line comes first, the old first one gets a price and a discount, the other goes.
+        let (status, body) = set_lines(
+            &app,
+            f.deal,
+            &stale,
+            json!({
+                "lines": [
+                    { "product_ref": f.other_product, "quantity": "3" },
+                    { "id": first, "product_ref": f.product, "quantity": "2",
+                      "sales_price": "90", "discount_percent": "50" },
+                ],
+                "deal_discount_percent": "10",
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // 3 x 250 and 2 x 45, less 10%.
+        assert_eq!(num(&body["one_time_total"]), 756.0, "{body}");
+        assert_eq!(deal_column(&app, f.deal, "amount").await, Some(756.0));
+        let (status, listed) = app
+            .request(
+                Method::GET,
+                &format!("/api/v1/sales/opportunities/{}/lines", f.deal),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(listed["total"], 2, "{listed}");
+        assert_eq!(listed["items"][1]["id"], json!(first), "in the order sent");
+
+        // What is not sent is empty again; the line keeps the list price it was added with.
+        sqlx::query("UPDATE price_list_item SET list_price = 1, price = 1 WHERE product_ref = $1")
+            .bind(f.product)
+            .execute(app.db())
+            .await
+            .unwrap();
+        let only = json!({ "id": first, "product_ref": f.product, "quantity": "2" });
+        let v = version(&app, f.deal).await;
+        let (status, body) = set_lines(&app, f.deal, &v, json!({ "lines": [only] })).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(num(&body["one_time_total"]), 200.0, "{body}");
+
+        // One line that cannot be, an old version, or a line of another deal: nothing changes.
+        let v = version(&app, f.deal).await;
+        let unlisted = json!({ "product_ref": f.unlisted });
+        let (status, body) =
+            set_lines(&app, f.deal, &v, json!({ "lines": [only, unlisted] })).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["details"][0]["code"], "product_not_on_price_list");
+        assert_eq!(body["details"][0]["field"], "lines[1].product_ref");
+        let (status, _) = set_lines(&app, f.deal, &stale, json!({ "lines": [] })).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let foreign = json!({ "id": Uuid::now_v7(), "product_ref": f.product });
+        let (status, _) = set_lines(&app, f.deal, &v, json!({ "lines": [foreign] })).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(deal_column(&app, f.deal, "amount").await, Some(200.0));
+    });
+}
+
+// feature: D6
+// negative: PUT /api/v1/sales/opportunities/{id}/lines
+#[test]
+fn the_price_list_is_set_with_the_lines() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let f = setup(&app).await;
+        let kept = line(&app, f.deal, f.product, "2").await;
+        let other = price_list(&app, &format!("Other {}", f.deal), None).await;
+        list_item(&app, other, f.unlisted, "40").await;
+
+        // The line that stays keeps its price; the new one has that of the new list.
+        let body = json!({
+            "lines": [{ "id": kept, "product_ref": f.product, "quantity": "2" },
+                      { "product_ref": f.unlisted }],
+            "price_list_ref": other,
+        });
+        let v = version(&app, f.deal).await;
+        let (status, answer) = set_lines(&app, f.deal, &v, body).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(num(&answer["one_time_total"]), 240.0, "{answer}");
+        let list: Uuid = sqlx::query_scalar("SELECT price_list_ref FROM opportunity WHERE id = $1")
+            .bind(f.deal)
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        assert_eq!(list, other);
+
+        // A price list that is not there, and a discount above everything, are named.
+        let v = version(&app, f.deal).await;
+        for (body, field) in [
+            (
+                json!({ "lines": [], "price_list_ref": Uuid::now_v7() }),
+                "price_list_ref",
+            ),
+            (
+                json!({ "lines": [{ "product_ref": f.unlisted, "discount_percent": "101" }] }),
+                "lines[0].discount_percent",
+            ),
+        ] {
+            let (status, answer) = set_lines(&app, f.deal, &v, body).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+            assert_eq!(answer["details"][0]["field"], field, "{answer}");
+            assert_eq!(answer["details"][0]["code"], "invalid", "{answer}");
+        }
+        assert_eq!(deal_column(&app, f.deal, "amount").await, Some(240.0));
+    });
+}
+
+// feature: D6
+#[test]
+fn a_deal_in_dinars_has_three_decimals() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let f = setup(&app).await;
+        for (sql, id) in [
+            (
+                "UPDATE price_list SET currency = 'KWD' WHERE id = $1",
+                f.price_list,
+            ),
+            (
+                "UPDATE opportunity SET currency = 'KWD' WHERE id = $1",
+                f.deal,
+            ),
+            (
+                "UPDATE price_list_item SET list_price = 1.2345 WHERE product_ref = $1",
+                f.product,
+            ),
+        ] {
+            sqlx::query(sql).bind(id).execute(app.db()).await.unwrap();
+        }
+        let line = line(&app, f.deal, f.product, "3").await;
+        assert_eq!(line_total(&app, line).await, 3.704);
+    });
+}
+
 // feature: D6
 // negative: POST /api/v1/sales/opportunities/{id}/lines
 #[test]
@@ -384,6 +546,26 @@ fn picker_filters_by_price_list_and_date() {
         assert!(listed.contains(&f.product.to_string()), "{page}");
         assert!(listed.contains(&f.other_product.to_string()), "{page}");
         assert!(!listed.contains(&f.unlisted.to_string()), "{page}");
+
+        // One product and what it costs, by its id or by a part of its SKU.
+        let sku: String = sqlx::query_scalar("SELECT sku FROM product WHERE id = $1")
+            .bind(f.product)
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        for which in [
+            format!("product={}", f.product),
+            format!("q={}", sku[4..].to_uppercase()),
+        ] {
+            let path = format!(
+                "/api/v1/sales/price-lists/{}/products?{which}",
+                f.price_list
+            );
+            let (status, page) = app.request(Method::GET, &path, None).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            assert_eq!(ids(&page), vec![f.product.to_string()], "{page}");
+            assert_eq!(num(&page["items"][0]["list_price"]), 100.0, "{page}");
+        }
 
         // A list that ended yesterday offers its products only on a day it
         // was valid.

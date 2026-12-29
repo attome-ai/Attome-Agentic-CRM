@@ -129,6 +129,13 @@ that makes it; the release gate's contract step refuses a release that breaks th
   fields `activity_date`, `is_completed`, `notes`, `regarding_entity` and `regarding_id` are retired, and `due_at`,
   `completed_at`, `status`, `description`, `entity_name` and `record_id` say it (every one of them was there twice,
   and what people filled in was not what the server read). The values of the retired fields stay in the database.
+- `@attome/xrm/sales` no longer exports `LineGridComponent`, `LineDraft`, `draftTotal`, `lineTotal`, `formatMoney`,
+  `minorUnits`, `TEAM_FLAG` and `SPLITS_FLAG`: `DealLinesComponent` is the tab with the lines of a deal.
+- What is wrong with a line of a deal is refused with its field in `details` (codes `product_not_on_price_list`
+  and `invalid`, still 422), and a line's discount in percent is 0 to 100. So is a state that needs a reason
+  (a lead that is given up): `details` names the field of the reason, with the code `required` or `invalid`.
+- A revenue contract goes by its `contract_ref` (it went by `source_id`, the id of an order), which now holds the
+  number of the order, the name of the subscription, or the number of the invoice and its line.
 
 ### Added
 - Products, quote lines and order lines have a VAT category, and the lines a VAT rate. `GET
@@ -147,6 +154,10 @@ that makes it; the release gate's contract step refuses a release that breaks th
   its terms, its payment and what happened last. A customer or a contact shows how many deals, tasks, unpaid invoices and
   assets are open, each with its first few. Under the name stands how many days are left until a record's deadline, as
   a warning when it is near or past.
+- The lines of a deal are written like those of a quote: products by name from the deal's price list, the totals
+  while they are typed, and one Save for the lines, the price list and the discount. `PUT
+  /api/v1/sales/opportunities/{id}/lines` writes them together or, with one line that cannot be, not at all; the
+  products of a price list are also found by a part of their SKU (`q`) or by their id (`product`).
 - The timeline and the history of a record tell in words what happened, who did it and when.
 - The tabs of a record say how many entries stand behind them. On a phone a page has a way back, its two most
   important buttons stay in sight, and a line of a document takes two rows instead of a table to push sideways.
@@ -1236,6 +1247,10 @@ that makes it; the release gate's contract step refuses a release that breaks th
   total, and confirming an order adds it up again before the credit check.
 - An order or a new version of a quote that failed half way left a document without its lines; both are now
   written together with them or not at all.
+- The lines and totals of a deal in dinars or rials with three decimals were rounded to two.
+- A lead was given up only with a reason, but its form did not say so: the refusal named no field, and the reason
+  stood among fifteen others. How a lead ended is now a section of its own, which opens when it is asked for.
+- A deal showed the tabs for its team, its splits and its lines also where the feature is switched off.
 - A new invoice could not be typed in: the rule for issued invoices locked it before it was saved.
 - Fields the server works out (the totals of a document, the amount of a line) are read-only on every screen; before,
   what was typed there was silently replaced.

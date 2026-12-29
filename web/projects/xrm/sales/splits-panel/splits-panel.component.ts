@@ -9,9 +9,6 @@ import { forkJoin, map } from 'rxjs';
 import { SalesApiService } from '../sales-api.service';
 import { SalesTeamApiService, type SplitRow, type SplitType, type TeamMember } from '../team-api';
 
-/** The feature that turns splits on. */
-export const SPLITS_FLAG = 'sales.splits';
-
 function num(text: string | null | undefined): number {
   const n = Number.parseFloat((text ?? '').trim());
   return Number.isFinite(n) ? n : 0;
@@ -70,9 +67,8 @@ export class SplitsPanelComponent {
   readonly recordId = input<string | null>(null);
 
   private readonly turn = signal(0);
-  protected readonly on = answerTo(() => (this.recordId() ? { turn: this.turn() } : null), () => this.sales.featureOn(SPLITS_FLAG));
   protected readonly found = answerTo(
-    () => { const id = this.recordId(); return id && this.on.value() ? { id, turn: this.turn() } : null; },
+    () => { const id = this.recordId(); return id ? { id, turn: this.turn() } : null; },
     ({ id }) => forkJoin({ rows: this.team.splits(id), types: this.team.splitTypes(), members: this.team.members(id), deal: this.sales.opportunity(id) }),
   );
   protected readonly types = computed(() => this.found.value()?.types ?? []);

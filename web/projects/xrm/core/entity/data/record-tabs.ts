@@ -98,6 +98,17 @@ function hiddenOn(tab: RecordTabId, entityName: string): boolean {
   }
 }
 
+/** The tabs of a deal that belong to a feature somebody has to switch on. */
+const FEATURES: Readonly<Record<string, string>> = { lines: 'sales.opportunity_lines', team: 'sales.deal_teams', splits: 'sales.splits' };
+
+/** The feature without which a tab is not there; null for one that always is. */
+export function featureOfTab(entityName: string, id: string): string | null {
+  return entityName === 'opportunity' && Object.hasOwn(FEATURES, id) ? FEATURES[id] : null;
+}
+
+/** Whether what stands in a record tab is changed and saved with the record, as a deal's lines are. */
+export function changesWithRecord(id: string): boolean { return id === 'lines'; }
+
 /** Whether a tab is one of the record's, not of its form. */
 export function isRecordTab(id: string): boolean {
   return id === 'golden' || (RECORD_TAB_IDS as readonly string[]).includes(id);

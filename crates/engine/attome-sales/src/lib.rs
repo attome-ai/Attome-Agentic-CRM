@@ -38,6 +38,8 @@ pub mod line_prices;
 /// A draft quote's or order's totals follow its lines.
 pub mod line_totals;
 pub mod model;
+/// D6-T10: all lines of a deal, saved at once.
+pub mod opportunity_line_set;
 pub mod opportunity_lines;
 /// D10-T2: orders from accepted quotes and won deals, and their confirmation.
 pub mod order;
@@ -92,6 +94,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     doc.merge(<team_defaults::ApiDocFragment as utoipa::OpenApi>::openapi());
     doc.merge(<owner_change::ApiDocFragment as utoipa::OpenApi>::openapi());
     doc.merge(<opportunity_lines::ApiDocFragment as utoipa::OpenApi>::openapi());
+    doc.merge(<opportunity_line_set::ApiDocFragment as utoipa::OpenApi>::openapi());
     doc.merge(<catalogue::ApiDocFragment as utoipa::OpenApi>::openapi());
     doc.merge(<schedules::ApiDocFragment as utoipa::OpenApi>::openapi());
     doc.merge(<quote_sync::ApiDocFragment as utoipa::OpenApi>::openapi());

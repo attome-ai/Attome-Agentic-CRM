@@ -99,7 +99,7 @@ type LineRow = (
     Option<NaiveDate>,
     Option<NaiveDate>,
     Option<Uuid>,
-    Uuid,
+    String,
     Option<NaiveDate>,
     Option<String>,
     Option<Uuid>,
@@ -124,7 +124,8 @@ pub async fn build_schedule_for_invoice_line(
         ));
     }
     let row: Option<LineRow> = sqlx::query_as(
-        "SELECT l.line_total::text, l.period_from, l.period_to, l.product_ref, i.id, \
+        "SELECT l.line_total::text, l.period_from, l.period_to, l.product_ref, \
+                left(concat_ws(': ', i.invoice_number, l.description), 100), \
                 COALESCE(i.issued_date, i.supply_date), i.currency, i.account_ref \
            FROM invoice_line l JOIN invoice i ON i.id = l.invoice_ref \
           WHERE l.id = $1 AND (l.is_active IS NULL OR l.is_active = true)",
@@ -133,7 +134,7 @@ pub async fn build_schedule_for_invoice_line(
     .fetch_optional(&mut **tx)
     .await
     .map_err(AppError::internal)?;
-    let Some((total, from, to, product, _invoice, invoice_date, currency, account)) = row else {
+    let Some((total, from, to, product, name, invoice_date, currency, account)) = row else {
         return Err(AppError::NotFound);
     };
     let amount = total
@@ -175,9 +176,10 @@ pub async fn build_schedule_for_invoice_line(
     let contract = match existing {
         Some(id) => id,
         None => sqlx::query_scalar(
-            "INSERT INTO revenue_contract (id, source_kind, source_id, customer_account_ref, \
-                                           currency, total_price, status, created_by, owner_ref) \
-             VALUES ($1, 'invoice', $2, $3, $4, $5::numeric, 'open', $6, $6) RETURNING id",
+            "INSERT INTO revenue_contract (id, source_kind, source_id, contract_ref, \
+                                           customer_account_ref, currency, total_price, status, \
+                                           created_by, owner_ref) \
+             VALUES ($1, 'invoice', $2, $7, $3, $4, $5::numeric, 'open', $6, $6) RETURNING id",
         )
         .bind(Uuid::now_v7())
         .bind(&source_id)
@@ -185,6 +187,7 @@ pub async fn build_schedule_for_invoice_line(
         .bind(&currency)
         .bind(amount.to_string())
         .bind(actor)
+        .bind(&name)
         .fetch_one(&mut **tx)
         .await
         .map_err(AppError::internal)?,

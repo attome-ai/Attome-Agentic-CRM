@@ -1,0 +1,28 @@
+<div class="section-header">
+  <h2>{{ 'xrm.sales.lines.title' | translate }}</h2>
+  <div class="btn-row">
+    @if (mayTake()) {
+      <button type="button" class="btn" data-testid="deal-lines-take" [disabled]="work.busy()" (click)="take()">{{ 'xrm.sales.lines.take' | translate }}</button>
+    }
+    @if (table.canAdd()) {
+      <button type="button" class="btn" data-testid="deal-lines-add" (click)="add()"><i class="las la-plus" aria-hidden="true"></i>{{ 'xrmLines.add' | translate }}</button>
+    }
+  </div>
+</div>
+<base-outcome [work]="work" />
+@if (typing()) {
+  <div class="terms">
+    <div class="field">
+      <label for="deal-price-list">{{ 'xrm.sales.lines.list' | translate }}</label>
+      <base-combo required inputId="deal-price-list" testId="deal-price-list" [options]="lists()" [value]="priceList()" [text]="listName()" (valueChange)="agree({ list: $event })" />
+      <span class="hint" data-testid="deal-price-list-hint">{{ listHint() }}</span>
+    </div>
+    <div class="field">
+      <label for="deal-discount">{{ 'xrm.sales.lines.discountAll' | translate }}</label>
+      <base-amount inputId="deal-discount" testId="deal-discount" [decimals]="0" [value]="terms().discount" (valueChange)="agreeDiscount($event)" />
+    </div>
+  </div>
+} @else if (agreed()) {
+  <p class="muted" data-testid="deal-terms">{{ agreed() }}</p>
+}
+<xrm-line-table #table [list]="list()" [recordId]="recordId()" [rulesOf]="rules" [name]="'xrm.sales.lines.title' | translate" />

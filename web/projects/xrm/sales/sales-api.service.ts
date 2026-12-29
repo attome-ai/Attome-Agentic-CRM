@@ -29,12 +29,25 @@ export interface SalesLinesChanged {
   total_contract_value: string;
 }
 
-/** The editable fields of a line. */
-export interface SalesLinePatch {
+/** A line as it is stored; numbers are decimal text, and what is left out is empty. */
+export interface SalesLineRow {
+  /** None for a new line. */
+  id?: string;
+  product_ref: string;
   quantity?: string;
   sales_price?: string;
   discount_percent?: string;
   discount_amount?: string;
+  line_kind: 'one_time' | 'recurring';
+  recurrence?: string;
+  term_months?: number;
+}
+
+/** All lines of an opportunity, in their order. One that is not among them is removed. */
+export interface SalesLinesBody {
+  lines: SalesLineRow[];
+  price_list_ref?: string;
+  deal_discount_percent?: string;
 }
 
 /** A product a line can use, from the opportunity's price list. */
@@ -46,15 +59,10 @@ export interface ProductPrice {
   list_price: string | null;
 }
 
-/** What the grid reads of the opportunity itself. */
+/** What the credit panel reads of the opportunity itself. */
 export interface OpportunityHead {
   row_version: number;
   data: Record<string, unknown>;
-}
-
-/** The answer of a quote sync. */
-export interface SyncResult {
-  status: string;
 }
 
 /** D6-T10: the opportunity line routes (D6-T4) and the product picker (D6-T5). */
@@ -67,13 +75,6 @@ export class SalesApiService {
     return this.sdk.get<OpportunityHead>(`/api/v1/opportunity/${encodeURIComponent(id)}`);
   }
 
-  /** Whether `flag` is on for the caller (`GET /api/v1/features`). */
-  featureOn(flag: string): Observable<boolean> {
-    return this.sdk
-      .get<{ flags: Record<string, boolean> }>('/api/v1/features')
-      .pipe(map(r => r.flags?.[flag] === true));
-  }
-
   lines(opportunity: string): Observable<SalesLine[]> {
     return this.sdk
       .get<{ items: SalesLine[] }>(`/api/v1/sales/opportunities/${encodeURIComponent(opportunity)}/lines`, { query: {
@@ -82,34 +83,19 @@ export class SalesApiService {
       .pipe(map(r => r.items ?? []));
   }
 
-  addLine(opportunity: string, rowVersion: number, body: { product_ref: string } & SalesLinePatch): Observable<SalesLinesChanged> {
-    return this.sdk.post<SalesLinesChanged>(
-      `/api/v1/sales/opportunities/${encodeURIComponent(opportunity)}/lines`,
-      { body },
-      { ifMatch: rowVersion },
-    );
+  saveLines(opportunity: string, rowVersion: number, body: SalesLinesBody): Observable<SalesLinesChanged> {
+    return this.sdk.put<SalesLinesChanged>(`/api/v1/sales/opportunities/${encodeURIComponent(opportunity)}/lines`, { body, ifMatch: rowVersion });
   }
 
-  updateLine(opportunity: string, line: string, rowVersion: number, patch: SalesLinePatch): Observable<SalesLinesChanged> {
-    return this.sdk.patch<SalesLinesChanged>(
-      `/api/v1/sales/opportunities/${encodeURIComponent(opportunity)}/lines/${encodeURIComponent(line)}`,
-      { body: patch, ifMatch: rowVersion },
-    );
-  }
-
-  products(priceList: string, q: string): Observable<ProductPrice[]> {
+  /** The products of a price list by their name, or one of them. */
+  products(priceList: string, which: { q?: string; product?: string }): Observable<ProductPrice[]> {
     return this.sdk
-      .get<{ items: ProductPrice[] }>(`/api/v1/sales/price-lists/${encodeURIComponent(priceList)}/products`, { query: {
-        q,
-        page_size: '20',
-      } })
+      .get<{ items: ProductPrice[] }>(`/api/v1/sales/price-lists/${encodeURIComponent(priceList)}/products`, { query: { ...which, page_size: '20' } })
       .pipe(map(r => r.items ?? []));
   }
 
-  sync(opportunity: string, direction: 'from_quote' | 'to_quote', force: boolean): Observable<SyncResult> {
-    return this.sdk.post<SyncResult>(
-      `/api/v1/sales/opportunities/${encodeURIComponent(opportunity)}/sync`,
-      { body: { direction, force } },
-    );
+  /** Replaces the opportunity's lines with those of its primary quote. */
+  takeQuoteLines(opportunity: string): Observable<unknown> {
+    return this.sdk.post(`/api/v1/sales/opportunities/${encodeURIComponent(opportunity)}/sync`, { body: { direction: 'from_quote', force: true } });
   }
 }

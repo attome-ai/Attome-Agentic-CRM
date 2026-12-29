@@ -128,9 +128,9 @@ export class PlanFormComponent extends EngineFormBase {
     return withoutPairs(section.fields.map(field => all.find(f => f.name === field.attribute)).filter(f => !!f));
   }
 
-  /** D24-T11: whether an `any_filled` section shows for the values on the form. */
+  /** D24-T11: whether a section shows: for the values on the form, or for what the server refused in it. */
   protected shown(section: PlanSection): boolean {
-    return sectionShown(section, this.recordValue());
+    return sectionShown(section, this.recordValue()) || section.fields.some(field => this.serverFieldErrors().has(field.attribute));
   }
 
   // ── A12-T4: extension hooks ───────────────────────────────────────────────

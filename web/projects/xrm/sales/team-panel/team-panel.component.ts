@@ -9,11 +9,7 @@ import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
 import { answerTo } from '@attome/xrm/core/query/data';
 import { PERSON, RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
 import { type Observable, catchError, forkJoin, map, throwError } from 'rxjs';
-import { SalesApiService } from '../sales-api.service';
 import { SalesTeamApiService, type TeamAccess, type TeamMember } from '../team-api';
-
-/** The feature that turns deal teams on. */
-export const TEAM_FLAG = 'sales.deal_teams';
 
 /**
  * D7-T7: who works on an opportunity, as its Team tab: each person with a role
@@ -30,7 +26,6 @@ export const TEAM_FLAG = 'sales.deal_teams';
   templateUrl: './team-panel.component.html',
 })
 export class TeamPanelComponent {
-  private readonly sales = inject(SalesApiService);
   private readonly team = inject(SalesTeamApiService);
   private readonly lang = inject(LangService);
   private readonly names = inject(RecordNames);
@@ -44,9 +39,8 @@ export class TeamPanelComponent {
   protected readonly person = PERSON;
   protected readonly levels: readonly TeamAccess[] = ['read', 'edit'];
   private readonly turn = signal(0);
-  protected readonly on = answerTo(() => (this.recordId() ? { turn: this.turn() } : null), () => this.sales.featureOn(TEAM_FLAG));
   protected readonly found = answerTo(
-    () => { const id = this.recordId(); return id && this.on.value() ? { id, turn: this.turn() } : null; },
+    () => { const id = this.recordId(); return id ? { id, turn: this.turn() } : null; },
     ({ id }) => forkJoin({ members: this.team.members(id), roles: this.team.roles() }),
   );
   protected readonly members = computed(() => this.found.value()?.members ?? null);

@@ -1,7 +1,5 @@
-@if (on.error() || found.error(); as text) {
+@if (found.error(); as text) {
   <base-message kind="error" [text]="text" (retry)="again()" />
-} @else if (on.value() === false) {
-  <base-message kind="empty" icon="las la-percent" [heading]="'xrm.sales.splits.off' | translate" [text]="'xrm.sales.offText' | translate" data-testid="splits-panel-off" />
 } @else if (!found.value()) {
   <base-message kind="loading" [rows]="3" />
 } @else {

@@ -3119,8 +3119,14 @@ async fn enforce_state_transition(
         && let Some(target) = new_value.or(current.as_deref())
     {
         let reason = guard_ctx_source.get(reason_field).and_then(Value::as_str);
-        attome_core::check_reason(rules, target, reason)
-            .map_err(|m| AppError::Validation(format!("{entity_name}.{reason_field}: {m}")))?;
+        attome_core::check_reason(rules, target, reason).map_err(|message| {
+            let given = reason.is_some_and(|r| !r.trim().is_empty());
+            AppError::FieldValidation(vec![attome_types::types::FieldError {
+                field: reason_field.clone(),
+                code: if given { "invalid" } else { "required" }.to_owned(),
+                message,
+            }])
+        })?;
     }
 
     let Some(new_value) = new_value else {

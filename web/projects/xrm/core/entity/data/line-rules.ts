@@ -1,4 +1,5 @@
 import type { Signal } from '@angular/core';
+import type { ComboOption } from '@attome/base/ui';
 import type { Observable } from 'rxjs';
 
 import type { RecordValues } from './record-page';
@@ -17,6 +18,10 @@ export interface LineColumn {
   text?(line: RecordValues): string;
   /** What can be chosen in it, instead of the field's own choices. */
   choices?(line: RecordValues): readonly { value: string; label: string }[];
+  /** Finds what can be linked in it, where that is not every record of the type: the products of one price list. */
+  find?(text: string): Observable<ComboOption[]>;
+  /** Whether it says anything on this line, as it does without this: how long something is paid, unless that is once. */
+  counts?(line: RecordValues): boolean;
 }
 
 /** One line under the table: a total of the document. */
@@ -30,6 +35,24 @@ export interface LineTotal {
   readonly percent?: number | null;
   /** It is only worth a line when it is not zero: what shipping costs. */
   readonly optional?: boolean;
+}
+
+/** A line of `WholeLines`; one that is not stored yet has no `id`. */
+export interface LineRecord { readonly id: string | null; readonly values: RecordValues }
+
+/** Lines that are read and stored all together, with what belongs to all of them: a deal's, with its price list. */
+export interface WholeLines {
+  /** Something that is stored with them is not as it is stored. */
+  readonly changed: Signal<boolean>;
+  read(document: string): Observable<readonly LineRecord[]>;
+  /**
+   * Stores them as they stand on the screen, for the document at `version`,
+   * and answers them as they are stored. A refusal names a line by its place:
+   * `lines[2].product_ref`.
+   */
+  save(document: string, lines: readonly LineRecord[], version: number | null): Observable<readonly LineRecord[]>;
+  /** What is stored with them is as it was again. */
+  undo(): void;
 }
 
 /** What the server knows about a line. */
@@ -75,6 +98,8 @@ export interface LineRules {
     readonly about: Signal<unknown>;
     ask(line: RecordValues): Observable<LineAnswer>;
   };
+  /** The lines are no records of their own. */
+  readonly whole?: WholeLines;
 }
 
 /** Makes the rules for one table. It is called where `inject()` works; `document` follows what stands on the page. */

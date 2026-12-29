@@ -132,6 +132,17 @@ fn order_creates_contract_once_on_retry() {
         .await
         .unwrap();
         assert_eq!(contracts, 1);
+        // It goes by what the order is called, not by its id.
+        let named: bool = sqlx::query_scalar(
+            "SELECT c.contract_ref = o.name FROM revenue_contract c \
+               JOIN \"order\" o ON o.id::text = c.source_id \
+              WHERE c.id = $1",
+        )
+        .bind(first.contract)
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        assert!(named, "the contract is named after its order");
         let pattern: String = sqlx::query_scalar(
             "SELECT pattern::text FROM performance_obligation WHERE revenue_contract_ref = $1",
         )

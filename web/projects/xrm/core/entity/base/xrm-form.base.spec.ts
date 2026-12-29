@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityRecord, EntitySchema } from '@attome/xrm';
 import { Announcer, CurrencyService, LangService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
-import { EntityService, entityListRoute } from '@attome/xrm/core/entity/data';
+import { FeatureFlagsService } from '@attome/xrm/core/admin/data';
+import { EntityService, entityListRoute, recordTabDefs } from '@attome/xrm/core/entity/data';
 import { pageProviders } from '../../../testing/page-providers';
 import { RecordChangeNotifier } from '../fields/services/record-change-notifier.service';
 import { SAVED_CONFIRMATION_MS, EngineFormBase } from './xrm-form.base';
@@ -38,6 +39,12 @@ function record(userName: string, rowVersion: number): EntityRecord {
 
 @Component({ standalone: true, template: '' })
 class TestFormComponent extends EngineFormBase {}
+
+/** The page of a deal: some of its tabs belong to features. */
+@Component({ standalone: true, template: '' })
+class TestDealFormComponent extends EngineFormBase {
+  protected override defineTabs() { return recordTabDefs(this.name(), key => key, ['notes', 'lines', 'team', 'splits']); }
+}
 
 /** B22-T3: what the form read out, per test. */
 const announcer = { announce: vi.fn(), clear: vi.fn() };
@@ -112,6 +119,45 @@ describe('EngineFormBase — submit button state', () => {
 
     expect(c.label(field)).toBe('اسم');
     expect(c.form().get(field)!.value).toBe('typed');
+  });
+
+  it('names the currency of a record only where no amount says it, or while it is changed', () => {
+    const [text] = SCHEMA.fields;
+    svc.getSchema.mockReturnValue(of({ ...SCHEMA, fields: [
+      ...SCHEMA.fields, { ...text, id: 'f-c', name: 'currency' }, { ...text, id: 'f-a', name: 'amount', field_type: 'currency' },
+    ] }));
+    const read = (data: object) => {
+      svc.get.mockReturnValue(of({ ...record('x', 1), data: { currency: 'SAR', ...data } }));
+      const fixture = TestBed.createComponent(TestFormComponent);
+      fixture.componentRef.setInput('name', 'user_account');
+      fixture.componentRef.setInput('id', 'rec-1');
+      fixture.detectChanges();
+      return fixture.componentInstance;
+    };
+    const invoice = read({ amount: 120 });
+    expect(invoice.isHidden('currency')).toBe(true);
+    expect([read({ amount: null }), read({ amount: 120, amount_currency: 'USD' })].map(page => page.isHidden('currency'))).toEqual([false, false]);
+    invoice.edit();
+    expect(invoice.isHidden('currency')).toBe(false);
+  });
+
+  it('has the tabs of a feature only while that is switched on', () => {
+    const flags = { ensureLoaded: vi.fn(), on: signal(['sales.deal_teams']), isOn: (key: string) => flags.on().includes(key) };
+    TestBed.overrideProvider(FeatureFlagsService, { useValue: flags });
+    const tabsOf = (entity: string) => {
+      const fixture = TestBed.createComponent(TestDealFormComponent);
+      fixture.componentRef.setInput('name', entity);
+      fixture.detectChanges();
+      return () => fixture.componentInstance.tabs().map(tab => tab.id);
+    };
+    expect(tabsOf('contact')()).toEqual(['notes']);
+    // Nobody asks for the features where no tab needs one.
+    expect(flags.ensureLoaded).not.toHaveBeenCalled();
+    const deal = tabsOf('opportunity');
+    expect(flags.ensureLoaded).toHaveBeenCalled();
+    expect(deal()).toEqual(['notes', 'team']);
+    flags.on.set(['sales.opportunity_lines', 'sales.splits']);
+    expect(deal()).toEqual(['lines', 'notes', 'splits']);
   });
 
   describe('a new record about money', () => {

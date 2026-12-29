@@ -16,11 +16,11 @@ import {
   computeFieldPolicies, fieldErrorsFromApiError, isEmptyFieldValue, reconcileAllowed, ruleExpressions, writeWarnings,
   type FieldLockState, type FieldRuleMessage, type RuleWriteWarning,
 } from '@attome/xrm/core/entity/kit';
-import { textKind, withGoldenTab, withoutPairs, type XrmFormTabDef } from '@attome/xrm/core/entity/data';
+import { featureOfTab, textKind, withGoldenTab, withoutPairs, type XrmFormTabDef } from '@attome/xrm/core/entity/data';
 import { EntityRecordResponse, EntityService, type RecordPage, type SavedWithRecord } from '@attome/xrm/core/entity/data';
 import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
 import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
-import { DuplicatesService } from '@attome/xrm/core/admin/data';
+import { DuplicatesService, FeatureFlagsService } from '@attome/xrm/core/admin/data';
 import { DuplicateNotice, duplicateWarningsOf } from '@attome/xrm/core/entity/data';
 import { ConflictChoices } from '@attome/xrm/core/entity/kit';
 import { fieldValidators, holdsCurrency, holdsTimeZone, timeZoneValidator } from '@attome/xrm/core/entity/shared';
@@ -229,6 +229,14 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
     return !!schema && !actionAllowed(schema.allowed_actions, this.isEdit() ? 'update' : 'create');
   });
 
+  /** Every amount says its currency, so beside one the currency needs no place of its own while the record is read. */
+  private readonly currencySaid = computed(() => {
+    const [values, fields] = [this.savedValues(), this.schema()?.fields ?? []];
+    const code = values['currency'];
+    return this.atRest() && !!code && fields.some(({ name, field_type }) =>
+      field_type === 'currency' && !isEmptyFieldValue(values[name]) && (values[`${name}_currency`] ?? code) === code);
+  });
+
   /**
    * Field to the lock on it for this user: a business rule's (`hidden` beats
    * `disabled`), or their own rights, or that the system fills it, or that the
@@ -244,6 +252,7 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
     for (const { name } of fixed) {
       if (locks.get(name)?.effect !== 'hidden') locks.set(name, { effect: 'disabled', ruleName: null, whole });
     }
+    if (this.currencySaid()) locks.set('currency', { effect: 'hidden', ruleName: null, whole });
     return locks;
   });
 
@@ -284,7 +293,11 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
       const key = Object.hasOwn(SECTION_KEYS, tab.label) ? SECTION_KEYS[tab.label] : null;
       return key ? { ...tab, label: translate(key) } : tab;
     });
-    return withGoldenTab(named, this.schema()?.is_master === true, translate);
+    const there = named.filter(({ id }) => {
+      const feature = featureOfTab(this.entityLogicalName, id);
+      return !feature || this.formInjector.get(FeatureFlagsService).isOn(feature);
+    });
+    return withGoldenTab(there, this.schema()?.is_master === true, translate);
   });
   readonly activeTab = signal('general');
 
@@ -345,6 +358,10 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
     effect(() => {
       this.name();
       untracked(() => this.activeTab.set(this.tabs()[0]?.id ?? 'general'));
+    });
+    effect(() => {
+      const ofFeatures = this.defineTabs().some(({ id }) => featureOfTab(this.entityLogicalName, id));
+      if (ofFeatures) untracked(() => this.formInjector.get(FeatureFlagsService).ensureLoaded());
     });
     // Another record opens to be read, whatever was done with the one before.
     effect(() => {

@@ -1,7 +1,5 @@
-@if (on.error() || found.error(); as text) {
+@if (found.error(); as text) {
   <base-message kind="error" [text]="text" (retry)="again()" />
-} @else if (on.value() === false) {
-  <base-message kind="empty" icon="las la-users" [heading]="'xrm.sales.team.off' | translate" [text]="'xrm.sales.offText' | translate" data-testid="team-panel-off" />
 } @else {
   @if (mayChange() && members()?.length) {
     <div class="section-header">

@@ -1,17 +1,19 @@
-import { computed, signal } from '@angular/core';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { apiErrorOf } from '@attome/base';
 import { AmountComponent } from '@attome/base/ui';
 import type { EntitySchema } from '@attome/xrm';
 import { AccessService } from '@attome/xrm/core/access/data';
 import { EntityRouteRegistry, EntityService, RECORD_PAGE } from '@attome/xrm/core/entity/data';
-import type { LineRules, RecordValues, SavedWithRecord } from '@attome/xrm/core/entity/data';
+import type { LineRecord, LineRules, LineRulesFactory, RecordValues } from '@attome/xrm/core/entity/data';
 import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
-import { NEVER, Observable, of } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { testField, testLink } from '../../../testing/list';
 import { openInTest } from '../../../testing/page';
 import { pageProviders } from '../../../testing/page-providers';
+import { testRecordPage } from '../../../testing/record-page';
 import type { LineStep } from './line-rows';
 import { LineTableComponent } from './line-table.component';
 
@@ -26,24 +28,11 @@ const LINES = [
 ];
 const product = (line: RecordValues) => Number(line['quantity'] ?? 0) * Number(line['unit_price'] ?? 0);
 
-/** A stand-in for the record page around the table. */
-function recordPage(document: RecordValues, isNew: boolean) {
-  const [editing, version] = [signal(isNew), signal(1)];
-  let part: SavedWithRecord | null = null;
-  return {
-    id: signal(isNew ? null : 'q1'), schema: signal({ fields: [testField('grand_total', 'currency')] } as unknown as EntitySchema),
-    savedValues: signal(document), recordValue: signal(document), loadedVersion: version, viewOnly: signal(false), saving: signal(false),
-    reading: computed(() => !editing()), edit: vi.fn(() => editing.set(true)), refresh: vi.fn(),
-    saveWith: (one: SavedWithRecord) => { part = one; return () => { part = null; }; },
-    part: () => part!, stop: () => editing.set(false), version,
-  };
-}
-
 describe('the lines of a document', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }); });
   afterEach(() => { vi.useRealTimers(); });
 
-  async function open(given: { lines?: object[]; isNew?: boolean; closed?: string; list?: object; may?: (key: string) => boolean; rules?: Partial<LineRules>; save?: (steps: LineStep[]) => Observable<unknown> } = {}) {
+  async function open(given: { lines?: object[]; isNew?: boolean; closed?: string; list?: object; may?: (key: string) => boolean; rules?: Partial<LineRules>; rulesOf?: LineRulesFactory; save?: (steps: LineStep[]) => Observable<unknown> } = {}) {
     const asked: RecordValues[] = [];
     const saved: LineStep[][] = [];
     const reads: object[] = [];
@@ -54,7 +43,7 @@ describe('the lines of a document', () => {
       saved.push(body.operations!);
       return given.save?.(body.operations!) ?? of({ results: body.operations!.map(step => ({ ref: step.ref, status: 200, body: { id: step.id ?? `new-${step.ref}`, row_version: 9, data: step.body ?? {} } })) });
     };
-    const page = recordPage({ currency: 'SAR', grand_total: 250 }, !!given.isNew);
+    const page = testRecordPage({ currency: 'SAR', grand_total: 250 } as RecordValues, { fields: [testField('grand_total', 'currency')], isNew: given.isNew });
     TestBed.configureTestingModule({ providers: [
       ...pageProviders({ post }),
       { provide: RECORD_PAGE, useValue: () => page },
@@ -71,7 +60,7 @@ describe('the lines of a document', () => {
       },
       ...given.rules,
     }) });
-    const at = await openInTest(LineTableComponent, { list: { ...LIST, ...given.list }, recordId: given.isNew ? null : 'q1', name: 'Lines' });
+    const at = await openInTest(LineTableComponent, { list: { ...LIST, ...given.list }, recordId: given.isNew ? null : 'q1', name: 'Lines', rulesOf: given.rulesOf ?? null });
     // Remarks stand between the lines.
     const row = (n: number) => `[data-key="${at.page.querySelectorAll('tr[data-key]')[n - 1]?.getAttribute('data-key')}"]`;
     const cells = (n: number) => [...at.find(row(n)).children].map(cell => (cell.textContent ?? '').replace(/\s+/g, ' ').trim());
@@ -268,5 +257,82 @@ describe('the lines of a document', () => {
     await page.choose(3, 'p3');
     // A line that is not stored yet can always be taken away.
     expect(page.page.querySelectorAll('[data-remove]')).toHaveLength(1);
+  });
+
+  describe('that are stored all together', () => {
+    const STORED: LineRecord[] = [
+      { id: 'l1', values: { product_ref: 'p1', quantity: 2, unit_price: 100, line_total: 200 } },
+      { id: 'l2', values: { product_ref: 'p2', quantity: 1, unit_price: 50, line_total: 50 } },
+    ];
+
+    async function openWhole(save = (lines: readonly LineRecord[]): Observable<LineRecord[]> => of(lines.map((line, at) => ({ ...line, id: line.id ?? `new-${at}` })))) {
+      // What belongs to all of them: here, that everything costs half.
+      const half = signal(false);
+      const whole = {
+        changed: half.asReadonly(), read: vi.fn((_: string) => of(STORED)), undo: vi.fn(() => half.set(false)),
+        save: vi.fn((_document: string, lines: readonly LineRecord[], _version: number | null) => save(lines)),
+      };
+      const page = await open({ rulesOf: () => ({
+        closed: signal(null), workedOut: ['line_total'], workOut: line => ({ line_total: product(line) / (half() ? 2 : 1) }), totals: () => [], whole,
+        // Of the first product there is only ever one.
+        columns: { quantity: { counts: line => line['product_ref'] !== 'p1' } },
+      }) });
+      const change = async () => { page.given.edit(); await page.settle(); };
+      return { ...page, whole, half, change };
+    }
+
+    it('reads and stores them as they stand on the screen, for the version it knows', async () => {
+      const page = await openWhole();
+      expect(page.whole.read).toHaveBeenCalledWith('q1');
+      expect(page.reads).toEqual([]);
+      expect(page.cells(2).slice(0, 5)).toEqual(['2', 'name of p2', '1', '50.00', '50.00']);
+      // They are no records with a page of their own.
+      expect([page.has('[data-open]'), page.has('[data-change]')]).toEqual([false, true]);
+      await page.change();
+      await page.press(`${page.row(1)} [data-remove]`);
+      await page.type(page.box(1, 'quantity'), '3');
+      await page.choose(2, 'p3');
+      page.given.part().save('q1').subscribe();
+      await page.settle();
+      expect(page.whole.save.mock.calls).toEqual([['q1', [
+        { id: 'l2', values: { product_ref: 'p2', quantity: 3, unit_price: 50, line_total: 50 } }, { id: null, values: { product_ref: 'p3' } },
+      ], 1]]);
+      expect(page.given.part().changed()).toBe(false);
+      expect(page.saved).toEqual([]);
+    });
+
+    it('works every line out again when something changes that belongs to all of them', async () => {
+      const page = await openWhole();
+      await page.change();
+      page.half.set(true);
+      await page.settle();
+      expect([1, 2].map(n => page.text(`${page.row(n)} [data-field="line_total"]`))).toEqual(['100.00', '25.00']);
+      expect(page.given.part().changed()).toBe(true);
+      page.given.part().undo();
+      await page.settle();
+      expect(page.text(`${page.row(1)} [data-field="line_total"]`)).toBe('200.00');
+      expect(page.given.part().changed()).toBe(false);
+    });
+
+    it('shows a refusal at the line it names', async () => {
+      const refusal = apiErrorOf(422, { error: 'validation_error', message: 'x', details: [{ field: 'lines[1].product_ref', code: 'invalid', message: 'Not on the list.' }] }, null);
+      const page = await openWhole(() => throwError(() => refusal));
+      await page.change();
+      await page.type(page.box(2, 'unit_price'), '60');
+      const failed = vi.fn();
+      page.given.part().save('q1').subscribe({ error: failed });
+      await page.settle();
+      expect(failed).toHaveBeenCalled();
+      expect(page.find(page.box(2, 'product_ref')).getAttribute('aria-invalid')).toBe('true');
+      expect(page.find(page.box(1, 'product_ref')).getAttribute('aria-invalid')).toBeNull();
+      expect(page.text('.line-notes [role="alert"]')).toContain('Not on the list.');
+    });
+
+    it('has no box where a column says nothing about a line', async () => {
+      const page = await openWhole();
+      await page.change();
+      expect([page.has(page.box(1, 'quantity')), page.has(page.box(2, 'quantity'))]).toEqual([false, true]);
+      expect(page.text(`${page.row(1)} [data-field="quantity"]`)).toBe('2');
+    });
   });
 });

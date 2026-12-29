@@ -1,0 +1,91 @@
+{
+  "author": "packs",
+  "checksum": "sha256:09bfe57fb90d592250151878b988fd733a68b77d66ead6d51763e5b736ddc320",
+  "closed_at": "2026-12-29T00:00:00Z",
+  "description": "A revenue contract goes by the number of the order, the subscription or the invoice it was made from, and its lists open with the customer and the amount.",
+  "format": "attome-changeset/v1",
+  "id": "01a2c1b6-dee6-73c7-9bc8-4d5dfe95a47c",
+  "layer": "product",
+  "name": "ledger-contract-names",
+  "opened_at": "2026-12-29T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "changed": [
+          "primary_name_attribute"
+        ],
+        "definition": {
+          "business_key": [
+            "source_kind",
+            "source_id"
+          ],
+          "category": "Other",
+          "display_name": "Revenue Contract",
+          "is_append_only": false,
+          "is_audited": false,
+          "is_customized": true,
+          "logicalname": "revenue_contract",
+          "primary_name_attribute": "contract_ref"
+        }
+      },
+      "op": "update_entity",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "revenue_contract"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "revenue_contract",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Revenue Contract",
+          "required_privilege": "revenue_contract.read",
+          "sql": "SELECT id, contract_ref, customer_account_ref, total_price, currency, status, source_kind FROM revenue_contract WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "revenue_contract",
+        "query": "Active Revenue Contract"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "revenue_contract",
+          "entity_mappings": [],
+          "is_customized": false,
+          "is_report": false,
+          "name": "Open revenue contracts",
+          "required_privilege": "revenue_contract.read",
+          "sql": "SELECT id, contract_ref, customer_account_ref, total_price, currency, source_kind FROM revenue_contract WHERE is_active = true AND status = 'open'",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "entity": "revenue_contract",
+        "query": "Open revenue contracts"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "ledger",
+  "seq": 9,
+  "title": "Pack: ledger contract names"
+}

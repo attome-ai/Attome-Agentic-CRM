@@ -53,6 +53,12 @@ SSP by any method weighs its own line amount. Allocation never changes a contrac
 | `usage` | Each rated usage amount in the month it was rated. |
 | `percent_complete` | Allocated amount × cost to date ÷ estimated total cost, less what was recognised. |
 
+## What a revenue contract is called
+
+A revenue contract goes by its reference (`contract_ref`): the number of the order it was made from, the name
+of the subscription, or the number of the invoice and what the line is for. `source_kind` and `source_id` say
+which record that is; there is one contract for each.
+
 ## Contract changes
 
 A change (a subscription amendment, a change order, a credit note) is previewed before it touches any

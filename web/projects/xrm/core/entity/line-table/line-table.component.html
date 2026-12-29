@@ -26,18 +26,19 @@
               @for (column of columns(); track column.name) {
                 @let box = 'xrmLines.box' | translate: { field: column.label, line: at + 1 };
                 @let value = line.now[column.name];
-                @let words = typing() && column.box !== 'none' ? null : shown(column, line.now);
+                @let kind = typing() && column.own.counts?.(line.now) !== false ? column.box : 'none';
+                @let words = kind === 'none' ? shown(column, line.now) : null;
                 <td [class.num]="column.numeric" [class.line-about]="$first" [class.line-strong]="column.own.strong" [class.line-empty]="words === '' && !$first && !link(column, line.now)"
-                    [attr.data-field]="column.name" [attr.data-box]="typing() ? column.box : null" [attr.data-label]="column.label">
-                  @switch (typing() ? column.box : 'none') {
+                    [attr.data-field]="column.name" [attr.data-box]="typing() ? kind : null" [attr.data-label]="column.label">
+                  @switch (kind) {
                     @case ('item') {
                       <xrm-line-item [entity]="column.target!" [record]="link(column, line.now)" [words]="wordsIn(column, line.now)" [label]="box"
                                      [placeholder]="line.blank ? ('xrmLines.item' | translate) : ''" [invalid]="isWrong(row, column)"
                                      (chosen)="takeItem(row, column, $event)" (writing)="writing.set($event)" />
                     }
                     @case ('record') {
-                      <xrm-record-picker [entity]="column.target!" [value]="link(column, line.now)" [label]="box" [required]="column.required"
-                                         [invalid]="isWrong(row, column)" (valueChange)="put(row, column, $event)" />
+                      <xrm-record-picker [entity]="column.target!" [find]="column.own.find ?? null" [value]="link(column, line.now)" [label]="box"
+                                         [required]="column.required" [invalid]="isWrong(row, column)" (valueChange)="put(row, column, $event)" />
                     }
                     @case ('number') {
                       <base-amount [value]="numberIn(value)" [decimals]="column.money ? places() : 0" [label]="box" [required]="column.required"
@@ -81,9 +82,11 @@
                     <button type="button" class="icon-btn icon-btn-small" data-remove [attr.aria-label]="'xrmLines.removeLine' | translate: { line: at + 1 }"
                             (click)="remove(row, at)"><i class="las la-times" aria-hidden="true"></i></button>
                   }
-                } @else if (row.id; as id) {
+                } @else if (row.id && (canAdd() || !whole())) {
                   <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn icon-btn-small" [label]="'xrmLines.actionsOf' | translate: { line: at + 1 }">
-                    <a role="menuitem" data-open [routerLink]="formOf(list().entity)" [queryParams]="{ id: id }"><i class="las la-external-link-alt" aria-hidden="true"></i>{{ 'xrmLines.open' | translate }}</a>
+                    @if (!whole()) {
+                      <a role="menuitem" data-open [routerLink]="formOf(list().entity)" [queryParams]="{ id: row.id }"><i class="las la-external-link-alt" aria-hidden="true"></i>{{ 'xrmLines.open' | translate }}</a>
+                    }
                     @if (canAdd()) {
                       <button type="button" role="menuitem" data-change (click)="start(row)"><i class="las la-pen" aria-hidden="true"></i>{{ 'xrmLines.change' | translate }}</button>
                     }

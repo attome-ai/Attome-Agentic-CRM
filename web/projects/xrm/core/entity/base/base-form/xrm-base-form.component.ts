@@ -7,7 +7,7 @@ import { RouterLink } from '@angular/router';
 import { LangService, LocalFormat, TranslatePipe, UnsavedWork } from '@attome/base';
 import { CopyComponent, MessageComponent, StatusComponent } from '@attome/base/ui';
 import type { LookupOptions } from '@attome/xrm';
-import { EntityRouteRegistry, EntityService, RECORD_PAGE, daysLeft, fieldShape, isRecordTab, targetOf, type RecordPage } from '@attome/xrm/core/entity/data';
+import { EntityRouteRegistry, EntityService, RECORD_PAGE, changesWithRecord, daysLeft, fieldShape, isRecordTab, targetOf, type RecordPage } from '@attome/xrm/core/entity/data';
 // Used only in a @defer block, like the record's latest: fetched once the record shows.
 import { DuplicateBannerComponent } from '@attome/xrm/core/entity/duplicates';
 import { FieldInputComponent, FieldValueComponent } from '@attome/xrm/core/entity/fields';
@@ -266,7 +266,8 @@ export class XrmBaseFormComponent {
     const form = this.form();
     form.edit();
     this.outcome.set(null);
-    if (isRecordTab(form.activeTab())) form.selectTab(this.tabs()[0].id);
+    const tab = form.activeTab();
+    if (isRecordTab(tab) && !changesWithRecord(tab)) form.selectTab(this.tabs()[0].id);
     this.showField(field ?? null);
   }
 

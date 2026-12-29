@@ -28,10 +28,12 @@ impl PrivilegeKey for ProductRead {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ProductPickerQuery {
-    /// Words in the product's English or Arabic name.
+    /// Part of the product's English or Arabic name, or of its SKU.
     pub q: Option<String>,
     /// An exact SKU or barcode.
     pub sku: Option<String>,
+    /// Only this product: what it costs on the price list.
+    pub product: Option<Uuid>,
     /// The date the line is for; today when absent.
     pub on: Option<NaiveDate>,
     /// One-based: page 1 is the first page.
@@ -120,7 +122,7 @@ pub(crate) async fn get_sales_price_list_products(
         RecordAction::Read,
     )
     .await?;
-    // $1 list, $2 date, $3 name pattern, $4 sku; record rules from $5.
+    // $1 list, $2 date, $3 what its name or SKU has in it, $4 sku, $5 product; record rules from $6.
     // D-369/D-371: the read scope a record read takes.
     let scope_attrs = state
         .entities
@@ -136,11 +138,11 @@ pub(crate) async fn get_sales_price_list_products(
         level,
         &scope_attrs,
         "p",
-        5,
+        6,
     )
     .await?;
     let rls = predicate.as_ref().map_or("", |p| p.sql.as_str());
-    let next = 5 + attome_security::scope_bind_count(predicate.as_ref());
+    let next = 6 + attome_security::scope_bind_count(predicate.as_ref());
     let from = format!(
         "FROM price_list_item i \
          JOIN price_list l ON l.id = i.price_list_ref \
@@ -151,8 +153,9 @@ pub(crate) async fn get_sales_price_list_products(
            AND COALESCE(p.is_orderable, true) \
            AND (l.valid_from IS NULL OR l.valid_from::date <= $2) \
            AND (l.valid_to IS NULL OR l.valid_to::date >= $2) \
-           AND ($3::text IS NULL OR p.name ILIKE $3 OR p.name_ar ILIKE $3) \
-           AND ($4::text IS NULL OR p.sku = $4) {rls}"
+           AND ($3::text IS NULL OR p.name ILIKE $3 OR p.name_ar ILIKE $3 OR p.sku ILIKE $3) \
+           AND ($4::text IS NULL OR p.sku = $4) \
+           AND ($5::uuid IS NULL OR p.id = $5) {rls}"
     );
     let pattern =
         q.q.as_deref()
@@ -169,7 +172,8 @@ pub(crate) async fn get_sales_price_list_products(
         .bind(price_list)
         .bind(on)
         .bind(&pattern)
-        .bind(&sku);
+        .bind(&sku)
+        .bind(q.product);
     let sql = format!(
         "SELECT row_to_json(r) FROM (SELECT p.id AS product_id, p.name, p.name_ar, p.sku, \
                 COALESCE(i.unit_ref, p.default_unit_ref) AS unit_ref, \
@@ -186,7 +190,8 @@ pub(crate) async fn get_sales_price_list_products(
         .bind(price_list)
         .bind(on)
         .bind(&pattern)
-        .bind(&sku);
+        .bind(&sku)
+        .bind(q.product);
     if let Some(p) = &predicate {
         count = attome_security::bind_read_scope(count, p);
         rows = attome_security::bind_read_scope(rows, p);

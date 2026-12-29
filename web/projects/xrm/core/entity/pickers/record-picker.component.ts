@@ -4,7 +4,7 @@ import { TranslatePipe } from '@attome/base';
 import { ChoosesValue, ComboComponent, ComboOption, choosesValue } from '@attome/base/ui';
 import type { ListFilter } from '@attome/xrm';
 import { PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
-import { Subject, catchError, debounceTime, of, switchMap } from 'rxjs';
+import { type Observable, Subject, catchError, debounceTime, of, switchMap } from 'rxjs';
 import { RecordSearch } from './record-search';
 
 /**
@@ -34,6 +34,8 @@ export class RecordPickerComponent extends ChoosesValue {
   readonly entity = input(PERSON);
   /** Only records these conditions let through. */
   readonly only = input<readonly ListFilter[]>([]);
+  /** Finds them in another way: among the products of a price list. */
+  readonly find = input<((text: string) => Observable<ComboOption[]>) | null>(null);
   readonly required = input(false, { transform: booleanAttribute });
   readonly invalid = input(false);
   readonly placeholder = input('');
@@ -55,7 +57,7 @@ export class RecordPickerComponent extends ChoosesValue {
     super();
     this.asked.pipe(
       debounceTime(200),
-      switchMap(text => this.records.find(this.entity(), text, this.only()).pipe(catchError(() => of<ComboOption[]>([])))),
+      switchMap(text => (this.find()?.(text) ?? this.records.find(this.entity(), text, this.only())).pipe(catchError(() => of<ComboOption[]>([])))),
       takeUntilDestroyed(inject(DestroyRef)),
     ).subscribe(options => {
       this.options.set(options);

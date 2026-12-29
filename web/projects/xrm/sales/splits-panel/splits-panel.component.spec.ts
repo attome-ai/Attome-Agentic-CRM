@@ -13,7 +13,7 @@ function split(member: string, type: string, percent: string, extra: Partial<Spl
 
 async function open(rows: SplitRow[], stage = 'proposal', more: Record<string, unknown> = {}, options: AdminPageOptions = {}) {
   const kit = adminPage('/api/v1/', {
-    features: { flags: { 'sales.splits': true } }, opportunity_split: { items: rows }, sales_split_type: { items: [REVENUE, OVERLAY] },
+    opportunity_split: { items: rows }, sales_split_type: { items: [REVENUE, OVERLAY] },
     opportunity_team_member: { items: [{ id: 'm1', user_ref: 'u1' }, { id: 'm2', user_ref: 'u2' }] },
     'opportunity/o1': { row_version: 1, data: { stage, currency: 'SAR' } },
     'put sales/opportunities/o1/splits': { opportunity_id: 'o1', splits: [], approval_request_id: stage === 'closed_won' ? 'a1' : null }, ...more,

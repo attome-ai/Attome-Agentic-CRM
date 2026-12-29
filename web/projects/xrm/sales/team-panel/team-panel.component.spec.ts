@@ -14,9 +14,9 @@ const MEMBERS = [
 ];
 const ROLES = [{ id: 'r1', name: 'Owner' }, { id: 'r2', name: 'Sales engineer' }];
 
-async function open(answers: Record<string, unknown> = {}, options: AdminPageOptions = {}, on = true) {
+async function open(answers: Record<string, unknown> = {}, options: AdminPageOptions = {}) {
   const kit = adminPage('/api/v1/', {
-    features: { flags: { 'sales.deal_teams': on } }, opportunity_team_member: { items: MEMBERS }, sales_team_role: { items: ROLES }, ...answers,
+    opportunity_team_member: { items: MEMBERS }, sales_team_role: { items: ROLES }, ...answers,
   }, { ...options, providers: [{ provide: EntityService, useValue: { getSchema: () => of({ fields: [testChoice('team_role', ['account_manager', 'support'])] }) } }] });
   return { ...kit, ...await openInTest(TeamPanelComponent, { recordId: 'o1' }) };
 }
@@ -67,9 +67,5 @@ describe('the team of a deal (D7-T7)', () => {
   it('only shows the team to whoever may not change the deal', async () => {
     const reader = await open({}, { holds: () => false });
     expect(reader.has('[data-testid="team-add"]') || reader.has('base-menu')).toBe(false);
-  });
-
-  it('says when teams are switched off', async () => {
-    expect((await open({}, {}, false)).has('[data-testid="team-panel-off"]')).toBe(true);
   });
 });

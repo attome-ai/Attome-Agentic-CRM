@@ -11,6 +11,8 @@
 
 use attome_sales::lead_convert::{LeadConvertBody, convert, undo};
 use attome_testapp::TestApp;
+use axum::http::{Method, StatusCode};
+use serde_json::json;
 use uuid::Uuid;
 
 async fn install(app: &TestApp) {
@@ -61,6 +63,44 @@ async fn qualified_lead(app: &TestApp) -> (Uuid, i64, Uuid) {
     .await
     .unwrap();
     (lead, 0, activity)
+}
+
+// feature: D3
+// negative: PATCH /api/v1/{entity}/{id}
+#[test]
+fn a_lead_is_given_up_only_with_a_reason() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        install(&app).await;
+        let entities = attome_core::build_registry(app.db()).await.unwrap();
+        app.state.entities.swap(entities);
+        let states = attome_core::state_registry::load(app.db()).await.unwrap();
+        app.state.state_models.swap(states);
+        let (lead, version, _) = qualified_lead(&app).await;
+        let (path, at) = (format!("/api/v1/lead/{lead}"), format!("\"{version}\""));
+
+        let mut change = json!({ "lead_status": "disqualified" });
+        let (status, body) = app
+            .request_with(
+                Method::PATCH,
+                &path,
+                &[("if-match", &at)],
+                Some(change.clone()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        // The form shows it at the field that is missing.
+        assert_eq!(body["details"][0]["field"], "disqualify_reason", "{body}");
+        assert_eq!(body["details"][0]["code"], "required", "{body}");
+
+        change["disqualify_reason"] = json!("no_budget");
+        let (status, body) = app
+            .request_with(Method::PATCH, &path, &[("if-match", &at)], Some(change))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    });
 }
 
 // feature: D3

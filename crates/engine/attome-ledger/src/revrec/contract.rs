@@ -214,12 +214,14 @@ async fn build_in(
     if !locked {
         return Err(AppError::Conflict("this source's contract is being built"));
     }
-    type Header = (Option<Uuid>, Option<String>, Option<Uuid>);
+    /// The customer, the currency, the owner, and what people call the source.
+    type Header = (Option<Uuid>, Option<String>, Option<Uuid>, Option<String>);
     let (header, lines): (Option<Header>, Vec<SourceLine>) = match source_kind {
         "order" => {
             let header: Option<Header> = sqlx::query_as(
-                "SELECT account_ref, currency, owner_ref FROM \"order\" \
-                  WHERE id = $1 AND (is_active IS NULL OR is_active = true)",
+                "SELECT account_ref, currency, owner_ref, \
+                        left(COALESCE(NULLIF(order_number, ''), name), 100) \
+                   FROM \"order\" WHERE id = $1 AND (is_active IS NULL OR is_active = true)",
             )
             .bind(source_id)
             .fetch_optional(&mut **tx)
@@ -246,7 +248,7 @@ async fn build_in(
         }
         "subscription" => {
             let header: Option<Header> = sqlx::query_as(
-                "SELECT account_ref, currency, owner_ref FROM subscription \
+                "SELECT account_ref, currency, owner_ref, left(name, 100) FROM subscription \
                   WHERE id = $1 AND (is_active IS NULL OR is_active = true)",
             )
             .bind(source_id)
@@ -281,7 +283,7 @@ async fn build_in(
             )));
         }
     };
-    let Some((account, currency, owner)) = header else {
+    let Some((account, currency, owner, name)) = header else {
         return Err(AppError::NotFound);
     };
     let total: Decimal = lines.iter().map(|l| l.amount).sum();
@@ -298,9 +300,9 @@ async fn build_in(
     let contract = match existing {
         Some(id) => id,
         None => sqlx::query_scalar(
-            "INSERT INTO revenue_contract (id, source_kind, source_id, customer_account_ref, \
-                 currency, total_price, status, created_by, owner_ref) \
-             VALUES ($1, $7, $2, $3, $4, $5::numeric, 'open', $6, $6) RETURNING id",
+            "INSERT INTO revenue_contract (id, source_kind, source_id, contract_ref, \
+                 customer_account_ref, currency, total_price, status, created_by, owner_ref) \
+             VALUES ($1, $7, $2, $8, $3, $4, $5::numeric, 'open', $6, $6) RETURNING id",
         )
         .bind(Uuid::now_v7())
         .bind(&source)
@@ -309,6 +311,7 @@ async fn build_in(
         .bind(total.to_string())
         .bind(owner)
         .bind(source_kind)
+        .bind(&name)
         .fetch_one(&mut **tx)
         .await
         .map_err(AppError::internal)?,

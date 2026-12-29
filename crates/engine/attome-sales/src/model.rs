@@ -227,7 +227,8 @@ impl EngineModel for SalesModel {
             .route(
                 "/api/v1/sales/opportunities/{id}/lines",
                 get(crate::opportunity_lines::get_sales_lines)
-                    .post(crate::opportunity_lines::post_sales_line),
+                    .post(crate::opportunity_lines::post_sales_line)
+                    .put(crate::opportunity_line_set::put_sales_lines),
             )
             .route(
                 "/api/v1/sales/opportunities/{id}/lines/{line_id}",

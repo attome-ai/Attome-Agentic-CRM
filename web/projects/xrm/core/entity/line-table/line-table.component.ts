@@ -11,7 +11,7 @@ import { choiceText } from '@attome/xrm';
 import type { ChoiceOptions } from '@attome/xrm';
 import { AccessService } from '@attome/xrm/core/access/data';
 import { EntityRouteRegistry, EntityService, FieldText, RECORD_PAGE, entityFormRoute } from '@attome/xrm/core/entity/data';
-import type { LineRules, LineTotal, RecordValues, SavedWithRecord } from '@attome/xrm/core/entity/data';
+import type { LineRecord, LineRules, LineRulesFactory, LineTotal, RecordValues, SavedWithRecord } from '@attome/xrm/core/entity/data';
 import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
 import { fieldErrorsFromApiError, isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
 import { answerTo } from '@attome/xrm/core/query/data';
@@ -44,8 +44,8 @@ interface DrawnLine {
  * The lines of a document, on the document. At rest a table with its totals;
  * while the record is changed a box in every cell and an empty line at the
  * end. What is typed is saved with the record (`RECORD_PAGE`), all of it or
- * none. Prices and sums come from the rules of the line's type
- * (`EntityRouteOverride.lines`); lines of any other type work without them.
+ * none. Prices and sums come from `rulesOf`, else from the rules of the
+ * line's type (`EntityRouteOverride.lines`); other lines work without them.
  */
 @Component({
   selector: 'xrm-line-table',
@@ -79,6 +79,8 @@ export class LineTableComponent implements SavedWithRecord {
   readonly recordId = input<string | null>(null);
   /** What the lines are called, for somebody who hears the page. */
   readonly name = input('');
+  /** The rules of these lines, from whoever draws them. */
+  readonly rulesOf = input<LineRulesFactory | null>(null);
 
   // ── The columns ───────────────────────────────────────────────────────────
 
@@ -87,6 +89,7 @@ export class LineTableComponent implements SavedWithRecord {
   /** Undefined until it is known whether the type has any. */
   private readonly ruled = signal<LineRules | null | undefined>(undefined);
   private readonly rules = computed(() => this.ruled() ?? null);
+  protected readonly whole = computed(() => this.rules()?.whole ?? null);
   protected readonly columns = computed(() => {
     const schema = this.schema.value();
     return schema && this.ruled() !== undefined ? columnsOf(this.list(), schema, this.rules(), key => this.lang.translate(key)) : [];
@@ -108,7 +111,7 @@ export class LineTableComponent implements SavedWithRecord {
     const kept = new Set(this.rows().map(row => row.id));
     return this.stored().filter(row => !kept.has(row.id));
   });
-  readonly changed = computed(() => this.writing() || this.takenAway().length > 0 || this.rows().some(isChanged));
+  readonly changed = computed(() => this.writing() || this.takenAway().length > 0 || this.rows().some(isChanged) || !!this.whole()?.changed());
 
   /** What to read, and null while nothing should replace what is on the screen. */
   private readonly wanted = computed(() => {
@@ -129,7 +132,7 @@ export class LineTableComponent implements SavedWithRecord {
   // ── What a person may do ──────────────────────────────────────────────────
 
   private readonly rightsKnown = toSignal(this.rights.ready().pipe(map(() => true)), { initialValue: false });
-  protected readonly mayRemove = computed(() => this.rightsKnown() && this.rights.hasPrivilege(`${this.list().entity}.delete`));
+  protected readonly mayRemove = computed(() => !!this.whole() || (this.rightsKnown() && this.rights.hasPrivilege(`${this.list().entity}.delete`)));
   private readonly editable = computed(() => !!this.list().editable && !!this.page() && !this.page()?.viewOnly());
   /** Why the lines no longer change, for somebody who is changing the record. */
   protected readonly closed = computed(() => this.editable() && !this.page()?.reading() ? this.rules()?.closed() ?? null : null);
@@ -143,9 +146,10 @@ export class LineTableComponent implements SavedWithRecord {
 
   protected readonly lines = computed<DrawnLine[]>(() => {
     const [rules, blank] = [this.rules(), this.blank()];
+    const all = !!rules?.whole?.changed();
     return (this.typing() ? [...this.rows(), blank] : this.rows()).map(row => ({
       row, blank: row === blank,
-      now: rules && (!row.id || isChanged(row)) ? { ...row.now, ...rules.workOut(row.now) } : row.now,
+      now: rules && (all || !row.id || isChanged(row)) ? { ...row.now, ...rules.workOut(row.now) } : row.now,
     }));
   });
   /** The version of the document whose totals the server still adds up. */
@@ -174,9 +178,10 @@ export class LineTableComponent implements SavedWithRecord {
     // What the lines' type knows about itself comes with the code of its module.
     effect(() => {
       const { entity } = this.list();
-      this.registry.ensureLoaded(entity);
-      if (this.registry.isPending(entity)) return;
-      const make = this.registry.get(entity)?.lines;
+      const given = this.rulesOf();
+      if (!given) this.registry.ensureLoaded(entity);
+      if (!given && this.registry.isPending(entity)) return;
+      const make = given ?? this.registry.get(entity)?.lines;
       untracked(() => this.ruled.set(make ? runInInjectionContext(this.injector, () => make(this.document)) : null));
     });
     effect(onCleanup => {
@@ -186,7 +191,7 @@ export class LineTableComponent implements SavedWithRecord {
     effect(onCleanup => {
       const wanted = this.wanted();
       if (!wanted || sameThing(wanted, this.had)) return;
-      const reading = untracked(() => this.store.read(this.list(), wanted.id, wanted.fields, wanted.quiet)).subscribe({
+      const reading = untracked(() => this.whole()?.read(wanted.id).pipe(map(rowsOf)) ?? this.store.read(this.list(), wanted.id, wanted.fields, wanted.quiet)).subscribe({
         next: rows => {
           this.had = wanted;
           this.failure.set(null);
@@ -412,7 +417,7 @@ export class LineTableComponent implements SavedWithRecord {
     for (const column of this.columns()) {
       const { name, words } = column;
       if (misread.has(`${row.key} ${name}`)) faults[name] = this.lang.translate('xrmLines.noNumber');
-      else if (!asked || column.box === 'none') continue;
+      else if (!asked || column.box === 'none' || column.own.counts?.(row.now) === false) continue;
       else if (words && isEmptyFieldValue(row.now[name]) && isEmptyFieldValue(row.now[words])) faults[name] = this.lang.translate('xrmLines.noItem');
       else if (row.missing[name] && isEmptyFieldValue(row.now[name])) faults[name] = this.refusal(row.missing[name]);
       else if (column.required && isEmptyFieldValue(row.now[name])) faults[name] = this.refusal('required');
@@ -422,6 +427,14 @@ export class LineTableComponent implements SavedWithRecord {
 
   save(recordId: string): Observable<unknown> {
     const version = this.page()?.loadedVersion() ?? null;
+    const whole = this.whole();
+    if (whole) {
+      const rows = this.rows().filter(row => row.id || !isBlank(row));
+      return whole.save(recordId, rows.map(({ id, now }) => ({ id, values: now })), version).pipe(tap({
+        next: lines => { this.show(rowsOf(lines)); this.waitForTotals(version); },
+        error: (error: ApiError) => this.mark(rows, error),
+      }));
+    }
     const groups = stepsOf(this.list(), recordId, this.rows(), this.takenAway(), values => this.withCurrency(values));
     return concat(...groups.map(steps => defer(() => this.store.save(steps)).pipe(tap(answer => this.took(answer))))).pipe(
       tap({ complete: () => { this.again(); this.waitForTotals(version); } }),
@@ -431,10 +444,22 @@ export class LineTableComponent implements SavedWithRecord {
   undo(): void {
     this.forgetQuestions();
     this.writing.set(false);
+    this.whole()?.undo();
     this.rows.set(this.stored());
     this.blank.set(newRow());
     // A line somebody else changed is why a save may have been refused.
     if (this.recordId()) this.again();
+  }
+
+  /** Shows what was refused at the lines it names. `sent` are the rows in the order the server knows them by. */
+  private mark(sent: readonly LineRow[], error: ApiError): void {
+    const faults = new Map<number, Record<string, string>>();
+    for (const [name, text] of fieldErrorsFromApiError(error, (code, message) => this.refusal(code, message))) {
+      const [, at, field] = /^lines\[(\d+)\]\.(\w+)$/.exec(name) ?? [];
+      const row = sent.at(Number(at));
+      if (row && field) faults.set(row.key, { ...faults.get(row.key), [field]: text });
+    }
+    this.rows.update(rows => rows.map(row => ({ ...row, faults: faults.get(row.key) ?? row.faults })));
   }
 
   /** An amount is stored in its own currency: the document's. */
@@ -485,6 +510,9 @@ export class LineTableComponent implements SavedWithRecord {
     });
   }
 }
+
+/** Lines that were read all together, as rows. */
+function rowsOf(lines: readonly LineRecord[]): LineRow[] { return lines.map(line => storedRow(line.id ?? '', 0, line.values)); }
 
 /** Two questions that ask for the same. */
 function sameThing(a: unknown, b: unknown): boolean { return JSON.stringify(a) === JSON.stringify(b); }
