@@ -1,6 +1,6 @@
 {
   "author": "packs",
-  "checksum": "sha256:be71a931d408431d42e6c1f556cdfcc91bcbceb041bdf3336044b60b888b9f8d",
+  "checksum": "sha256:b84e48e3fef31eeff2ae1a69c9d6549227f16e2815b39c96b671793a2df081c5",
   "closed_at": "2026-12-28T00:00:00Z",
   "description": "The lists of accounts, contacts and leads say whose they are, which company a contact works for and since when a lead waits.",
   "format": "attome-changeset/v1",
@@ -18,7 +18,7 @@
           "is_report": false,
           "name": "Active Account",
           "required_privilege": "account.read",
-          "sql": "SELECT id, name, industry, billing_city, phone, annual_revenue, owner_ref FROM \"account\" WHERE is_active = true",
+          "sql": "SELECT id, name, industry, phone, annual_revenue, owner_ref FROM \"account\" WHERE is_active = true",
           "table_definition": null
         }
       },

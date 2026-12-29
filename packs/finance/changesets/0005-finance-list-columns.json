@@ -1,8 +1,8 @@
 {
   "author": "packs",
-  "checksum": "sha256:79e60a3b1a2a41ce599b5f47bd67f19cf8ad35df1d9a4fd4881905c90e1d0063",
+  "checksum": "sha256:830d05cc25160b4ab361660c87320e1dec62afa8c7aeaadc4c3e980ec75e40bf",
   "closed_at": "2026-12-28T00:00:00Z",
-  "description": "The list of invoices opens with the customer, the total, the days and the payment.",
+  "description": "The list of invoices opens with the number, the days and the state.",
   "format": "attome-changeset/v1",
   "id": "01a2bbd0-6a85-7668-9a6d-4c53fa26b070",
   "layer": "product",
@@ -18,7 +18,7 @@
           "is_report": false,
           "name": "Active Invoice",
           "required_privilege": "invoice.read",
-          "sql": "SELECT id, invoice_number, account_ref, grand_total, currency, issued_date, due_date, status, payment_status FROM \"invoice\" WHERE is_active = true",
+          "sql": "SELECT id, invoice_number, amount, issued_date, due_date, status FROM \"invoice\" WHERE is_active = true",
           "table_definition": null
         }
       },

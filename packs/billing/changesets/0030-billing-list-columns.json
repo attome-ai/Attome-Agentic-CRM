@@ -1,0 +1,44 @@
+{
+  "author": "packs",
+  "checksum": "sha256:98534b1746c99f19f78d7298c1a861491fbdbaab42290dc06bd98133e5bb8ac0",
+  "closed_at": "2026-12-29T00:00:00Z",
+  "description": "The list of invoices opens with the customer, the total, the days and the payment.",
+  "format": "attome-changeset/v1",
+  "id": "01a2c0f1-3b10-7c44-9a5e-6d0b41f2e7a3",
+  "layer": "product",
+  "name": "billing-list-columns",
+  "opened_at": "2026-12-29T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "invoice",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Invoice",
+          "required_privilege": "invoice.read",
+          "sql": "SELECT id, invoice_number, account_ref, grand_total, currency, issued_date, due_date, status, payment_status FROM \"invoice\" WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "invoice",
+        "query": "Active Invoice"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "billing",
+  "seq": 30,
+  "title": "Pack: the columns of the billing lists"
+}
