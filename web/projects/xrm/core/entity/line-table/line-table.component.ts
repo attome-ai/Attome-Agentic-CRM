@@ -406,6 +406,8 @@ export class LineTableComponent implements SavedWithRecord {
     };
     this.rows.update(rows => rows.map(checked));
     this.blank.update(checked);
+    // What stands above the lines comes first.
+    if (this.whole()?.fits() === false) return false;
     if (first !== null) this.goTo(first, '[aria-invalid="true"]');
     return first === null;
   }

@@ -111,7 +111,7 @@ export class DashboardEditorComponent extends EngineFormBase {
   move(action: DashboardLifecycleAction): void {
     this.run(id => this.dashboards.transition(id, action, this.loadedVersion() ?? 0), answer => {
       if ((answer as Partial<PublishResponse>).approval_pending) return this.say('info', 'dashboardForm.approvalPending');
-      this.reload();
+      this.readAgain();
       this.loadVersions();
     }, action === 'publish');
   }
@@ -221,7 +221,7 @@ export class DashboardEditorComponent extends EngineFormBase {
   activateVersion(versionId: string): void {
     this.run(id => this.dashboards.activateVersion(id, versionId, this.loadedVersion() ?? 0), answer => {
       if (answer.approval_pending) return this.say('info', 'dashboardForm.approvalPending');
-      this.reload();
+      this.readAgain();
     }, true);
   }
 

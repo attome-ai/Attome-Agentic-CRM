@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { ApiError, AuthService, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { ApiError, AuthService, LangService, LocalFormat, TranslatePipe, inRow } from '@attome/base';
 import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { ChoiceOptions, choiceText } from '@attome/xrm';
 import { MY_WORK_ROUTE, MenuService, listedType } from '@attome/xrm/core/admin/data';
@@ -70,6 +70,7 @@ export class HomeStartComponent {
 
   private readonly writer: Writer = {
     text: (key, params) => this.lang.translate(key, params),
+    row: parts => inRow(parts, this.lang),
     format: this.format,
   };
 

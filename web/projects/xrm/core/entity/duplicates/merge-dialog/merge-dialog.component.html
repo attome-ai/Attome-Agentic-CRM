@@ -48,7 +48,7 @@
       <ul class="merge-effects" data-merge-preview>
         <li data-merge-moved>{{ 'mergeDialog.moved' | translate: { count: movedTotal() } }} @if (moved(); as types) { <span class="muted">{{ types }}</span> }</li>
         <li data-merge-flows>
-          {{ p.flows.length ? ('mergeDialog.flows' | translate: { flows: p.flows.join(', ') }) : ('mergeDialog.noFlows' | translate) }}
+          {{ p.flows.length ? ('mergeDialog.flows' | translate: { flows: inRow(p.flows) }) : ('mergeDialog.noFlows' | translate) }}
         </li>
         <li>{{ (p.merge_mode === 'keep_merged' ? 'mergeDialog.modeKeep' : 'mergeDialog.modeDelete') | translate }}</li>
       </ul>

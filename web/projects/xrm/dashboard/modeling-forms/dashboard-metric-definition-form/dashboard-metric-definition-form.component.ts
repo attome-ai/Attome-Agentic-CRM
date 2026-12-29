@@ -48,6 +48,6 @@ export class DashboardMetricDefinitionFormComponent extends EngineFormBase {
   /** Certifies the metric, or takes that back. */
   async setCertified(certified: boolean): Promise<void> {
     const done = await this.work.run(this.sdk.post(`/api/v1/metrics/${encodeURIComponent(this.id() ?? '')}/certify`, { body: { certified } }));
-    if (done) this.reload();
+    if (done) this.readAgain();
   }
 }

@@ -4,7 +4,7 @@ import {
   untracked, viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { LangService, LocalFormat, TranslatePipe, UnsavedWork } from '@attome/base';
+import { LangService, LocalFormat, TranslatePipe, UnsavedWork, inRow } from '@attome/base';
 import { CopyComponent, MessageComponent, StatusComponent } from '@attome/base/ui';
 import type { LookupOptions } from '@attome/xrm';
 import { EntityRouteRegistry, EntityService, RECORD_PAGE, changesWithRecord, daysLeft, fieldShape, isRecordTab, targetOf, type RecordPage } from '@attome/xrm/core/entity/data';
@@ -211,8 +211,8 @@ export class XrmBaseFormComponent {
 
   /** A field's name on the form. */
   readonly labelOf = (name: string): string => this.form().label(name);
-  /** A16-T3: the merged-over attributes' display names, comma separated. */
-  readonly mergedFields = computed(() => this.form().mergedOver().map(this.labelOf).join(', '));
+  /** A16-T3: the merged-over attributes' display names. */
+  readonly mergedFields = computed(() => inRow(this.form().mergedOver().map(this.labelOf), this.lang));
   /** What a refused save said of each field, under the names on the form. */
   readonly fieldFailures = computed(() =>
     [...this.form().serverFieldErrors()].map(([field, message]) => ({ label: this.labelOf(field), message })));
@@ -297,12 +297,8 @@ export class XrmBaseFormComponent {
     if (this.form().validationError()) this.showFirstFault();
   }
 
-  /** An owner changed or an action ran: the record is read again, unless
-   * someone is typing. Their next save then meets the ordinary conflict
-   * dialog instead of losing what they typed. */
-  protected readAgain(): void {
-    if (!this.form().unsaved()) this.form().reload();
-  }
+  /** An owner changed or an action ran. */
+  protected readAgain(): void { this.form().readAgain(); }
 
   private showFirstFault(): void {
     this.afterRender(() => this.goTo(this.host.nativeElement.querySelector<HTMLElement>(
@@ -344,6 +340,7 @@ function pageOfBaseForm(): () => RecordPage {
 /** The host form's business-rule state, read lazily so every call tracks its signals. */
 function fieldPolicyOfBaseForm(): XrmFieldPolicy {
   const host = inject(XrmBaseFormComponent);
+  const lang = inject(LangService);
   return {
     lock:           name => host.form().fieldLock(name),
     ruleErrors:     name => host.form().ruleMessages(name),
@@ -356,7 +353,7 @@ function fieldPolicyOfBaseForm(): XrmFieldPolicy {
       const cleared = host.form().clearedValues();
       if (!cleared.has(name)) return null;
       const previous = cleared.get(name);
-      return { previous: Array.isArray(previous) ? previous.join(', ') : String(previous ?? '') };
+      return { previous: Array.isArray(previous) ? inRow(previous, lang) : String(previous ?? '') };
     },
     undoClear:      name => host.form().undoClear(name),
     reading:        () => host.form().reading(),

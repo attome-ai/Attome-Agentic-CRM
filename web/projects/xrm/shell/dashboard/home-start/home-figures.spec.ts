@@ -5,6 +5,7 @@ import { HOME_FIGURES, Writer, figuresFor, mainCurrency, stageBars } from './hom
 
 const writer: Writer = {
   text: (key, params) => (params ? `${key} ${params['amounts'] ?? params['n']}` : key),
+  row: parts => parts.join(', '),
   format: { money: (amount, code) => `${code} ${amount}`, moneyShort: (amount, code) => `${code} ~${amount}`, number: value => String(value) },
 };
 const group = (keys: Record<string, unknown>, values: Record<string, unknown>) => ({ keys, values }) as unknown as QueryGroup;

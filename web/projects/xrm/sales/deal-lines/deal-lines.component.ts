@@ -93,6 +93,7 @@ export class DealLinesComponent {
   readonly recordId = input<string | null>(null);
 
   private readonly table = viewChild.required<LineTableComponent>('table');
+  private readonly percentOff = viewChild<AmountComponent>('percentOff');
   protected readonly work = pageWork();
   private readonly free = computed(() => { const page = this.page(); return !!page && !page.viewOnly(); });
   protected readonly typing = computed(() => this.free() && !this.page()?.reading());
@@ -195,6 +196,11 @@ export class DealLinesComponent {
       },
       whole: {
         changed: computed(() => { const [now, before] = [this.terms(), this.stored()]; return now.list !== before.list || now.discount !== before.discount; }),
+        fits: () => {
+          if (!this.percentOff()?.wrong()) return true;
+          this.focus('deal-discount');
+          return false;
+        },
         read: deal => this.readLines(deal),
         save: (deal, lines, version) => this.saveLines(deal, lines, version),
         undo: () => this.typed.set({}),
@@ -240,7 +246,7 @@ export class DealLinesComponent {
       untracked(() => {
         this.beginning.set(false);
         if (this.priceList()) this.table().add();
-        else afterNextRender(() => this.host.querySelector<HTMLElement>('#deal-price-list')?.focus(), { injector: this.injector });
+        else afterNextRender(() => this.focus('deal-price-list'), { injector: this.injector });
       });
     });
   }
@@ -259,6 +265,7 @@ export class DealLinesComponent {
     if (await this.work.run(this.sales.takeQuoteLines(deal), this.say('taken'))) this.dealChanged(deal);
   }
 
+  private focus(id: string): void { this.host.querySelector<HTMLElement>(`#${id}`)?.focus(); }
   private percent(value: number): string { return this.format.percent(value / 100, 2); }
   private say(key: string, values?: Record<string, string>): string { return this.lang.translate(`xrm.sales.lines.${key}`, values); }
 }

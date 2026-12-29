@@ -3,7 +3,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
-  AgoPipe, ApiError, AuthService, LangService, MomentPipe, SdkService, TranslatePipe,
+  AgoPipe, ApiError, AuthService, LangService, MomentPipe, SdkService, TranslatePipe, inRow,
 } from '@attome/base';
 import { MentionPickerComponent, MessageComponent, ModalComponent, PageHeaderComponent, WrittenMentions, mentionParts } from '@attome/base/ui';
 import { MentionNames, PeoplePickerComponent, RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
@@ -117,8 +117,8 @@ export class ChatComponent implements OnInit {
   channelName(c: ChatChannel): string {
     if (c.name) return c.name;
     if (c.kind === 'record') return this.names.record(c.entity_name, c.record_id) || this.lang.translate('chat.untitled');
-    const others = c.members.filter(id => id !== this.me).map(id => this.names.record(PERSON, id)).filter(Boolean);
-    return others.join(', ') || this.lang.translate('chat.untitled');
+    const others = c.members.filter(id => id !== this.me).flatMap(id => this.names.record(PERSON, id) || []);
+    return inRow(others, this.lang) || this.lang.translate('chat.untitled');
   }
 
   open(c: ChatChannel): void {

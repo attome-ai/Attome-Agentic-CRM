@@ -1,6 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 import { CurrencyService } from '@attome/base';
 import { ScanService } from '@attome/base/scan';
@@ -94,6 +94,38 @@ function draw(schema: FieldSchema, value: unknown = null, others: Record<string,
   const part = <T extends HTMLElement = HTMLElement>(testId: string) => el.querySelector<T>(`[data-testid="${testId}"]`);
   return { fixture, input, el, part, form: host.form };
 }
+
+describe('a value that is not accepted', () => {
+  // regression: "Email is required" stood above "Enter an email address" while there was something in the box.
+  it('says once why, and marks the box', () => {
+    const { fixture, el, form } = draw(field('email', 'text', { is_required: true }), 'nobody');
+    const box = el.querySelector<HTMLInputElement>('#email')!;
+    const said = () => [...el.querySelectorAll('.field-error')].map(line => line.textContent?.trim());
+    const type = (value: string) => {
+      box.value = value;
+      for (const event of ['input', 'blur']) box.dispatchEvent(new Event(event));
+      fixture.detectChanges();
+    };
+    form.controls['email'].addValidators([Validators.required, Validators.email]);
+    type('somebody');
+    expect([said(), box.getAttribute('aria-invalid')]).toEqual([['xrmForm.check.format.email'], 'true']);
+    type('');
+    expect(said()).toEqual([expect.stringContaining('fieldInput.isRequired')]);
+    type('somebody@example.com');
+    expect([said(), box.getAttribute('aria-invalid')]).toEqual([[], null]);
+  });
+
+  // regression: "10x" in an amount was marked, and the record was saved with the old amount.
+  it('is an amount that is no number', () => {
+    const { fixture, el, form } = draw(field('price', 'currency'), 10);
+    const box = el.querySelector<HTMLInputElement>('#price')!;
+    box.value = '10x';
+    box.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(form.invalid).toBe(true);
+    expect(el.querySelector('[data-testid="field-check-error"]')?.textContent?.trim()).toBe('xrmLines.noNumber');
+  });
+});
 
 describe('a text field', () => {
   const kind = (schema: FieldSchema) => draw(schema).input.textType();

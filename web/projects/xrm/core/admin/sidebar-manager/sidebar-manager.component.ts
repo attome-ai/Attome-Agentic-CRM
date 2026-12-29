@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { type ApiError, LangService, TranslatePipe } from '@attome/base';
+import { type ApiError, LangService, TranslatePipe, inRow } from '@attome/base';
 import { AddressPipe, ComboComponent, type ComboOption, MenuComponent, MessageComponent, ModalComponent, PageHeaderComponent } from '@attome/base/ui';
 import {
   AdminService, ChangesetContextService, MenuService, ModuleAdminService, type RuntimeModule, type SidebarAdminItem, type SidebarMutation, type SidebarPrivilege,
@@ -136,7 +136,7 @@ export class SidebarManagerComponent {
     return right?.name || right?.key || '';
   }
   protected rightNames(item: SidebarAdminItem): string {
-    return this.lang.translate('menuManager.only', { rights: item.privilege_ids.map(id => this.rightName(id)).join(', ') });
+    return this.lang.translate('menuManager.only', { rights: inRow(item.privilege_ids.map(id => this.rightName(id)), this.lang) });
   }
   protected moduleName(name: string): string { return this.lang.translate(`moduleName.${name}`); }
   protected without(rights: readonly string[], id: string): string[] { return rights.filter(one => one !== id); }

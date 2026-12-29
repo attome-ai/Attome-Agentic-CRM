@@ -71,14 +71,14 @@
                     [placeholder]="'fieldInput.chooseZone' | translate" />
       } @else if (ofCurrency()) {
         <base-combo [inputId]="field().name" [options]="currencyChoices()" [text]="ctrl.value" [formControlName]="field().name"
-                    [required]="field().is_required" [invalid]="showRequiredError()" />
+                    [required]="field().is_required" [invalid]="isRefused()" />
       } @else if (long()) {
         <textarea class="xf-input" dir="auto" rows="4" [id]="field().name" [attr.maxlength]="field().max_length || null"
-                  [attr.aria-invalid]="showRequiredError()" [formControlName]="field().name"></textarea>
+                  [attr.aria-invalid]="isRefused() || null" [formControlName]="field().name"></textarea>
       } @else {
         <div class="with-buttons">
           <input class="xf-input" dir="auto" [id]="field().name" [type]="textType()" [attr.maxlength]="field().max_length || null"
-                 [attr.aria-invalid]="showRequiredError()" [formControlName]="field().name" [placeholder]="textPlaceholder()" />
+                 [attr.aria-invalid]="isRefused() || null" [formControlName]="field().name" [placeholder]="textPlaceholder()" />
           @if (encrypted()) {
             <button type="button" class="icon-btn" data-testid="reveal-button" [attr.aria-pressed]="revealed()"
                     [attr.aria-label]="(revealed() ? 'fieldInput.hideValue' : 'fieldInput.showValue') | translate" (click)="toggleReveal()">
@@ -116,7 +116,7 @@
           </select>
         } @else { <span class="money-code">{{ currencyCode() }}</span> }
         <base-amount [formControlName]="field().name" [inputId]="field().name" [decimals]="currencyDecimals()"
-                     [required]="field().is_required" [invalid]="showRequiredError()" />
+                     [required]="field().is_required" [invalid]="isRefused()" />
       </div>
       @if (currencyBaseHint(); as hint) { <p class="hint">{{ hint }}</p> }
     }
@@ -209,7 +209,7 @@
     @case ('icon') {
       <div class="with-buttons">
         <input type="text" dir="ltr" class="xf-input" placeholder="la-star" [id]="field().name"
-               [attr.aria-invalid]="showRequiredError()" [formControlName]="field().name" />
+               [attr.aria-invalid]="isRefused() || null" [formControlName]="field().name" />
         @if (ctrl.value) { <i class="las {{ ctrl.value }} icon-preview" aria-hidden="true"></i> }
       </div>
     }

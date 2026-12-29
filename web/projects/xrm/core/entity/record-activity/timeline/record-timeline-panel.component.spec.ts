@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveChannel } from '@attome/base';
 import { pageProviders } from '../../../../testing/page-providers';
 import { RecordTimelinePanelComponent, TIMELINE_PAGE_SIZE, contactGaps } from './record-timeline-panel.component';
@@ -51,6 +51,8 @@ describe('RecordTimelinePanelComponent', () => {
       ],
     });
   });
+
+  afterEach(() => { vi.useRealTimers(); });
 
   function mount() {
     const fixture = TestBed.createComponent(RecordTimelinePanelComponent);
@@ -203,23 +205,32 @@ describe('RecordTimelinePanelComponent', () => {
     expect(logActivity).toHaveBeenCalledWith('contact', 'rec-1', { type: 'task', subject: 'Send the quote', due: '2026-10-30' });
   });
 
-  it('counts live changes to the record and reloads on "new"', () => {
-    timeline.mockReturnValue(of({ items: [] }));
+  // regression: every note written anywhere in the company counted as new on every open record.
+  it('says how many entries came since, and shows them', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const known = at('n1', 'note', '2026-09-01T10:00:00Z');
+    timeline.mockReturnValue(of({ items: [known] }));
     const fixture = mount();
-    const live = TestBed.inject(LiveChannel);
-    live.records.next({ changes: [
-      { entity: 'contact', id: 'rec-1', op: 'update' },
-      { entity: 'contact', id: 'other', op: 'update' },
-      { entity: 'note', id: 'n9', op: 'create' },
-    ] });
-    fixture.detectChanges();
-    expect(fixture.componentInstance.fresh()).toBe(2);
     const el: HTMLElement = fixture.nativeElement;
+    const happens = (...changes: { entity: string; id: string; op: 'create' | 'update' }[]) => {
+      TestBed.inject(LiveChannel).records.next({ changes });
+      vi.advanceTimersByTime(2000);
+      fixture.detectChanges();
+    };
+    happens({ entity: 'contact', id: 'other', op: 'update' }, { entity: 'note', id: 'n9', op: 'update' });
+    expect(timeline).toHaveBeenCalledTimes(1);
+    // A note that turns out to be another record's.
+    happens({ entity: 'note', id: 'n9', op: 'create' });
+    expect(timeline).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('[data-testid="timeline-fresh"]')).toBeNull();
+    // An older entry is not news either: the first page has room for it once another one is gone.
+    timeline.mockReturnValue(of({ items: [at('n3', 'note', '2026-09-02T09:00:00Z'), at('n2', 'note', '2026-09-02T08:00:00Z'), known, at('n0', 'note', '2026-08-01T10:00:00Z')] }));
+    happens({ entity: 'contact', id: 'rec-1', op: 'update' }, { entity: 'note', id: 'n3', op: 'create' });
+    expect([timeline.mock.calls.length, fixture.componentInstance.fresh()]).toEqual([3, 2]);
     el.querySelector<HTMLButtonElement>('[data-testid="timeline-fresh"]')!.click();
     fixture.detectChanges();
-    expect(fixture.componentInstance.fresh()).toBe(0);
     expect(el.querySelector('[data-testid="timeline-fresh"]')).toBeNull();
-    expect(timeline).toHaveBeenCalledTimes(2);
+    expect(el.querySelectorAll('[data-testid="timeline-entry"]')).toHaveLength(4);
   });
 
   it('offers Reply on a communication', () => {

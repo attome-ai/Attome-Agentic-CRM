@@ -154,8 +154,8 @@ export class FieldChangeDialogComponent implements OnInit {
     return null;
   });
 
-  readonly addChoiceIssue = computed(() =>
-    this.newChoiceValue().trim() && this.newChoiceLabel().trim() ? null : 'fieldChange.choices.required');
+  /** A new choice has both what is stored and what people read. */
+  readonly choiceComplete = computed(() => !!this.newChoiceValue().trim() && !!this.newChoiceLabel().trim());
 
   /** The background run a real (not dry-run) change started. */
   readonly runId = computed(() => {
@@ -169,7 +169,7 @@ export class FieldChangeDialogComponent implements OnInit {
     if (this.mode() === 'rename') return this.renameIssue() === null;
     if (this.mode() === 'delete') return this.deleteReady() && this.deleteConfirmed();
     if (this.mode() === 'changeType') return this.targets().length > 0 && this.conversionIssue() === null;
-    return this.addChoiceIssue() === null;
+    return this.choiceComplete();
   });
 
   ngOnInit(): void {
@@ -251,7 +251,7 @@ export class FieldChangeDialogComponent implements OnInit {
   // ── Choices ─────────────────────────────────────────────────────────────
 
   addChoice(): void {
-    if (this.addChoiceIssue()) return;
+    if (!this.choiceComplete()) return;
     const value = this.newChoiceValue().trim();
     const after = this.newChoiceAfter();
     this.run('apply', this.svc.addChoice(this.entityId(), this.field().id, {

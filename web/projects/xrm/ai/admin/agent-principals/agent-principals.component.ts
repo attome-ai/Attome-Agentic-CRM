@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { AuthService, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { AuthService, LangService, SdkService, TranslatePipe, inRow } from '@attome/base';
 import {
   CellDirective, type DataColumn, DataTableComponent, MenuComponent, ModalComponent, OutcomeComponent, PageHeaderComponent, RowActionsDirective, SecretOnceComponent, StatusComponent, type Tone, pageWork,
 } from '@attome/base/ui';
@@ -126,7 +126,7 @@ export class AgentPrincipalsComponent {
   protected readonly columns = computed<DataColumn<AgentPrincipal>[]>(() => [
     { key: 'name', label: this.say('name') },
     { key: 'sponsor_user_ref', label: this.say('sponsor'), value: row => this.people.record(PERSON, row.sponsor_user_ref) ?? '' },
-    { key: 'entity_scope', label: this.say('works'), value: row => row.entity_scope?.map(type => this.typeNames.label(type)).join(', ') || this.say('everything') },
+    { key: 'entity_scope', label: this.say('works'), value: row => inRow((row.entity_scope ?? []).map(type => this.typeNames.label(type)), this.lang) || this.say('everything') },
     { key: 'lifecycle_state', label: this.say('state'), kind: 'status', value: row => this.say(`states.${row.lifecycle_state}`) },
     { key: 'created_at', label: this.say('since'), kind: 'day' },
   ]);

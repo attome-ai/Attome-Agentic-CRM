@@ -97,11 +97,6 @@ export class ServiceTicketFormComponent extends EngineFormBase {
     this.sla.clock(record.id).pipe(takeUntilDestroyed(this.destroy)).subscribe(clock => this.clock.set(clock));
   }
 
-  /** A hand-off changes who the ticket is with; unsaved work on it stays. */
-  protected handedOver(): void {
-    if (!this.dirty()) this.reload();
-  }
-
   protected setTarget(): void {
     this.run(this.sla.applyPolicy(this.ticketId()), set =>
       set ? { tone: 'good', text: this.lang.translate('serviceSla.notice.applied') } : { tone: 'info', text: this.lang.translate('serviceSla.notice.noPolicy') });
@@ -148,7 +143,7 @@ export class ServiceTicketFormComponent extends EngineFormBase {
       next: answer => {
         this.busy.set(false);
         this.outcome.set(said(answer));
-        this.reload();
+        this.readAgain();
       },
       error: (e: ApiError) => {
         this.busy.set(false);

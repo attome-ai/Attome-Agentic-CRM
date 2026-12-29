@@ -53,7 +53,7 @@ export const xrmEnFirst = {
     loadingRecord: 'Loading record…', editRecord: 'Edit record', newRecord: 'New record',
     edit: 'Edit', new: 'New', save: 'Save', cancel: 'Cancel', aside: 'More about this record',
     saving: 'Saving…', saved: 'Saved', update: 'Update', create: 'Create',
-    conflict: 'This record was changed by another user. Reload to review the latest version.',
+    conflict: 'Somebody else changed this record while you were changing it. Reload to see their version; what you typed here is lost then.',
     mergedOver: 'Saved. Someone else had changed {fields}; their changes were kept.',
     // A3-T7: the server's checks, shown as the person types.
     check: {
@@ -2492,6 +2492,8 @@ export const xrmEnFirst = {
   // rendered as its raw key. `loadError` on each is set imperatively
   // (`error.set('grc.…loadError')`) and rendered `{{ errorKey | translate }}`.
   grc: {
+    assessment: { start: 'Start the assessment' },
+    finding: { remediate: 'Mark as remediated' },
     controlMatrix: {
       title: 'Control coverage',
       coverage: 'Coverage',

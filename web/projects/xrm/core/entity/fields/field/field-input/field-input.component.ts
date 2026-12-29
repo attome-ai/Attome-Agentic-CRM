@@ -502,7 +502,12 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   }
 
   showRequiredError(): boolean {
-    return this.field().is_required && this.ctrl.invalid && this.ctrl.touched;
+    return !!this.ctrl?.touched && this.ctrl.hasError('required');
+  }
+
+  /** What stands in the field is not accepted; the text below it says why. */
+  protected isRefused(): boolean {
+    return this.showRequiredError() || !!this.checkError();
   }
 
   /** A3-T7: a failed pattern, format or range check, once the field was

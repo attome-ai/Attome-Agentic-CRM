@@ -1,4 +1,6 @@
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { LocalFormat } from '@attome/base';
 import { describe, expect, it } from 'vitest';
 import { AmountComponent, parseAmount } from './amount.component';
@@ -18,13 +20,17 @@ describe('parseAmount', () => {
   });
 });
 
+@Component({ imports: [AmountComponent, ReactiveFormsModule], template: '<base-amount [formControl]="price" />' })
+class PriceFormComponent { readonly price = new FormControl<number | null>(10); }
+
 describe('AmountComponent', () => {
+  const inEnglish = () => TestBed.configureTestingModule({
+    providers: [{ provide: LocalFormat, useValue: {
+      number: (n: number | null, o: Intl.NumberFormatOptions) => n === null ? '' : new Intl.NumberFormat('en-GB', o).format(n),
+    } }],
+  });
   function render(value: number | null, decimals = 2) {
-    TestBed.configureTestingModule({
-      providers: [{ provide: LocalFormat, useValue: {
-        number: (n: number | null, o: Intl.NumberFormatOptions) => n === null ? '' : new Intl.NumberFormat('en-GB', o).format(n),
-      } }],
-    });
+    inEnglish();
     const fixture = TestBed.createComponent(AmountComponent);
     fixture.componentRef.setInput('value', value);
     fixture.componentRef.setInput('decimals', decimals);
@@ -62,5 +68,22 @@ describe('AmountComponent', () => {
     expect(fixture.componentInstance.value()).toBe(10);
     expect(field.value).toBe('10x');
     expect(field.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  // regression: a form with "10x" as its price was saved with the old price, and said so to nobody.
+  it('holds up the form it stands in until there is a number again', () => {
+    inEnglish();
+    const fixture = TestBed.createComponent(PriceFormComponent);
+    fixture.detectChanges();
+    const { price } = fixture.componentInstance;
+    const field = fixture.nativeElement.querySelector('input') as HTMLInputElement;
+    const type = (text: string) => { field.value = text; field.dispatchEvent(new Event('input')); };
+    type('10x');
+    expect([price.value, price.dirty, price.errors]).toEqual([10, true, { number: true }]);
+    type('10');
+    expect([price.value, price.valid]).toEqual([10, true]);
+    type('x');
+    price.reset(12);
+    expect([price.value, price.valid]).toEqual([12, true]);
   });
 });

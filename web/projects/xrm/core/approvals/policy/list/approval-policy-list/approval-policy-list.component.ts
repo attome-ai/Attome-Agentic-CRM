@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe, inRow } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import {
   CellDirective, ComboComponent, ComboOption, DataColumn, DataTableComponent, MenuComponent, ModalComponent, PageHeaderComponent,
@@ -85,7 +85,7 @@ export class ApprovalPolicyListComponent implements OnInit {
   /** "Huda Salem, then everybody with the role Finance manager". */
   summary(policy: ApprovalPolicy): string {
     return policy.plan.steps
-      .map(step => step.approvers.map(token => approverName(token, this.names, this.lang)).join(', '))
+      .map(step => inRow(step.approvers.map(token => approverName(token, this.names, this.lang)), this.lang))
       .join(` ${this.lang.translate('approvalPolicies.then')} `);
   }
 

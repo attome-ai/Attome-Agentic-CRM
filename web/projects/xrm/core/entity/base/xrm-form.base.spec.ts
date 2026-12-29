@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { Subject, defer, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityRecord, EntitySchema } from '@attome/xrm';
-import { Announcer, CurrencyService, LangService } from '@attome/base';
+import { Announcer, CommandRegistry, CurrencyService, LangService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { FeatureFlagsService } from '@attome/xrm/core/admin/data';
 import { EntityService, entityListRoute, recordTabDefs } from '@attome/xrm/core/entity/data';
@@ -517,6 +517,86 @@ describe('EngineFormBase — submit button state', () => {
 });
 
 // D-789 section 5 / D-791 rule 6 — business-rule policies applied live.
+describe('a record that is read again', () => {
+  const confirm = vi.fn((_: { title: string }) => Promise.resolve(true));
+  let get: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    confirm.mockClear();
+    get = vi.fn(() => of(record('before', 3)));
+    TestBed.configureTestingModule({ imports: [TestFormComponent], providers: [
+      ...pageProviders({}),
+      { provide: EntityService, useValue: { getSchema: () => of(SCHEMA), get } },
+      { provide: Router, useValue: { navigate: vi.fn(), url: '/', parseUrl: () => ({ queryParamMap: { get: () => null } }) } },
+      { provide: LangService, useValue: words },
+      { provide: Announcer, useValue: announcer },
+      { provide: DialogService, useValue: { confirm } },
+    ] });
+  });
+
+  /** The page of a record, and the same record as somebody else has changed it by now. */
+  function open() {
+    const fixture = TestBed.createComponent(TestFormComponent);
+    fixture.componentRef.setInput('name', 'user_account');
+    fixture.componentRef.setInput('id', 'rec-1');
+    fixture.detectChanges();
+    const form = fixture.componentInstance;
+    const answer = new Subject<EntityRecord>();
+    get.mockReturnValue(answer);
+    const field = () => form.form().get('user_name')!;
+    return {
+      form, field, type: () => { form.edit(); field().markAsDirty(); field().setValue('typed'); },
+      arrives: () => answer.next({ ...record('theirs', 4), data: { user_name: 'theirs', is_active: false } } as EntityRecord),
+    };
+  }
+
+  // regression: whoever pressed "Edit" right after a save lost the first letters to the answer that was still on its way.
+  it('keeps what somebody began to type while it was on its way', () => {
+    const { form, field, type, arrives } = open();
+    form.refresh();
+    type();
+    arrives();
+    expect([field().value, form.form().get('is_active')!.value]).toEqual(['typed', false]);
+    expect([form.savedValues()['user_name'], form.loadedVersion(), form.unsaved()]).toEqual(['theirs', 4, true]);
+  });
+
+  it('keeps what is typed after something was done to it here', () => {
+    const { form, field, type, arrives } = open();
+    type();
+    form.readAgain();
+    arrives();
+    expect([field().value, form.loadedVersion(), form.dirty()]).toEqual(['typed', 4, true]);
+  });
+
+  // regression: the page still had "unsaved changes" when nothing of them was left.
+  it('is as it is stored once somebody chose that, with everything on its page', () => {
+    const { form, field, type, arrives } = open();
+    const undo = vi.fn();
+    form.saveWith({ changed: signal(true), fits: () => true, save: () => of(null), undo });
+    type();
+    form.reload();
+    arrives();
+    expect([field().value, form.dirty(), form.editing()]).toEqual(['theirs', false, true]);
+    expect(undo).toHaveBeenCalledOnce();
+  });
+
+  it('asks first where nothing says what is lost', async () => {
+    const { form, field, type, arrives } = open();
+    const reload = () => TestBed.inject(CommandRegistry).commands().find(({ id }) => id === 'record.reload')!.run();
+    type();
+    get.mockClear();
+    confirm.mockResolvedValueOnce(false);
+    reload();
+    await Promise.resolve();
+    expect(confirm.mock.calls[0][0].title).toBe('xrmForm.discardAsk');
+    expect(get).not.toHaveBeenCalled();
+    reload();
+    await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
+    arrives();
+    expect([field().value, form.unsaved()]).toEqual(['theirs', false]);
+  });
+});
+
 describe('what is saved with a record without being a field of it', () => {
   let calls: string[];
   let svc: Record<'getSchema' | 'get' | 'update' | 'create', ReturnType<typeof vi.fn>>;

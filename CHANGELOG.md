@@ -1242,6 +1242,14 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- An amount that is no number ("10x") was marked in its field and the record was saved with the old amount. Such a
+  field now holds up the save and says why.
+- What somebody is typing stays when their record is read again: after an action on it, and also when the answer
+  arrives just as they begin. "Reload this record" asks before it drops changes, and leaves no "unsaved changes".
+- A record's timeline said "3 new" for every note, call and message written anywhere. It now counts its own.
+- Two buttons on the lists of compliance assessments and findings had no name. Names in a row have the Arabic comma
+  in Arabic.
+- An import finds a yes/no field also by the name people see, without "Is": "Partner" for "Is Partner".
 - A deal comes to the same amount as a quote, as an order and as an invoice: the quote's own discount, the VAT
   category of each line and the shipping now reach billing, an order billed by shipment is billed for exactly its
   total, and confirming an order adds it up again before the credit check.

@@ -269,7 +269,7 @@ describe('the lines of a document', () => {
       // What belongs to all of them: here, that everything costs half.
       const half = signal(false);
       const whole = {
-        changed: half.asReadonly(), read: vi.fn((_: string) => of(STORED)), undo: vi.fn(() => half.set(false)),
+        changed: half.asReadonly(), fits: vi.fn(() => true), read: vi.fn((_: string) => of(STORED)), undo: vi.fn(() => half.set(false)),
         save: vi.fn((_document: string, lines: readonly LineRecord[], _version: number | null) => save(lines)),
       };
       const page = await open({ rulesOf: () => ({

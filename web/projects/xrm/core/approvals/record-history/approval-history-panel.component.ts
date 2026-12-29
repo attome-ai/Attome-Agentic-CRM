@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, MomentPipe, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, MomentPipe, SdkService, TranslatePipe, inRow } from '@attome/base';
 import { MessageComponent, StatusComponent } from '@attome/base/ui';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import { ApprovalWords } from '@attome/xrm/core/shipped-names';
@@ -65,7 +65,7 @@ export class ApprovalHistoryPanelComponent {
 
   /** The fields a request would change, by their labels. */
   fields(request: ApprovalHistoryItem): string {
-    return request.changed_attributes.map(name => this.labels().get(name) ?? name.replaceAll('_', ' ')).join(', ');
+    return inRow(request.changed_attributes.map(name => this.labels().get(name) ?? name.replaceAll('_', ' ')), this.lang);
   }
 
   reload(): void {

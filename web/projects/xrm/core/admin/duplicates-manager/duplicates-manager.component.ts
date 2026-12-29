@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalFormat, TranslatePipe, inRow } from '@attome/base';
 import {
   CellDirective, DataColumn, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, PageHeaderComponent, RowActionsDirective,
 } from '@attome/base/ui';
@@ -206,9 +206,7 @@ export class DuplicatesManagerComponent {
   // ── Rules ────────────────────────────────────────────────────────────────
 
   fieldsText(rule: MatchRule): string {
-    return rule.fields
-      .map(f => `${this.fieldNames.of(rule.entity_logicalname, f.field)} (${this.lang.translate(COMPARATOR_KEYS[f.comparator])})`)
-      .join(', ');
+    return inRow(rule.fields.map(f => `${this.fieldNames.of(rule.entity_logicalname, f.field)} (${this.lang.translate(COMPARATOR_KEYS[f.comparator])})`), this.lang);
   }
 
   scan(rule: MatchRule): void {

@@ -349,7 +349,7 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
       { id: 'record.save', labelKey: 'xrmForm.cmdSave', icon: 'las la-save', context: true, run: () => this.save() },
       { id: 'record.duplicate', labelKey: 'xrmForm.cmdDuplicate', icon: 'las la-copy', context: true,
         run: () => void this.duplicate() },
-      { id: 'record.reload', labelKey: 'xrmForm.cmdReload', icon: 'las la-sync', context: true, run: () => this.reload() },
+      { id: 'record.reload', labelKey: 'xrmForm.cmdReload', icon: 'las la-sync', context: true, run: () => void this.reloadIfWanted() },
     ));
     // Reset to the first tab whenever the routed entity changes, so a
     // persisted instance switching straight from one entity's form to
@@ -870,7 +870,7 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
 
   /** Reads the record again for a change nobody on this page made, unless somebody is changing it here. */
   refresh(): void {
-    if (this.isEdit() && !this.editing() && !this.unsaved() && !this.saving() && !this.reloading()) this.reload();
+    if (this.atRest() && !this.saving() && !this.reloading()) this.readAgain();
   }
 
   saveWith(part: SavedWithRecord): () => void {
@@ -879,24 +879,35 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
   }
 
   /**
-   * Re-GETs the record to resolve a version conflict — never overwrites the
-   * operator's in-progress edits on its own; `save()`'s conflict branch below
-   * leaves the form as-is and the operator chooses when to discard them by
-   * calling this.
+   * The record as it is stored now, without what was typed here: the way out
+   * of a version conflict, for the person to choose. `save()` itself leaves
+   * everything on the screen as it is when somebody else was faster.
    */
-  reload(): void {
-    if (!this.id()) return;
+  reload(): void { this.readAgain(false); }
+
+  /** The same from the command palette, where nothing says what is lost: it asks first. */
+  private async reloadIfWanted(): Promise<void> {
+    if (!this.unsaved() || await this.mayDiscard()) this.reload();
+  }
+
+  /** Reads the record again after something was done to it. What somebody is typing stays, also what they began meanwhile. */
+  readAgain(keepTyped = true): void {
+    const id = this.id();
+    if (!id) return;
     this.reloading.set(true);
-    this.svc.get(this.entityLogicalName, this.id()!).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.svc.get(this.entityLogicalName, id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: raw => {
+        this.reloading.set(false);
+        if (this.id() !== id) return;
         const r = this.forForm(raw);
         this.record = r;
         this.loadedVersion.set(r.row_version);
-        this.form().patchValue(r.data);
+        if (!keepTyped) this.discardChanges();
+        const fg = this.form();
+        fg.patchValue(Object.fromEntries(Object.entries(r.data).filter(([name]) => !fg.get(name)?.dirty)));
         this.onRecordLoaded(r);
         this.conflict.set(false);
         this.conflictDetails.set(null);
-        this.reloading.set(false);
       },
       error: (e: ApiError) => {
         this.reloading.set(false);
@@ -1004,17 +1015,20 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
 
   /** Back to reading. What was typed since the last save is lost, so it asks first. */
   async stopEditing(): Promise<void> {
-    if (this.unsaved()) {
-      const lost = await this.formInjector.get(DialogService).confirm({
-        title: this.lang.translate('xrmForm.discardAsk'),
-        message: this.lang.translate('xrmForm.unsavedText'),
-        confirmText: this.lang.translate('xrmForm.discard'),
-        cancelText: this.lang.translate('xrmForm.stay'),
-        variant: 'danger',
-      });
-      if (!lost) return;
-    }
+    if (this.unsaved() && !await this.mayDiscard()) return;
     this.discardChanges();
+    this.editing.set(false);
+  }
+
+  /** Asks whether what was typed since the last save may go. */
+  private mayDiscard(): Promise<boolean> {
+    return this.formInjector.get(DialogService).confirm({
+      title: this.lang.translate('xrmForm.discardAsk'),
+      message: this.lang.translate('xrmForm.unsavedText'),
+      confirmText: this.lang.translate('xrmForm.discard'),
+      cancelText: this.lang.translate('xrmForm.stay'),
+      variant: 'danger',
+    });
   }
 
   /** Puts every field back to what is stored and drops what the last save attempt said. */
@@ -1028,7 +1042,6 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
     fg.markAsUntouched();
     this.syncRecordValue(fg);
     this.dirty.set(false);
-    this.editing.set(false);
     this.validationError.set(false);
     this.error.set(null);
     this.serverFieldErrors.set(new Map());

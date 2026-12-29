@@ -2,7 +2,7 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, output, signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { LangService, TranslatePipe } from '@attome/base';
+import { LangService, TranslatePipe, inRow } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import type { FieldSchema } from '@attome/xrm';
 import { humanise } from '@attome/xrm/core/admin/data';
@@ -70,7 +70,7 @@ export class ConfirmCardComponent implements OnInit {
   /** A value the way a person reads it, and always the whole of it: this is what they say yes to. */
   protected text(value: unknown, name: string, row?: Record<string, unknown>): string {
     if (value === null || value === undefined || value === '') return '—';
-    if (Array.isArray(value)) return value.map(one => this.text(one, name, row)).join(', ');
+    if (Array.isArray(value)) return inRow(value.map(one => this.text(one, name, row)), this.lang);
     if (typeof value === 'object') return Object.entries(value).map(([key, one]) => `${humanise(key)}: ${this.text(one, key)}`).join('\n');
     const field = this.fields().get(name);
     const known = field && field.field_type !== 'text' && field.field_type !== 'rich_text';

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { LangService, LocalFormat, TranslatePipe, inRow } from '@attome/base';
 import { CellDirective, type DataColumn, DataTableComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
 import { answerTo } from '@attome/xrm/core/query/data';
 import { EntityNames, PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
@@ -78,7 +78,7 @@ export class MfaCoverageComponent {
         key: 'person', label: say('person'), value: row => this.names.record(PERSON, row.user_id) || row.email, note: row => (row.is_admin ? say('admin') : null),
         link: row => `/xrm/entity/user_account/form?id=${row.user_id}`,
       },
-      { key: 'roles', label: say('roles'), value: row => row.roles.map(role => this.types.shipped(role)).join(', ') },
+      { key: 'roles', label: say('roles'), value: row => inRow(row.roles.map(role => this.types.shipped(role)), this.lang) },
       { key: 'factors', label: say('steps'), value: row => this.steps(row) || say('none') },
     ];
   });

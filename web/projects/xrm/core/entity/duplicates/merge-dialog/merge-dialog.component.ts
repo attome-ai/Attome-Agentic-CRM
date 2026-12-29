@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, TranslatePipe, inRow } from '@attome/base';
 import { MessageComponent, ModalComponent } from '@attome/base/ui';
 import type { FieldSchema } from '@attome/xrm';
 import { DuplicatesService, MergePicks, MergePreview, MergeResponse } from '@attome/xrm/core/admin/data';
@@ -107,10 +107,11 @@ export class MergeDialogComponent {
       const entity = relationship.split('.')[0];
       if (count) counts.set(entity, (counts.get(entity) ?? 0) + count);
     }
-    return [...counts].map(([entity, count]) => `${this.names.type(entity)?.name ?? entity} (${count})`).join(', ');
+    return this.inRow([...counts].map(([entity, count]) => `${this.names.type(entity)?.name ?? entity} (${count})`));
   });
   /** The fields nobody chose a value for yet. */
-  readonly undecided = computed(() => (this.preview()?.conflicts ?? []).map(name => this.label(name)).join(', '));
+  readonly undecided = computed(() => this.inRow((this.preview()?.conflicts ?? []).map(name => this.label(name))));
+  protected inRow(names: readonly string[]): string { return inRow(names, this.lang); }
 
   constructor() {
     effect(() => {

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { LocalFormat, TranslatePipe } from '@attome/base';
+import { LangService, LocalFormat, TranslatePipe, inRow } from '@attome/base';
 import { Prediction, PredictionsService } from '@attome/xrm/core/admin/data';
 
 /** How many of the reasons behind a prediction are named. */
@@ -36,6 +36,7 @@ const REASONS = 3;
 export class PredictionBannerComponent {
   private readonly api = inject(PredictionsService);
   private readonly format = inject(LocalFormat);
+  private readonly lang = inject(LangService);
 
   readonly entity = input.required<string>();
   readonly recordId = input<string | null>(null);
@@ -46,7 +47,7 @@ export class PredictionBannerComponent {
   readonly latest = signal<Prediction | null>(null);
   protected readonly chance = computed(() => this.format.percent(this.latest()?.score ?? 0, 0));
   protected readonly reasons = computed(() =>
-    (this.latest()?.explanation ?? []).slice(0, REASONS).map(reason => this.labelOf()(reason.key)).join(', '));
+    inRow((this.latest()?.explanation ?? []).slice(0, REASONS).map(reason => this.labelOf()(reason.key)), this.lang));
 
   constructor() {
     effect(onCleanup => {

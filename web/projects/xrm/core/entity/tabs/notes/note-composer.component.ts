@@ -2,7 +2,7 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, booleanAttribute, computed, inject, input,
   linkedSignal, output, signal, untracked, viewChild,
 } from '@angular/core';
-import { BytesPipe, LangService, TranslatePipe, UnsavedWork } from '@attome/base';
+import { BytesPipe, LangService, TranslatePipe, UnsavedWork, inRow } from '@attome/base';
 import { NativeService } from '@attome/base/native';
 import { MentionPickerComponent, WrittenMentions } from '@attome/base/ui';
 import { ACCEPTED_FILES, uploadType } from '@attome/xrm/core/entity/fields';
@@ -159,7 +159,7 @@ export class NoteComposerComponent {
   add(files: readonly File[]): void {
     const good = files.filter(file => uploadType(file));
     const refused = files.filter(file => !uploadType(file)).map(file => file.name);
-    this.trouble.set(refused.length ? `${refused.join(', ')}: ${this.lang.translate('recordTools.fileType')}` : null);
+    this.trouble.set(refused.length ? `${inRow(refused, this.lang)}: ${this.lang.translate('recordTools.fileType')}` : null);
     if (!good.length) return;
     this.files.update(all => [...all, ...good]);
     this.open.set(true);

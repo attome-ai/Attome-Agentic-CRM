@@ -3,7 +3,7 @@ import {
 } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { LangService, SdkService, TranslatePipe, initialsOf } from '@attome/base';
+import { LangService, SdkService, TranslatePipe, inRow, initialsOf } from '@attome/base';
 import { plainName } from '@attome/xrm';
 import { filter, firstValueFrom } from 'rxjs';
 
@@ -61,7 +61,7 @@ export class RecordNames {
   async countedTypes(rows: readonly { entity: string; count: number }[]): Promise<string> {
     const known = computed(() => rows.every(row => this.type(row.entity) !== undefined));
     await firstValueFrom(toObservable(known, { injector: this.injector }).pipe(filter(Boolean)));
-    return rows.map(row => `${this.type(row.entity)?.name ?? row.entity} (${row.count})`).join(', ');
+    return inRow(rows.map(row => `${this.type(row.entity)?.name ?? row.entity} (${row.count})`), this.lang);
   }
 
   /** True the first time `key` is wanted; the request leaves when the page is drawn. */

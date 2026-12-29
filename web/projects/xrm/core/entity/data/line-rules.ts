@@ -44,6 +44,8 @@ export interface LineRecord { readonly id: string | null; readonly values: Recor
 export interface WholeLines {
   /** Something that is stored with them is not as it is stored. */
   readonly changed: Signal<boolean>;
+  /** Whether what is typed there can be stored; goes to the first box where it cannot. */
+  fits(): boolean;
   read(document: string): Observable<readonly LineRecord[]>;
   /**
    * Stores them as they stand on the screen, for the document at `version`,

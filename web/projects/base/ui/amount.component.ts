@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, booleanAttribute, computed, forwardRef, inject, input, model, signal, viewChild } from '@angular/core';
-import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
+import { ControlValueAccessor, NG_VALIDATORS, NG_VALUE_ACCESSOR, ValidationErrors, Validator } from '@angular/forms';
 import { LocalFormat } from '@attome/base';
 
 const ARABIC = '٠١٢٣٤٥٦٧٨٩';
@@ -24,13 +24,17 @@ export function parseAmount(text: string): number | null | undefined {
 /**
  * An amount to type. At rest it is written the way people read it, grouped and
  * with its decimals ("25,000.00"); while somebody types, it is the plain
- * number. What is not a number stays in the field, marked as wrong.
+ * number. What is not a number stays in the field, marked as wrong, and a form
+ * is not saved with it.
  */
 @Component({
   selector: 'base-amount',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => AmountComponent), multi: true }],
+  providers: [
+    { provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => AmountComponent), multi: true },
+    { provide: NG_VALIDATORS, useExisting: forwardRef(() => AmountComponent), multi: true },
+  ],
   template: `
     <input #field type="text" inputmode="decimal" autocomplete="off" dir="ltr" class="amount"
            [id]="inputId()" [value]="shown()" [disabled]="isDisabled()" [attr.placeholder]="placeholder() || null"
@@ -40,7 +44,7 @@ export function parseAmount(text: string): number | null | undefined {
   `,
   styles: ':host { display: block; min-inline-size: 0; } input { inline-size: 100%; }',
 })
-export class AmountComponent implements ControlValueAccessor {
+export class AmountComponent implements ControlValueAccessor, Validator {
   private readonly format = inject(LocalFormat);
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>('field');
 
@@ -60,7 +64,8 @@ export class AmountComponent implements ControlValueAccessor {
   protected readonly isDisabled = computed(() => this.disabled() || this.locked());
   /** What is in the field while somebody types; null at rest. */
   private readonly text = signal<string | null>(null);
-  protected readonly wrong = signal(false);
+  /** What stands in the field is no number; `value` is still the last one that was. */
+  readonly wrong = signal(false);
   protected readonly shown = computed(() => {
     const text = this.text();
     if (text !== null) return text;
@@ -79,10 +84,12 @@ export class AmountComponent implements ControlValueAccessor {
   protected typed(text: string): void {
     this.text.set(text);
     const amount = parseAmount(text);
+    const was = this.wrong();
     this.wrong.set(amount === undefined);
-    if (amount === undefined || amount === this.value()) return;
-    this.value.set(amount);
-    this.changed(amount);
+    if (amount === this.value() && !was) return;
+    if (amount !== undefined) this.value.set(amount);
+    // A form hears of a wrong one too: it has something to say then, and is not saved.
+    this.changed(this.value());
   }
 
   protected leave(): void {
@@ -96,6 +103,7 @@ export class AmountComponent implements ControlValueAccessor {
     this.text.set(null);
     this.wrong.set(false);
   }
+  validate(): ValidationErrors | null { return this.wrong() ? { number: true } : null; }
   registerOnChange(changed: (value: number | null) => void): void { this.changed = changed; }
   registerOnTouched(touched: () => void): void { this.touched = touched; }
   setDisabledState(locked: boolean): void { this.locked.set(locked); }

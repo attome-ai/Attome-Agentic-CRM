@@ -32,7 +32,7 @@
       </div>
     }
     <!-- AI7-T6: who handed the ticket to whom, and why, while it is waiting or being worked on. -->
-    @if (id(); as ticketId) { <xrm-service-handoff-card [ticketId]="ticketId" (changed)="handedOver()" /> }
+    @if (id(); as ticketId) { <xrm-service-handoff-card [ticketId]="ticketId" (changed)="readAgain()" /> }
   </ng-container>
 
   <ng-template xrmTab="details">

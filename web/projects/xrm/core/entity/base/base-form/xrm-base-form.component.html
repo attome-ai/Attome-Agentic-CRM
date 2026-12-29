@@ -130,7 +130,7 @@
     <xrm-prediction-banner [entity]="f.name()" [recordId]="f.id()" [labelOf]="labelOf" />
     <!-- D-432 / A15: a save refused or warned as a likely duplicate, and open candidates. -->
     @defer (on idle; when f.duplicateNotice()) {
-      <xrm-duplicate-banner [entity]="f.name()" [recordId]="f.id()" [notice]="f.duplicateNotice()" (saveWithReason)="f.saveWithDuplicateReason($event)" (changed)="f.reload()" />
+      <xrm-duplicate-banner [entity]="f.name()" [recordId]="f.id()" [notice]="f.duplicateNotice()" (saveWithReason)="f.saveWithDuplicateReason($event)" (changed)="readAgain()" />
     }
     <!-- A16-T3: a save merged over attributes someone else changed. -->
     @if (f.mergedOver().length) {

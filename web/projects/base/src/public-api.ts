@@ -82,6 +82,7 @@ export type { DateReader }                 from './lib/local-date.pipe';
 export { addDays, atMinute, daysBetween, weekStart } from './lib/days';
 // One way to write each kind of value: dates, money, sizes.
 export { AgoPipe, BytesPipe, DayPipe, LocalFormat, MomentPipe, MoneyPipe } from './lib/local-format.service';
+export { inRow }                           from './lib/in-row';
 export type { DateValue }                  from './lib/local-format.service';
 export {
   HIJRI_FIRST_YEAR, HIJRI_LAST_YEAR, HIJRI_MONTHS_AR, HIJRI_MONTHS_EN,

@@ -132,6 +132,18 @@ describe('what is sold in a deal (D6-T10)', () => {
     expect(other.sales.saveLines.mock.calls[0][2]).toMatchObject({ lines: [{ product_ref: 'p-new' }], price_list_ref: 'pl1' });
   });
 
+  it('is not stored with a discount that is no number', async () => {
+    const page = await open({ lines: [line('a')] });
+    await page.change();
+    await page.type('#deal-discount', '5x');
+    expect(page.given.part().fits()).toBe(false);
+    await page.settle();
+    expect(document.activeElement?.id).toBe('deal-discount');
+    expect(page.text('.terms [role="alert"]')).toBe('xrmLines.noNumber');
+    await page.type('#deal-discount', '5');
+    expect([page.given.part().fits(), page.has('.terms [role="alert"]')]).toEqual([true, false]);
+  });
+
   it('says when there is no price list in the currency of the deal', async () => {
     const page = await open({ lines: [], deal: { price_list_ref: null, currency: 'KWD' } });
     await page.change();

@@ -60,7 +60,7 @@ export const xrmAr = {
     loadingRecord: 'جاري تحميل السجل…', editRecord: 'تعديل السجل', newRecord: 'سجل جديد',
     edit: 'تعديل', new: 'جديد', save: 'حفظ', cancel: 'إلغاء', aside: 'المزيد عن هذا السجل',
     saving: 'جاري الحفظ…', saved: 'تم الحفظ', update: 'تحديث', create: 'إنشاء',
-    conflict: 'تم تغيير هذا السجل بواسطة مستخدم آخر. أعد التحميل لمراجعة أحدث نسخة.',
+    conflict: 'غيّر شخص آخر هذا السجل أثناء تغييرك له. أعد التحميل لترى نسخته، وعندها يضيع ما كتبته هنا.',
     mergedOver: 'تم الحفظ. كان شخص آخر قد غيّر {fields}، وأُبقيت تغييراته.',
     // A3-T7: the server's checks, shown as the person types.
     check: {
@@ -4222,6 +4222,8 @@ export const xrmAr = {
 
   },
   grc: {
+    assessment: { start: 'بدء التقييم' },
+    finding: { remediate: 'تعليم كمُعالَجة' },
     controlMatrix: {
       title: 'تغطية الضوابط',
       coverage: 'التغطية',

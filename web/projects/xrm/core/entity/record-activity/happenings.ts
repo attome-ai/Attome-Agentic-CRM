@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { LangService, LocalFormat } from '@attome/base';
+import { LangService, LocalFormat, inRow } from '@attome/base';
 import { choiceText } from '@attome/xrm';
 import { auditAction } from '@attome/xrm/audit/words';
 import { FieldNames, FieldText, fieldShape, richTextToPlainText } from '@attome/xrm/core/entity/data';
@@ -143,7 +143,7 @@ export class Happenings {
     if (operation !== 'updated' || !fields.length) return this.operation(operation);
     const names = fields.slice(0, NAMED).map(field => this.fields.of(entity, field));
     return fields.length > NAMED
-      ? this.say('changedMore', { fields: names.join(', '), count: fields.length - NAMED })
+      ? this.say('changedMore', { fields: inRow(names, this.lang), count: fields.length - NAMED })
       : this.say('changed', { fields: this.format.list(names) });
   }
 

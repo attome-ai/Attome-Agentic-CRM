@@ -4,8 +4,8 @@ import {
 import { DOCUMENT } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Observable } from 'rxjs';
-import { DayPipe, LiveChannel, TranslatePipe } from '@attome/base';
+import { EMPTY, Observable, auditTime, catchError, filter, map, switchMap } from 'rxjs';
+import { DayPipe, LiveChannel, LiveRecords, TranslatePipe } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
 import { HappeningComponent } from '../happening.component';
 import { withoutEchoes } from '../happenings';
@@ -22,6 +22,8 @@ const CONTACT_KINDS: ReadonlySet<string> = new Set(['communication', 'activity']
 
 /** B1-T2: the child entities whose new rows may be this record's. */
 const CHILD_ENTITIES = ['note', 'activity', 'communication'];
+/** Milliseconds changes are gathered for before the timeline is asked what is new. */
+const GATHERED = 2000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -71,9 +73,9 @@ export type InlineForm = 'note' | 'call' | 'task' | null;
  * person who may update the record. A "no contact for N days" marker shows
  * where calls, emails and other activities stop for `gapDays` or more. A
  * note, a logged call or a task is added inline, and a communication offers
- * Reply (the `reply` output, for the host's composer). The live channel
- * counts changes to the record and its notes, activities and communications
- * while the panel is open; "N new" reloads.
+ * Reply (the `reply` output, for the host's composer). When the live channel
+ * says that something changed, the timeline is asked how many entries it has
+ * that are not on the page yet; "N new" shows them.
  */
 @Component({
   selector: 'xrm-record-timeline-panel',
@@ -116,7 +118,7 @@ export class RecordTimelinePanelComponent {
   readonly formText       = signal('');
   readonly formDue        = signal('');
   readonly saving         = signal(false);
-  /** B1-T2: changes the live channel reported since the last load. */
+  /** B1-T2: entries that came since the last load. */
   readonly fresh          = signal(0);
 
   readonly gaps = computed(() => contactGaps(this.entries(), this.gapDays()));
@@ -141,17 +143,32 @@ export class RecordTimelinePanelComponent {
         }
       });
     });
-    this.live.records.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(frame => {
-      if ('overflow' in frame) {
-        this.fresh.update(n => n + 1);
-        return;
-      }
-      const mine = frame.changes.filter(c =>
-        (c.entity === this.entityName() && c.id === this.recordId())
-        || (CHILD_ENTITIES.includes(c.entity) && c.op === 'create'));
-      if (mine.length) this.fresh.update(n => n + mine.length);
-    });
+    this.live.records.pipe(
+      filter(frame => this.concerns(frame)), auditTime(GATHERED), switchMap(() => this.newer()), takeUntilDestroyed(this.destroyRef),
+    ).subscribe(count => this.fresh.set(count));
     this.destroyRef.onDestroy(() => this.stopWatching());
+  }
+
+  /** Whether a change may be one of this record. A new note or message does not say whose it is. */
+  private concerns(frame: LiveRecords): boolean {
+    return 'overflow' in frame || frame.changes.some(({ entity, id, op }) =>
+      (entity === this.entityName() ? id === this.recordId() : op === 'create' && CHILD_ENTITIES.includes(entity)));
+  }
+
+  /** How many entries the timeline has by now that are not on the page. */
+  private newer(): Observable<number> {
+    const generation = this.generation;
+    return this.ask(null).pipe(
+      filter(() => generation === this.generation && !this.loading()),
+      map(({ items }) => {
+        const shown = this.entries();
+        const from = Date.parse(shown.at(0)?.occurred_at ?? '') || 0;
+        return withoutEchoes(items).filter(({ kind, source_id, occurred_at }) =>
+          Date.parse(occurred_at) >= from && !shown.some(one => one.kind === kind && one.source_id === source_id)).length;
+      }),
+      // What is new is extra: the page stays as it is.
+      catchError(() => EMPTY),
+    );
   }
 
   /** Scrolls to the entry a summary citation names. */
@@ -207,7 +224,7 @@ export class RecordTimelinePanelComponent {
     this.fetch(null, ++this.generation);
   }
 
-  /** "N new": shows the changes the live channel reported. */
+  /** "N new": shows them. */
   showFresh(): void {
     this.reload();
     this.loadPinned();
@@ -294,14 +311,14 @@ export class RecordTimelinePanelComponent {
     this.unwatch = [];
   }
 
+  private ask(cursor: string | null) {
+    return this.service.timeline(this.entityName(), this.recordId(), { cursor, pageSize: TIMELINE_PAGE_SIZE, kinds: [...this.selected()] });
+  }
+
   private fetch(cursor: string | null, generation: number): void {
     this.loading.set(true);
     this.error.set(false);
-    this.service.timeline(this.entityName(), this.recordId(), {
-      cursor,
-      pageSize: TIMELINE_PAGE_SIZE,
-      kinds: [...this.selected()],
-    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.ask(cursor).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
         if (generation !== this.generation) return;
         this.entries.update(list => withoutEchoes([...list, ...page.items]));

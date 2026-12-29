@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
-import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, SdkService, TranslatePipe, inRow } from '@attome/base';
 import { isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
 import { type BarStep, StepBarComponent } from './step-bar.component';
 
@@ -43,7 +43,7 @@ export function missingFor(stage: ProcessStage, values: Readonly<Record<string, 
       <xrm-step-bar [steps]="steps()" [disabled]="disabled()" (choose)="choose.emit($event)" />
       @if (!disabled()) {
         @for (step of blocked(); track step.code) {
-          <p class="hint" [attr.data-missing]="step.code">{{ 'stageBar.missing' | translate: { stage: step.label, fields: step.missing.join(', ') } }}</p>
+          <p class="hint" [attr.data-missing]="step.code">{{ 'stageBar.missing' | translate: { stage: step.label, fields: step.missing } }}</p>
         }
         @if (checklist(); as items) {
           <div class="hint">{{ 'stageBar.checklist' | translate }}
@@ -95,7 +95,8 @@ export class StageBarComponent {
       missing: missingFor(stage, this.values()).map(this.labelOf()),
     }));
   });
-  readonly blocked = computed(() => this.steps().filter(step => step.open && step.missing.length > 0));
+  readonly blocked = computed(() => this.steps().filter(step => step.open && step.missing.length > 0)
+    .map(({ code, label, missing }) => ({ code, label, missing: inRow(missing, this.lang) })));
   readonly checklist = computed(() => {
     const items = this.process()?.stages.find(stage => stage.code === this.current())?.checklist ?? [];
     return items.length ? items : null;

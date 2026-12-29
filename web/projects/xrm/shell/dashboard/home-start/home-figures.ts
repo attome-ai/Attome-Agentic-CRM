@@ -12,6 +12,8 @@ export interface Figure {
 /** The words and number formats a figure is written with. */
 export interface Writer {
   text(key: string, params?: Record<string, unknown>): string;
+  /** Several one after another, with a comma between them. */
+  row(parts: readonly string[]): string;
   format: Pick<LocalFormat, 'money' | 'moneyShort' | 'number'>;
 }
 
@@ -54,11 +56,11 @@ function money(groups: readonly QueryGroup[], writer: Writer, short: boolean): {
   const others = groups.filter(group => group !== main && group.keys['currency'] && number(group, 'total') !== 0);
   return {
     value: main ? write(main) : writer.format.number(0),
-    others: others.length ? writer.text('home.andAlso', { amounts: others.map(write).join(', ') }) : '',
+    others: others.length ? writer.text('home.andAlso', { amounts: writer.row(others.map(write)) }) : '',
   };
 }
 
-const line = (...parts: string[]): string => parts.filter(Boolean).join(', ');
+const line = (writer: Writer, ...parts: string[]): string => writer.row(parts.filter(Boolean));
 
 /** The figures a working day starts from, in the order they are offered. */
 export const HOME_FIGURES: readonly HomeFigure[] = [
@@ -76,7 +78,7 @@ export const HOME_FIGURES: readonly HomeFigure[] = [
       const { value, others } = money(groups, writer, true);
       return {
         value,
-        note: line(count(writer, 'home.deals', sum(groups, 'n')) || writer.text('home.noDeals'), others),
+        note: line(writer, count(writer, 'home.deals', sum(groups, 'n')) || writer.text('home.noDeals'), others),
         alarm: count(writer, 'home.dealsLate', sum(groups, 'late')),
       };
     },
@@ -114,7 +116,7 @@ export const HOME_FIGURES: readonly HomeFigure[] = [
       const { value, others } = money(groups, writer, false);
       return {
         value,
-        note: line(count(writer, 'home.customers', sum(groups, 'customers')) || writer.text('home.nothingPastDue'), others),
+        note: line(writer, count(writer, 'home.customers', sum(groups, 'customers')) || writer.text('home.nothingPastDue'), others),
         alarm: '',
       };
     },

@@ -426,7 +426,8 @@ async fn build_schema(
                 });
                 // Of several links to its own type, the one that makes the
                 // tree `/ancestors` walks.
-                if row.options.as_ref().and_then(|o| o.get("hierarchy")) == Some(&Value::Bool(true)) {
+                if row.options.as_ref().and_then(|o| o.get("hierarchy")) == Some(&Value::Bool(true))
+                {
                     described["hierarchy"] = Value::Bool(true);
                 }
                 described

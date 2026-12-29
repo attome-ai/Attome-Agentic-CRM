@@ -77,14 +77,18 @@ pub struct FieldHeadings {
 impl FieldHeadings {
     /// `fields` in the type's order, each with its other names. An API name
     /// comes before any other name, and a name two fields share is the first
-    /// one's. Pure.
+    /// one's. Pages call a yes/no field by what it says, so "Is Orderable" is
+    /// also found as "Orderable". Pure.
     pub fn new(fields: &[(String, Vec<String>)]) -> Self {
-        let api = fields.iter().map(|(field, _)| (field, field));
-        let other = fields
+        let api = fields.iter().map(|(field, _)| (field.as_str(), field));
+        let names = fields
             .iter()
-            .flat_map(|(field, names)| names.iter().map(move |name| (name, field)));
+            .flat_map(|(field, names)| names.iter().map(move |name| (name.as_str(), field)));
+        let said = names
+            .clone()
+            .filter_map(|(name, field)| Some((name.strip_prefix("Is ")?, field)));
         let mut by_key = HashMap::new();
-        for (name, field) in api.chain(other) {
+        for (name, field) in api.chain(names).chain(said) {
             let key = heading_key(name);
             if !key.is_empty() {
                 by_key.entry(key).or_insert_with(|| field.clone());
@@ -331,6 +335,7 @@ mod tests {
             ("phone".into(), vec!["Main phone".into()]),
             ("mobile".into(), vec!["Phone".into(), "Main phone".into()]),
             ("logo".into(), vec!["Logo".into()]),
+            ("is_partner".into(), vec!["Is Partner".into()]),
         ])
     }
 
@@ -376,6 +381,9 @@ mod tests {
         assert_eq!(found, [some("name"), some("phone"), None, None]);
         // The API name wins over another field's label.
         assert_eq!(headings().field("Phone"), Some("phone"));
+        // A page calls a yes/no field by what it says.
+        assert_eq!(headings().field("Partner"), Some("is_partner"));
+        assert_eq!(headings().field("Is partner"), Some("is_partner"));
     }
 
     #[test]

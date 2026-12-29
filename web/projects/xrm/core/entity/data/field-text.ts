@@ -1,5 +1,5 @@
 import { Injectable, Pipe, PipeTransform, inject } from '@angular/core';
-import { LangService, LocalFormat } from '@attome/base';
+import { LangService, LocalFormat, inRow } from '@attome/base';
 import {
   ChoiceOptions, FieldSchema, FormulaOptions, LookupOptions, TextOptions, choiceText, dayOf, isDayField, pairOf,
 } from '@attome/xrm';
@@ -127,7 +127,7 @@ export class FieldText {
   /** `row` holds the record's other values: an amount finds its currency there. */
   of(value: unknown, field: FieldShape, row?: Readonly<Record<string, unknown>> | null): string {
     if (value === null || value === undefined || value === '') return '';
-    if (Array.isArray(value)) return value.map(one => this.of(one, field, row)).filter(Boolean).join(', ');
+    if (Array.isArray(value)) return inRow(value.map(one => this.of(one, field, row)).filter(Boolean), this.lang);
     if (typeof value === 'object') return this.object(value as Record<string, unknown>);
     const text = String(value).trim();
     switch (field.type) {
@@ -183,8 +183,8 @@ export class FieldText {
     const { lat, lng, latitude, longitude } = value;
     const place = [lat ?? latitude, lng ?? longitude];
     if (place.every(one => typeof one === 'number')) return place.join(', ');
-    const parts = Object.values(value).filter(one => typeof one === 'string' || typeof one === 'number');
-    return shorten(parts.join(', '));
+    const parts = Object.values(value).filter(one => typeof one === 'string' || typeof one === 'number').map(String);
+    return shorten(inRow(parts, this.lang));
   }
 }
 

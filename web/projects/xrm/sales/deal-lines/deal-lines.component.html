@@ -19,7 +19,8 @@
     </div>
     <div class="field">
       <label for="deal-discount">{{ 'xrm.sales.lines.discountAll' | translate }}</label>
-      <base-amount inputId="deal-discount" testId="deal-discount" [decimals]="0" [value]="terms().discount" (valueChange)="agreeDiscount($event)" />
+      <base-amount #percentOff inputId="deal-discount" testId="deal-discount" [decimals]="0" [value]="terms().discount" (valueChange)="agreeDiscount($event)" />
+      @if (percentOff.wrong()) { <p class="field-error" role="alert">{{ 'xrmLines.noNumber' | translate }}</p> }
     </div>
   </div>
 } @else if (agreed()) {
