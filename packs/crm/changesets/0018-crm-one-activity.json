@@ -1,0 +1,113 @@
+{
+  "author": "packs",
+  "checksum": "sha256:135575ab8e8912a7f55b39b85d79519ada16df208b31871e8a50c6cf74b64e29",
+  "closed_at": "2026-12-29T00:00:00Z",
+  "description": "An activity has one date, one state, one description and one record it is about: the platform's own fields. The five the CRM kept beside them are retired; what they hold stays in the database. An address says in one field whose it is.",
+  "format": "attome-changeset/v1",
+  "id": "01a2c15c-341c-7188-aebe-5d4fe81afbab",
+  "layer": "product",
+  "name": "crm-one-activity",
+  "opened_at": "2026-12-29T00:00:00Z",
+  "operations": [
+    {
+      "args": {},
+      "op": "retire_field",
+      "phase": "contract",
+      "seq": 1,
+      "target": {
+        "entity": "activity",
+        "field": "activity_date"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_field",
+      "phase": "contract",
+      "seq": 2,
+      "target": {
+        "entity": "activity",
+        "field": "is_completed"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_field",
+      "phase": "contract",
+      "seq": 3,
+      "target": {
+        "entity": "activity",
+        "field": "notes"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_field",
+      "phase": "contract",
+      "seq": 4,
+      "target": {
+        "entity": "activity",
+        "field": "regarding_entity"
+      }
+    },
+    {
+      "args": {},
+      "op": "retire_field",
+      "phase": "contract",
+      "seq": 5,
+      "target": {
+        "entity": "activity",
+        "field": "regarding_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "Belongs to",
+          "field_type": "text",
+          "is_customized": true,
+          "is_filterable": true,
+          "is_required": true,
+          "logicalname": "regarding_id",
+          "max_length": 100,
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "regarding_entity"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "entity": "customer_address",
+        "field": "regarding_id"
+      }
+    },
+    {
+      "args": {
+        "display_name": "يتبع"
+      },
+      "op": "set_label",
+      "phase": "expand",
+      "seq": 7,
+      "target": {
+        "locale": "ar",
+        "object_key": "customer_address.regarding_id",
+        "object_kind": "attribute"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "crm",
+  "seq": 18,
+  "title": "Pack: crm one activity"
+}

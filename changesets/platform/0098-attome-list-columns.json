@@ -1,0 +1,631 @@
+{
+  "author": "attome-platform",
+  "checksum": "sha256:d3acfe3843860b760e120e7f48cb2a2d1e16c79c878eebfbbcaee6043ea794c1",
+  "closed_at": "2026-12-29T00:00:00Z",
+  "description": "The lists of activities, tickets, projects, people, knowledge and dashboards open with the columns people look for; the accounts the platform keeps for itself have a list of their own. The record an activity, a note, a risk or a decision is about is one field with a plain name, found by searching for it.",
+  "format": "attome-changeset/v1",
+  "id": "01a1ff00-0000-7f0c-8000-000000000098",
+  "layer": "platform",
+  "name": "attome-list-columns",
+  "opened_at": "2026-12-29T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "activity",
+          "entity_mappings": [],
+          "name": "Active Activities",
+          "required_privilege": "activity.read",
+          "sql": "SELECT id, subject, activity_type, record_id, entity_name, due_at, owner_ref, status, priority FROM activity WHERE is_active IS NOT FALSE"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "activity",
+        "query": "Active Activities"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_ticket",
+          "entity_mappings": [],
+          "name": "Active Tickets",
+          "required_privilege": "service_ticket.read",
+          "sql": "SELECT id, ticket_number, title, requester_id, status, priority, resolution_due_at, assignee_id, resolved_at, sla_policy_id, sla_breached, sla_warned, sla_calculation_status, sla_unresolved_reason FROM service_ticket WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "service_ticket",
+        "query": "Active Tickets"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_ticket",
+          "is_default": true,
+          "name": "Active Tickets",
+          "query": {
+            "entity": "service_ticket",
+            "name": "Active Tickets"
+          },
+          "table_definition": [
+            {
+              "data_type": "text",
+              "display_name": "Number",
+              "is_clickable": false,
+              "is_searchable": true,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "ticket_number",
+              "route_template": ""
+            },
+            {
+              "data_type": "text",
+              "display_name": "Title",
+              "is_clickable": false,
+              "is_searchable": true,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "title",
+              "route_template": ""
+            },
+            {
+              "data_type": "lookup",
+              "display_name": "Requester",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "requester_id",
+              "route_template": ""
+            },
+            {
+              "data_type": "choice",
+              "display_name": "Status",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "status",
+              "route_template": ""
+            },
+            {
+              "data_type": "choice",
+              "display_name": "Priority",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "priority",
+              "route_template": ""
+            },
+            {
+              "data_type": "date",
+              "display_name": "Due",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "resolution_due_at",
+              "route_template": ""
+            },
+            {
+              "data_type": "lookup",
+              "display_name": "Assignee",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "assignee_id",
+              "route_template": ""
+            },
+            {
+              "data_type": "date",
+              "display_name": "Resolved At",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": false,
+              "name": "resolved_at",
+              "route_template": ""
+            },
+            {
+              "data_type": "lookup",
+              "display_name": "SLA Policy",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": false,
+              "name": "sla_policy_id",
+              "route_template": ""
+            },
+            {
+              "data_type": "bool",
+              "display_name": "SLA Breached",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": false,
+              "name": "sla_breached",
+              "route_template": ""
+            },
+            {
+              "data_type": "bool",
+              "display_name": "SLA Warned",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": false,
+              "name": "sla_warned",
+              "route_template": ""
+            },
+            {
+              "data_type": "choice",
+              "display_name": "SLA Calculation Status",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": false,
+              "name": "sla_calculation_status",
+              "route_template": ""
+            },
+            {
+              "data_type": "choice",
+              "display_name": "SLA Unresolved Reason",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": false,
+              "name": "sla_unresolved_reason",
+              "route_template": ""
+            }
+          ]
+        }
+      },
+      "op": "upsert_view",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "entity": "service_ticket",
+        "view": "Active Tickets"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "attome_project",
+          "entity_mappings": [],
+          "name": "Active Projects",
+          "required_privilege": "attome_project.read",
+          "sql": "SELECT id, name, project_code, status, health, owner_id, start_date, target_end_date FROM attome_project WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "entity": "attome_project",
+        "query": "Active Projects"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "user_account",
+          "entity_mappings": [],
+          "name": "Active Users",
+          "required_privilege": "user_account.read",
+          "sql": "SELECT id, user_name, email, phone, organization_ref, last_login FROM user_account WHERE is_active IS NOT FALSE AND COALESCE(email, '') NOT LIKE '%@internal.attome'"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 5,
+      "target": {
+        "entity": "user_account",
+        "query": "Active Users"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "user_account",
+          "entity_mappings": [],
+          "name": "System accounts",
+          "required_privilege": "user_account.read",
+          "sql": "SELECT id, user_name, email, phone, organization_ref, last_login FROM user_account WHERE is_active IS NOT FALSE AND COALESCE(email, '') LIKE '%@internal.attome'"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 6,
+      "target": {
+        "entity": "user_account",
+        "query": "System accounts"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "user_account",
+          "is_default": false,
+          "name": "System accounts",
+          "query": {
+            "entity": "user_account",
+            "name": "System accounts"
+          }
+        }
+      },
+      "op": "upsert_view",
+      "phase": "expand",
+      "seq": 7,
+      "target": {
+        "entity": "user_account",
+        "view": "System accounts"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "knowledge_data_item",
+          "entity_mappings": [],
+          "name": "Active Data Items",
+          "required_privilege": "knowledge_data_item.read",
+          "sql": "SELECT id, title, category, data_source_ref, audience, lifecycle, review_by, modified_at FROM knowledge_data_item WHERE is_active IS NOT FALSE"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 8,
+      "target": {
+        "entity": "knowledge_data_item",
+        "query": "Active Data Items"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "attome_dashboard",
+          "entity_mappings": [],
+          "name": "Active Dashboards",
+          "required_privilege": "attome_dashboard.read",
+          "sql": "SELECT id, name, dashboard_type, owner_id, visibility, lifecycle_status, modified_at FROM attome_dashboard WHERE is_active = true"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 9,
+      "target": {
+        "entity": "attome_dashboard",
+        "query": "Active Dashboards"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "Visibility",
+          "field_type": "choice",
+          "is_filterable": true,
+          "is_sortable": true,
+          "logicalname": "visibility",
+          "options": {
+            "choices": [
+              "private",
+              "team",
+              "organization",
+              "public"
+            ],
+            "multi": false
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 10,
+      "target": {
+        "entity": "attome_dashboard",
+        "field": "visibility"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "About",
+          "field_type": "text",
+          "is_filterable": true,
+          "is_required": true,
+          "logicalname": "record_id",
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "entity_name"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 11,
+      "target": {
+        "entity": "activity",
+        "field": "record_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "About",
+          "field_type": "text",
+          "is_required": true,
+          "logicalname": "record_id",
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "entity_name"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 12,
+      "target": {
+        "entity": "note",
+        "field": "record_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "About",
+          "field_type": "text",
+          "is_filterable": true,
+          "is_required": true,
+          "logicalname": "record_id",
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "entity_name"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 13,
+      "target": {
+        "entity": "note_reply",
+        "field": "record_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "About",
+          "field_type": "text",
+          "is_required": true,
+          "logicalname": "record_id",
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "entity_name"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 14,
+      "target": {
+        "entity": "communication",
+        "field": "record_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "About",
+          "field_type": "text",
+          "is_filterable": true,
+          "is_required": true,
+          "logicalname": "record_id",
+          "max_length": 64,
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "entity_name"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 15,
+      "target": {
+        "entity": "reminder",
+        "field": "record_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "Belongs to",
+          "field_type": "text",
+          "is_required": true,
+          "logicalname": "record_id",
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "entity_name"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 16,
+      "target": {
+        "entity": "attome_document",
+        "field": "record_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "Record",
+          "field_type": "text",
+          "is_filterable": true,
+          "is_required": true,
+          "logicalname": "record_id",
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "entity_name"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 17,
+      "target": {
+        "entity": "follow",
+        "field": "record_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "Record",
+          "field_type": "text",
+          "is_filterable": true,
+          "is_required": true,
+          "logicalname": "record_id",
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "entity_name"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 18,
+      "target": {
+        "entity": "tag_item",
+        "field": "record_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "About",
+          "field_type": "text",
+          "is_filterable": true,
+          "logicalname": "regarding_record_id",
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "regarding_entity_name"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 19,
+      "target": {
+        "entity": "grc_risk",
+        "field": "regarding_record_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "About",
+          "field_type": "text",
+          "is_filterable": true,
+          "logicalname": "regarding_id",
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "regarding_entity"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 20,
+      "target": {
+        "entity": "dashboard_decision",
+        "field": "regarding_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "Given by",
+          "field_type": "text",
+          "is_filterable": true,
+          "is_sortable": true,
+          "logicalname": "regarding_id",
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "regarding_entity"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 21,
+      "target": {
+        "entity": "audit_consent",
+        "field": "regarding_id"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "Allocated to",
+          "field_type": "text",
+          "is_filterable": true,
+          "is_required": true,
+          "logicalname": "regarding_id",
+          "options": {
+            "polymorphic": {
+              "any": true,
+              "pair": "regarding_entity"
+            }
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 22,
+      "target": {
+        "entity": "resource_allocation",
+        "field": "regarding_id"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "platform",
+  "seq": 98,
+  "title": "Platform definitions: attome-list-columns"
+}

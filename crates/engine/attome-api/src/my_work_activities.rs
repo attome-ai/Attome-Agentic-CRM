@@ -1,11 +1,6 @@
 //! The person's own open activities as a `MyWorkProvider`: the calls,
 //! meetings, visits and tasks they own that are neither done nor cancelled.
 //!
-//! `activity` is a platform record type; the CRM pack adds `is_completed`,
-//! `activity_date` and `regarding_entity`/`regarding_id` to it. Those four are
-//! read out of the row as JSON, so the one query serves a deployment with the
-//! pack and one without.
-//!
 //! Finishing one is an ordinary change of the record, so its action names the
 //! record's own `PATCH` route and the item carries the `row_version` that
 //! route wants in `If-Match`.
@@ -132,16 +127,10 @@ async fn own_open_activities(
     };
     let mut rows: Vec<ActivityRow> = sqlx::query_as(
         "SELECT a.id, a.subject, a.activity_type, a.status, a.priority, a.row_version, \
-                COALESCE(a.due_at, \
-                         NULLIF(to_jsonb(a) ->> 'activity_date', '')::timestamptz) AS due, \
-                COALESCE(NULLIF(a.entity_name, ''), \
-                         NULLIF(to_jsonb(a) ->> 'regarding_entity', '')) AS about_entity, \
-                COALESCE(NULLIF(a.record_id, ''), \
-                         NULLIF(to_jsonb(a) ->> 'regarding_id', '')) AS about_id \
+                a.due_at AS due, a.entity_name AS about_entity, a.record_id AS about_id \
          FROM activity a \
          WHERE a.is_active = true AND a.owner_ref = $1 \
            AND COALESCE(a.status, 'open') = 'open' AND a.completed_at IS NULL \
-           AND COALESCE((to_jsonb(a) ->> 'is_completed')::boolean, false) = false \
            AND ($2::uuid IS NULL OR a.id = $2) \
          ORDER BY due ASC NULLS LAST, a.id \
          LIMIT $3",

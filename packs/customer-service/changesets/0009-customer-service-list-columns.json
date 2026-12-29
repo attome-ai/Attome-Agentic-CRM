@@ -1,0 +1,196 @@
+{
+  "author": "packs",
+  "checksum": "sha256:b1483b1213ae2fca17c07089e15f321341dbf3e79c4affdfe0f48842b4ba71a2",
+  "closed_at": "2026-12-29T00:00:00Z",
+  "description": "The list of tickets says which customer each one is for.",
+  "format": "attome-changeset/v1",
+  "id": "01a2c15c-34bc-79f9-8d8b-6c7f9a25861a",
+  "layer": "product",
+  "name": "customer-service-list-columns",
+  "opened_at": "2026-12-29T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "service_ticket",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Tickets",
+          "required_privilege": "service_ticket.read",
+          "sql": "SELECT id, ticket_number, title, customer_ref, status, priority, resolution_due_at, assignee_id, resolved_at, sla_policy_id, sla_breached, sla_warned, sla_calculation_status, sla_unresolved_reason FROM service_ticket WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "service_ticket",
+        "query": "Active Tickets"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "service_ticket",
+          "is_default": true,
+          "name": "Active Tickets",
+          "query": {
+            "entity": "service_ticket",
+            "name": "Active Tickets"
+          },
+          "table_definition": [
+            {
+              "data_type": "text",
+              "display_name": "Number",
+              "is_clickable": false,
+              "is_searchable": true,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "ticket_number",
+              "route_template": ""
+            },
+            {
+              "data_type": "text",
+              "display_name": "Title",
+              "is_clickable": false,
+              "is_searchable": true,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "title",
+              "route_template": ""
+            },
+            {
+              "data_type": "lookup",
+              "display_name": "Customer",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "customer_ref",
+              "route_template": ""
+            },
+            {
+              "data_type": "choice",
+              "display_name": "Status",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "status",
+              "route_template": ""
+            },
+            {
+              "data_type": "choice",
+              "display_name": "Priority",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "priority",
+              "route_template": ""
+            },
+            {
+              "data_type": "date",
+              "display_name": "Due",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "resolution_due_at",
+              "route_template": ""
+            },
+            {
+              "data_type": "lookup",
+              "display_name": "Assignee",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": true,
+              "name": "assignee_id",
+              "route_template": ""
+            },
+            {
+              "data_type": "date",
+              "display_name": "Resolved At",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": false,
+              "name": "resolved_at",
+              "route_template": ""
+            },
+            {
+              "data_type": "lookup",
+              "display_name": "SLA Policy",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": false,
+              "name": "sla_policy_id",
+              "route_template": ""
+            },
+            {
+              "data_type": "bool",
+              "display_name": "SLA Breached",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": false,
+              "name": "sla_breached",
+              "route_template": ""
+            },
+            {
+              "data_type": "bool",
+              "display_name": "SLA Warned",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": false,
+              "name": "sla_warned",
+              "route_template": ""
+            },
+            {
+              "data_type": "choice",
+              "display_name": "SLA Calculation Status",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": false,
+              "name": "sla_calculation_status",
+              "route_template": ""
+            },
+            {
+              "data_type": "choice",
+              "display_name": "SLA Unresolved Reason",
+              "is_clickable": false,
+              "is_searchable": false,
+              "is_sortable": true,
+              "is_visible": false,
+              "name": "sla_unresolved_reason",
+              "route_template": ""
+            }
+          ]
+        }
+      },
+      "op": "upsert_view",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "service_ticket",
+        "view": "Active Tickets"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "customer-service",
+  "seq": 9,
+  "title": "Pack: customer service list columns"
+}

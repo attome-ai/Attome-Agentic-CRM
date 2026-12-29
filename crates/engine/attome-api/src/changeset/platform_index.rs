@@ -579,6 +579,11 @@ pub const PLATFORM_CHANGESETS: &[PlatformChangeset] = &[
             "../../../../../changesets/platform/0097-attome-service-ticket-numbers.json"
         ),
     },
+    PlatformChangeset {
+        file: "0098-attome-list-columns.json",
+        name: "attome-list-columns",
+        json: include_str!("../../../../../changesets/platform/0098-attome-list-columns.json"),
+    },
 ];
 
 #[cfg(test)]

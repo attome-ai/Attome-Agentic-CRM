@@ -1,0 +1,44 @@
+{
+  "author": "packs",
+  "checksum": "sha256:a927b27a09728b5d8be39ef0f834ebb4115eaab364183984da8180768515e42b",
+  "closed_at": "2026-12-29T00:00:00Z",
+  "description": "The list of projects says which customer each one is for.",
+  "format": "attome-changeset/v1",
+  "id": "01a2c15c-34f2-74e6-81b0-b546338d6f0f",
+  "layer": "product",
+  "name": "finance-project-columns",
+  "opened_at": "2026-12-29T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "attome_project",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Projects",
+          "required_privilege": "attome_project.read",
+          "sql": "SELECT id, name, account_ref, status, health, owner_id, start_date, target_end_date FROM attome_project WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "attome_project",
+        "query": "Active Projects"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "finance",
+  "seq": 6,
+  "title": "Pack: finance project columns"
+}

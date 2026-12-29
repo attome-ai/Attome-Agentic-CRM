@@ -1,0 +1,44 @@
+{
+  "author": "packs",
+  "checksum": "sha256:732e8b061d0a4e46eef26b2558d0d0e554b1363dda465ab240ab24df7bc60edd",
+  "closed_at": "2026-12-29T00:00:00Z",
+  "description": "The list of vendors opens with who to call there, the risk and how far the vendor is.",
+  "format": "attome-changeset/v1",
+  "id": "01a2c15c-3487-76e4-a359-e826c6485397",
+  "layer": "product",
+  "name": "vendor-supplier-list-columns",
+  "opened_at": "2026-12-29T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "vendor",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Vendor",
+          "required_privilege": "vendor.read",
+          "sql": "SELECT id, name, classification, contact_ref, email, phone, risk_tier, lifecycle_status FROM vendor WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "vendor",
+        "query": "Active Vendor"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "vendor-supplier",
+  "seq": 6,
+  "title": "Pack: vendor supplier list columns"
+}

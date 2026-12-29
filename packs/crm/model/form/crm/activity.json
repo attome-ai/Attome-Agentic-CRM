@@ -10,13 +10,20 @@
           {
             "columns": 2,
             "fields": [
-              "@attribute:activity.activity_date",
+              "@attribute:activity.subject",
               "@attribute:activity.activity_type",
-              "@attribute:activity.is_completed",
-              "@attribute:activity.notes",
-              "@attribute:activity.regarding_entity",
-              "@attribute:activity.regarding_id",
-              "@attribute:activity.subject"
+              "@attribute:activity.entity_name",
+              "@attribute:activity.record_id",
+              "@attribute:activity.due_at",
+              "@attribute:activity.duration_minutes",
+              "@attribute:activity.status",
+              "@attribute:activity.priority",
+              "@attribute:activity.direction",
+              "@attribute:activity.completed_at",
+              "@attribute:activity.attendees",
+              "@attribute:activity.outcome",
+              "@attribute:activity.description",
+              "@attribute:activity.next_step"
             ],
             "label": "xrmForm.tabs.details"
           }

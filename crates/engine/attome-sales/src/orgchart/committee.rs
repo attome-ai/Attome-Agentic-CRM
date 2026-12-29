@@ -165,11 +165,11 @@ async fn required_roles(state: &EngineState, opportunity: Uuid) -> Result<Vec<St
 async fn met_recently(state: &EngineState, contacts: &[Uuid]) -> Result<HashSet<Uuid>, AppError> {
     let ids: Vec<String> = contacts.iter().map(Uuid::to_string).collect();
     let met: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT a.regarding_id FROM activity a \
-          WHERE a.activity_type::text = 'meeting' AND a.regarding_entity = 'contact' \
-            AND a.regarding_id = ANY($1) AND (a.is_active IS NULL OR a.is_active = true) \
-            AND COALESCE(a.activity_date::timestamptz, a.created_at) \
-                >= now() - make_interval(days => $2)",
+        "SELECT DISTINCT a.record_id FROM activity a \
+          WHERE a.activity_type::text = 'meeting' AND a.entity_name = 'contact' \
+            AND a.record_id = ANY($1) AND (a.is_active IS NULL OR a.is_active = true) \
+            AND COALESCE(a.completed_at, a.due_at, a.created_at) \
+                BETWEEN now() - make_interval(days => $2) AND now()",
     )
     .bind(&ids)
     .bind(MEETING_WINDOW_DAYS as i32)

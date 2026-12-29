@@ -308,20 +308,11 @@ async fn move_children(
     to: Uuid,
     done: &mut Done,
 ) -> Result<(), AppError> {
-    for (entity, kind_field, id_field) in [
-        ("activity", "regarding_entity", "regarding_id"),
-        ("note", "entity_name", "record_id"),
-    ] {
-        let fields = fields_of(state, entity);
-        if !fields.contains(kind_field) || !fields.contains(id_field) {
-            continue;
-        }
+    for entity in ["activity", "note"] {
         let rows: Vec<(Uuid, i64)> = sqlx::query_as(&format!(
-            "SELECT id, row_version FROM {} WHERE {} = 'lead' AND {}::text = $1 \
+            "SELECT id, row_version FROM {} WHERE entity_name = 'lead' AND record_id = $1 \
                AND (is_active IS NULL OR is_active = true) ORDER BY id LIMIT $2",
             attome_core::quote_ident(entity),
-            attome_core::quote_ident(kind_field),
-            attome_core::quote_ident(id_field),
         ))
         .bind(lead.to_string())
         .bind(MAX_MOVED)
@@ -329,9 +320,6 @@ async fn move_children(
         .await
         .map_err(AppError::internal)?;
         for (id, version) in rows {
-            let mut patch = Map::new();
-            patch.insert(kind_field.to_owned(), json!(to_entity));
-            patch.insert(id_field.to_owned(), json!(to.to_string()));
             attome_records::entity_crud::update_record_for(
                 state,
                 ctx,
@@ -339,7 +327,7 @@ async fn move_children(
                 entity,
                 id,
                 version,
-                Value::Object(patch),
+                json!({ "entity_name": to_entity, "record_id": to.to_string() }),
             )
             .await?;
             done.moved.push(Moved {
@@ -359,17 +347,9 @@ async fn move_back(
     moved: &[Moved],
 ) -> Result<(), AppError> {
     for m in moved {
-        let (kind_field, id_field) = if m.entity == "note" {
-            ("entity_name", "record_id")
-        } else {
-            ("regarding_entity", "regarding_id")
-        };
         let Some(version) = version_of(state, &m.entity, m.id).await? else {
             continue;
         };
-        let mut patch = Map::new();
-        patch.insert(kind_field.to_owned(), json!("lead"));
-        patch.insert(id_field.to_owned(), json!(lead.to_string()));
         attome_records::entity_crud::update_record_for(
             state,
             ctx,
@@ -377,7 +357,7 @@ async fn move_back(
             &m.entity,
             m.id,
             version,
-            Value::Object(patch),
+            json!({ "entity_name": "lead", "record_id": lead.to_string() }),
         )
         .await?;
     }

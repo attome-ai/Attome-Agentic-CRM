@@ -2,7 +2,7 @@
   "format": "attome-pack/v1",
   "name": "customer-service",
   "title": "Customer service",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "level": "starter",
   "depends": [
     "asset-management",

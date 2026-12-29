@@ -1342,6 +1342,8 @@ async fn init_inner(config: &AppConfig) -> Result<Boot, Box<dyn std::error::Erro
         "attome-service-kpi-queryspec",
         // A ticket saved without a number gets the next one.
         "attome-service-ticket-numbers",
+        // The default lists' columns, and one box for what a record is about.
+        "attome-list-columns",
     ] {
         attome_api::changeset::boot::apply_platform_definition(system.state(), name).await?;
     }

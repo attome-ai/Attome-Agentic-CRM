@@ -1,0 +1,65 @@
+{
+  "author": "packs",
+  "checksum": "sha256:d869f3f26b67d16e59d6044bde7419a651f821992ade4f4c04c8a359d40211ca",
+  "closed_at": "2026-12-29T00:00:00Z",
+  "description": "The list of competitors opens with where they sell, their website and who watches them. Activities are counted on the day they were done or are due.",
+  "format": "attome-changeset/v1",
+  "id": "01a2c15c-3451-72c1-bfe8-933005376041",
+  "layer": "product",
+  "name": "sales-competitors-activities",
+  "opened_at": "2026-12-29T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "competitor",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Active Competitor",
+          "required_privilege": "competitor.read",
+          "sql": "SELECT id, name, competitor_type, price_position, regions, website, owner_ref FROM competitor WHERE is_active = true",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "competitor",
+        "query": "Active Competitor"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": null,
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": true,
+          "name": "Sales: Activities per Day",
+          "required_privilege": "activity.read",
+          "sql": "SELECT COALESCE(completed_at, due_at, created_at)::date::text AS day, COUNT(*)::bigint AS activities FROM activity WHERE (is_active IS NULL OR is_active = true) AND COALESCE(completed_at, due_at, created_at) BETWEEN NOW() - INTERVAL '30 days' AND NOW() GROUP BY 1 ORDER BY 1",
+          "table_definition": "[]"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "multi_entity_stored_query_with_no_primary_entity_bound",
+        "query": "Sales: Activities per Day"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "sales",
+  "seq": 43,
+  "title": "Pack: sales competitors activities"
+}

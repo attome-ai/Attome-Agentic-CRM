@@ -588,9 +588,10 @@ pub async fn sales_is_working(db: &attome_db::DbPool, person: Uuid) -> Result<bo
         return Ok(busy);
     }
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM activity a WHERE a.regarding_id = $1::text \
+        "SELECT EXISTS (SELECT 1 FROM activity a WHERE a.record_id = $1::text \
                           AND a.activity_type = 'meeting' AND a.is_active IS NOT FALSE \
-                          AND a.activity_date > now() - interval '14 days')",
+                          AND COALESCE(a.completed_at, a.due_at, a.created_at) \
+                              > now() - interval '14 days')",
     )
     .bind(person)
     .fetch_one(db)

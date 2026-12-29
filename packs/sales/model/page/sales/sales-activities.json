@@ -12,9 +12,9 @@
                 "entity": "activity",
                 "where": [
                   {
-                    "field": "is_completed",
+                    "field": "status",
                     "op": "eq",
-                    "value": false
+                    "value": "open"
                   }
                 ]
               },
@@ -66,9 +66,9 @@
             "entity": "activity",
             "where": [
               {
-                "field": "is_completed",
+                "field": "status",
                 "op": "eq",
-                "value": false
+                "value": "open"
               }
             ]
           },

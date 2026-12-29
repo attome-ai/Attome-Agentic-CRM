@@ -144,33 +144,18 @@ pub async fn schedule_timers(state: &EngineState) -> Result<u64, AppError> {
     Ok(scheduled)
 }
 
-/// Whether anyone touched the lead since `since`: an activity regarding it
-/// or a communication linked to it.
+/// Whether anyone touched the lead since `since`: an activity about it or a
+/// communication linked to it.
 async fn touched(state: &EngineState, lead: Uuid, since: DateTime<Utc>) -> Result<bool, AppError> {
-    let db = &state.base.db;
-    if has_attr(state, "activity", "regarding_entity")
-        && has_attr(state, "activity", "regarding_id")
-    {
-        let any: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM activity \
-              WHERE regarding_entity = 'lead' AND regarding_id::text = $1 AND created_at >= $2)",
-        )
-        .bind(lead.to_string())
-        .bind(since)
-        .fetch_one(db)
-        .await
-        .map_err(AppError::internal)?;
-        if any {
-            return Ok(true);
-        }
-    }
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM communication_link \
-          WHERE entity_name = 'lead' AND record_id = $1 AND created_at >= $2)",
+        "SELECT EXISTS (SELECT 1 FROM activity \
+                         WHERE entity_name = 'lead' AND record_id = $1::text AND created_at >= $2) \
+             OR EXISTS (SELECT 1 FROM communication_link \
+                         WHERE entity_name = 'lead' AND record_id = $1 AND created_at >= $2)",
     )
     .bind(lead)
     .bind(since)
-    .fetch_one(db)
+    .fetch_one(&state.base.db)
     .await
     .map_err(AppError::internal)
 }
@@ -270,37 +255,21 @@ pub async fn rebalance(state: &EngineState) -> Result<usize, AppError> {
         return Ok(0);
     }
     let db = &state.base.db;
-    // The stale-lead query, with or without the recent-activity filter, as
-    // one static string each (Z2-T11: nothing interpolated).
-    macro_rules! stale_leads {
-        ($no_activity:literal) => {
-            concat!(
-                "SELECT to_jsonb(l) FROM lead l \
-                  WHERE (l.is_active IS NULL OR l.is_active = true) \
-                    AND l.lead_status IN ('new', 'qualified') AND l.assignment_rule_ref IS NOT NULL \
-                    AND COALESCE(l.modified_at, l.created_at) < now() - make_interval(days => $1::int) ",
-                $no_activity,
-                " ORDER BY COALESCE(l.modified_at, l.created_at), l.id LIMIT $2"
-            )
-        };
-    }
-    let sql = if has_attr(state, "activity", "regarding_entity")
-        && has_attr(state, "activity", "regarding_id")
-    {
-        stale_leads!(
-            "AND NOT EXISTS (SELECT 1 FROM activity a WHERE a.regarding_entity = 'lead' \
-              AND a.regarding_id::text = l.id::text \
-              AND a.created_at >= now() - make_interval(days => $1::int))"
-        )
-    } else {
-        stale_leads!("")
-    };
-    let leads: Vec<Value> = sqlx::query_scalar(sql)
-        .bind(days as i32)
-        .bind(REBALANCE_BATCH)
-        .fetch_all(db)
-        .await
-        .map_err(AppError::internal)?;
+    let leads: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(l) FROM lead l \
+          WHERE (l.is_active IS NULL OR l.is_active = true) \
+            AND l.lead_status IN ('new', 'qualified') AND l.assignment_rule_ref IS NOT NULL \
+            AND COALESCE(l.modified_at, l.created_at) < now() - make_interval(days => $1::int) \
+            AND NOT EXISTS (SELECT 1 FROM activity a WHERE a.entity_name = 'lead' \
+                             AND a.record_id = l.id::text \
+                             AND a.created_at >= now() - make_interval(days => $1::int)) \
+          ORDER BY COALESCE(l.modified_at, l.created_at), l.id LIMIT $2",
+    )
+    .bind(days as i32)
+    .bind(REBALANCE_BATCH)
+    .fetch_all(db)
+    .await
+    .map_err(AppError::internal)?;
     let mut moved = 0;
     for lead in leads {
         let (Some(id), Some(rule_id)) =

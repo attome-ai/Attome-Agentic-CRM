@@ -39,8 +39,12 @@ A note, a note's reply, an activity, a communication, a follow, a tag on a recor
 point at their record through a polymorphic lookup (A8-T4, platform changeset 0080): `record_id`
 with `entity_name` as its pair, any entity as a target. Every write that sets them checks that the
 record exists, is live and can be read by the writer, and both are set together. A document's
-record (`attome_document`'s `record_id` and `entity_name`) is one too (platform changeset 0082). The
-pairs in infrastructure tables (approvals, timeline pins, AI references) are not metadata fields.
+record (`attome_document`'s `record_id` and `entity_name`) is one too (platform changeset 0082), and so is
+what a risk, a decision, a consent and a booked resource are about: `regarding_id` with
+`regarding_entity`, on a risk `regarding_record_id` with `regarding_entity_name` (platform changeset
+0098). The record an address of the CRM pack belongs to is the same. The web app shows such a pair as
+one box and sends both fields; the cells of a list, a filter and a change to many records leave them
+out. The pairs in infrastructure tables (approvals, timeline pins, AI references) are not metadata fields.
 
 ## Portal writes
 

@@ -50,7 +50,7 @@ async fn qualified_lead(app: &TestApp) -> (Uuid, i64, Uuid) {
     .await
     .unwrap();
     let activity: Uuid = sqlx::query_scalar(
-        "INSERT INTO activity (id, subject, regarding_entity, regarding_id, owner_ref, is_active, \
+        "INSERT INTO activity (id, subject, entity_name, record_id, owner_ref, is_active, \
              row_version) \
          VALUES ($1, 'Intro call', 'lead', $2, $3, true, 0) RETURNING id",
     )
@@ -101,13 +101,13 @@ fn converting_a_lead_creates_links_and_moves_and_undo_puts_it_back() {
             .await
             .unwrap();
         assert_eq!(account_name, "Acme Trading");
-        let regarding: (String, String) =
-            sqlx::query_as("SELECT regarding_entity, regarding_id FROM activity WHERE id = $1")
+        let about: (String, String) =
+            sqlx::query_as("SELECT entity_name, record_id FROM activity WHERE id = $1")
                 .bind(activity)
                 .fetch_one(app.db())
                 .await
                 .unwrap();
-        assert_eq!(regarding, ("contact".to_owned(), contact.to_string()));
+        assert_eq!(about, ("contact".to_owned(), contact.to_string()));
 
         let again = convert(
             &app.state,
@@ -129,12 +129,11 @@ fn converting_a_lead_creates_links_and_moves_and_undo_puts_it_back() {
             .await
             .unwrap();
         assert_eq!(status, "qualified");
-        let back: String =
-            sqlx::query_scalar("SELECT regarding_entity FROM activity WHERE id = $1")
-                .bind(activity)
-                .fetch_one(app.db())
-                .await
-                .unwrap();
+        let back: String = sqlx::query_scalar("SELECT entity_name FROM activity WHERE id = $1")
+            .bind(activity)
+            .fetch_one(app.db())
+            .await
+            .unwrap();
         assert_eq!(back, "lead");
         let live: Option<bool> = sqlx::query_scalar("SELECT is_active FROM account WHERE id = $1")
             .bind(done.account_id)

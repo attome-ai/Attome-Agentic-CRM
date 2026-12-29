@@ -1,5 +1,5 @@
 //! D25-T7: buyer feedback after a close goes only to consented contacts;
-//! an interview is a task regarding the review.
+//! an interview is a task about the review.
 
 #![recursion_limit = "512"]
 #![allow(
@@ -107,7 +107,7 @@ fn survey_skips_contacts_without_consent() {
         assert!(outcome.skipped.iter().all(|s| s.reason == "no_consent"));
         assert_eq!(outcome.task_id, None);
 
-        // An interview is a task regarding the review.
+        // An interview is a task about the review.
         let outcome = request_feedback(
             &app.state,
             &admin,
@@ -120,14 +120,14 @@ fn survey_skips_contacts_without_consent() {
         .await
         .unwrap();
         let task = outcome.task_id.expect("a task");
-        let (kind, regarding): (Option<String>, Option<String>) =
-            sqlx::query_as("SELECT activity_type, regarding_id FROM activity WHERE id = $1")
+        let (kind, about): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT activity_type, record_id FROM activity WHERE id = $1")
                 .bind(task)
                 .fetch_one(app.db())
                 .await
                 .unwrap();
         assert_eq!(kind.as_deref(), Some("task"));
-        assert_eq!(regarding, Some(review.to_string()));
+        assert_eq!(about, Some(review.to_string()));
 
         // No contacts at all is refused.
         assert!(

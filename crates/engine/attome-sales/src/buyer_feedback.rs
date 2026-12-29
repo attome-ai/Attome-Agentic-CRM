@@ -8,7 +8,7 @@
 //!   [`SURVEY_PURPOSE`]); everyone else is skipped with the reason, and no
 //!   one is emailed without consent. The answers link back to the review
 //!   (`win_loss_review.buyer_feedback_ref`) when the first one arrives.
-//! - `interview`: one task (an `activity` of type `task`) regarding the
+//! - `interview`: one task (an `activity` of type `task`) about the
 //!   review, for the caller, naming the contacts to interview.
 //!
 //! The caller needs update access on the review.
@@ -204,9 +204,7 @@ pub async fn request_feedback(
                     "activity_type": "task",
                     "entity_name": REVIEW,
                     "record_id": review.to_string(),
-                    "regarding_entity": REVIEW,
-                    "regarding_id": review.to_string(),
-                    "notes": format!("Interview the buyer's contacts: {names}"),
+                    "description": format!("Interview the buyer's contacts: {names}"),
                 }),
             )
             .await?;
