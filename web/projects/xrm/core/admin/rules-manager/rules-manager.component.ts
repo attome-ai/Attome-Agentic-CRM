@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, type WritableSignal, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
@@ -6,6 +6,8 @@ import { CellDirective, DataColumn, DataTableComponent, MessageComponent, PageHe
 import { AdminService, AudienceRoleOption, BusinessRule, BusinessRulesService, EntityMeta, PolicyType } from '@attome/xrm/core/admin/data';
 import { OwnerLayerBadgeComponent } from '@attome/xrm/core/generic/components';
 import { EntityNames } from '@attome/xrm/core/shipped-names';
+import type { Observable } from 'rxjs';
+
 import { BusinessRuleEditorComponent } from './business-rule-editor/business-rule-editor.component';
 import { EFFECTS } from './business-rule-editor/rule-draft';
 import { stateOf, toneOf } from './rule-state';
@@ -24,6 +26,10 @@ export function effectCounts({ policies }: Pick<BusinessRule, 'policies'>): { ty
   template: `
     @if (id(); as open) {
       @if (open === 'new' || rule()) {
+        @if (partsFailed()) {
+          <p class="notice" data-tone="warning" role="alert" data-testid="parts-failed"><i class="las la-exclamation-triangle" aria-hidden="true"></i>
+            <span>{{ 'businessRules.partsFailed' | translate }}</span><button type="button" class="btn btn-sm" (click)="readParts()">{{ 'ui.tryAgain' | translate }}</button></p>
+        }
         <xrm-business-rule-editor [rule]="rule()" [entities]="entities()" [staffRoles]="staffRoles()" [portalRoles]="portalRoles()" (saved)="saved($event)" />
       } @else {
         <div class="page-stack">
@@ -60,6 +66,7 @@ export class RulesManagerComponent implements OnInit {
   protected readonly entities = signal<readonly EntityMeta[]>([]);
   protected readonly staffRoles = signal<readonly AudienceRoleOption[]>([]);
   protected readonly portalRoles = signal<readonly AudienceRoleOption[]>([]);
+  protected readonly partsFailed = signal(false);
   protected readonly fault = signal('');
 
   protected readonly columns = computed<DataColumn<BusinessRule>[]>(() => {
@@ -87,10 +94,17 @@ export class RulesManagerComponent implements OnInit {
 
   ngOnInit(): void {
     this.load();
-    // Each of these fills one part of a rule's page; without it that part stays empty and says so.
-    this.admin.listEntities().pipe(takeUntilDestroyed(this.destroyed)).subscribe({ next: found => this.entities.set(found), error: () => this.entities.set([]) });
-    this.service.staffRoles().pipe(takeUntilDestroyed(this.destroyed)).subscribe({ next: found => this.staffRoles.set(found), error: () => this.staffRoles.set([]) });
-    this.service.portalRoles().pipe(takeUntilDestroyed(this.destroyed)).subscribe(found => this.portalRoles.set(found));
+    this.readParts();
+  }
+
+  /** What a rule's page lets somebody choose from. It opens without it too, and says what is missing. */
+  protected readParts(): void {
+    this.partsFailed.set(false);
+    const read = <T>(asked: Observable<T>, into: WritableSignal<T>) => asked.pipe(takeUntilDestroyed(this.destroyed))
+      .subscribe({ next: found => into.set(found), error: () => this.partsFailed.set(true) });
+    read(this.admin.listEntities(), this.entities);
+    read(this.service.staffRoles(), this.staffRoles);
+    read(this.service.portalRoles(), this.portalRoles);
   }
 
   protected load(): void {

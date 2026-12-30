@@ -1,8 +1,13 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LiveChannel } from '@attome/base';
+import { LiveChannel, UnsavedWork } from '@attome/base';
+import { DialogService } from '@attome/base/dialog';
 import { pageProviders } from '../../../../testing/page-providers';
+import { RECORD_PAGE } from '@attome/xrm/core/entity/data';
+import { ActivityFormComponent } from '../activities/activity-form.component';
+import { EmailFormComponent } from '../messages/email-form.component';
 import { RecordTimelinePanelComponent, TIMELINE_PAGE_SIZE, contactGaps } from './record-timeline-panel.component';
 import { RecordTimelineService, TimelineEntry, timelineSummary } from './record-timeline.service';
 
@@ -33,7 +38,7 @@ describe('RecordTimelinePanelComponent', () => {
   let pin: ReturnType<typeof vi.fn>;
   let unpin: ReturnType<typeof vi.fn>;
   let addNote: ReturnType<typeof vi.fn>;
-  let logActivity: ReturnType<typeof vi.fn>;
+  let confirm: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     timeline = vi.fn();
@@ -42,12 +47,14 @@ describe('RecordTimelinePanelComponent', () => {
     pin = vi.fn().mockReturnValue(of(undefined));
     unpin = vi.fn().mockReturnValue(of(undefined));
     addNote = vi.fn().mockReturnValue(of({}));
-    logActivity = vi.fn().mockReturnValue(of({}));
+    confirm = vi.fn().mockResolvedValue(false);
     TestBed.configureTestingModule({
       imports: [RecordTimelinePanelComponent],
       providers: [
         ...pageProviders({}),
-        { provide: RecordTimelineService, useValue: { timeline, summary, pinned, pin, unpin, addNote, logActivity } },
+        { provide: RecordTimelineService, useValue: { timeline, summary, pinned, pin, unpin, addNote } },
+        { provide: RECORD_PAGE, useValue: () => ({ viewOnly: () => false }) },
+        { provide: DialogService, useValue: { confirm } },
       ],
     });
   });
@@ -98,6 +105,21 @@ describe('RecordTimelinePanelComponent', () => {
     expect(items.length).toBe(1);
     expect(items[0].textContent).toContain('only notes');
     expect(el.querySelector('[data-testid="timeline-chip-note"]')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('offers to look only at approvals once the record has one, and keeps offering it while it filters', () => {
+    timeline.mockReturnValueOnce(of({ items: [entry('a', 'note', 'first'), entry('b', 'approval', 'Discount')] }));
+    timeline.mockReturnValueOnce(of({ items: [entry('a', 'note', 'first')] }));
+    const fixture = mount();
+    const chip = (kind: string) => (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(`[data-testid="timeline-chip-${kind}"]`);
+    expect([!!chip('approval'), !!chip('web_visit')]).toEqual([true, false]);
+    chip('note')!.click();
+    fixture.detectChanges();
+    expect(chip('approval')).not.toBeNull();
+    fixture.componentRef.setInput('recordId', 'rec-2');
+    timeline.mockReturnValue(of({ items: [] }));
+    fixture.detectChanges();
+    expect(chip('approval')).toBeNull();
   });
 
   it('shows an error and no entries when the request fails', () => {
@@ -191,18 +213,29 @@ describe('RecordTimelinePanelComponent', () => {
     const el: HTMLElement = fixture.nativeElement;
     el.querySelector<HTMLButtonElement>('[data-testid="timeline-add-note"]')!.click();
     fixture.detectChanges();
-    fixture.componentInstance.formText.set('Called back, wants a quote');
+    fixture.componentInstance.note.set('Called back, wants a quote');
     fixture.detectChanges();
-    fixture.componentInstance.saveForm();
+    fixture.componentInstance.saveNote();
     fixture.detectChanges();
     expect(addNote).toHaveBeenCalledWith('contact', 'rec-1', 'Called back, wants a quote');
     expect(el.querySelector('[data-testid="timeline-form"]')).toBeNull();
     expect(timeline).toHaveBeenCalledTimes(2);
-    fixture.componentInstance.openForm('task');
-    fixture.componentInstance.formText.set('Send the quote');
-    fixture.componentInstance.formDue.set('2026-10-30');
-    fixture.componentInstance.saveForm();
-    expect(logActivity).toHaveBeenCalledWith('contact', 'rec-1', { type: 'task', subject: 'Send the quote', due: '2026-10-30' });
+  });
+
+  it('plans something and writes a call down with the form of the Activities tab, then asks again', () => {
+    timeline.mockReturnValue(of({ items: [] }));
+    const fixture = mount();
+    const form = () => fixture.debugElement.query(By.directive(ActivityFormComponent))?.componentInstance as ActivityFormComponent | undefined;
+    fixture.nativeElement.querySelector('[data-testid="timeline-plan"]').click();
+    fixture.detectChanges();
+    expect([form()!.made(), form()!.entity(), form()!.recordId()]).toEqual([false, 'contact', 'rec-1']);
+    fixture.nativeElement.querySelector('[data-testid="timeline-log-call"]').click();
+    fixture.detectChanges();
+    expect(form()!.made()).toBe(true);
+    form()!.saved.emit('The call is written down.');
+    fixture.detectChanges();
+    expect(form()).toBeUndefined();
+    expect(timeline).toHaveBeenCalledTimes(2);
   });
 
   // regression: every note written anywhere in the company counted as new on every open record.
@@ -233,15 +266,60 @@ describe('RecordTimelinePanelComponent', () => {
     expect(el.querySelectorAll('[data-testid="timeline-entry"]')).toHaveLength(4);
   });
 
-  it('offers Reply on a communication', () => {
-    timeline.mockReturnValue(of({ items: [at('c1', 'communication', '2026-09-01T10:00:00Z'), at('n1', 'note', '2026-09-01T09:00:00Z')] }));
+  it('answers an email where it stands, on the record the email is kept on, and reads the timeline again', () => {
+    const mail = (id: string, detail: object) => ({ ...at(id, 'communication', '2026-09-01T10:00:00Z'), detail, source_record: { entity: 'account', id: 'a1' } }) as TimelineEntry;
+    timeline.mockReturnValue(of({ items: [
+      mail('c1', { subject: 'Prices', channel: 'email' }), mail('c2', { subject: 'Draft', channel: 'email', status: 'draft' }), mail('c3', { subject: 'Hi', channel: 'sms' }),
+      at('n1', 'note', '2026-09-01T09:00:00Z'),
+    ] }));
     const fixture = mount();
-    const replies: TimelineEntry[] = [];
-    fixture.componentInstance.reply.subscribe(e => replies.push(e));
     const el: HTMLElement = fixture.nativeElement;
-    const buttons = el.querySelectorAll<HTMLButtonElement>('[data-testid="timeline-reply"]');
-    expect(buttons.length).toBe(1);
-    buttons[0].click();
-    expect(replies.map(r => r.source_id)).toEqual(['c1']);
+    const answers = () => el.querySelectorAll<HTMLButtonElement>('[data-testid="timeline-reply"]');
+    expect(answers()).toHaveLength(1);
+    answers()[0].click();
+    fixture.detectChanges();
+    const form = fixture.debugElement.query(By.directive(EmailFormComponent)).componentInstance as EmailFormComponent;
+    expect([form.answers(), form.entity(), form.recordId()]).toEqual(['c1', 'account', 'a1']);
+    form.sent.emit('sent');
+    fixture.detectChanges();
+    expect(el.querySelector('xrm-email-form')).toBeNull();
+    expect(timeline).toHaveBeenCalledTimes(2);
+  });
+
+  // regression: the text went without a word when another form was opened or the list was read anew.
+  it('asks before something half-written goes', async () => {
+    timeline.mockReturnValue(of({ items: [{ ...at('c1', 'communication', '2026-09-01T10:00:00Z'), detail: { channel: 'email', subject: 'Prices' } }] }));
+    const fixture = mount();
+    const { note, form, answering } = fixture.componentInstance;
+    const press = async (id: string) => {
+      fixture.nativeElement.querySelector(`[data-testid="${id}"]`).click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    await press('timeline-add-note');
+    note.set('Wants a quote');
+    await press('timeline-reply');
+    expect([note(), form(), answering(), confirm.mock.calls.length]).toEqual(['Wants a quote', 'note', null, 1]);
+    // The note stands above the list, so reading that anew takes nothing away.
+    await press('timeline-chip-communication');
+    expect([note(), confirm.mock.calls.length]).toEqual(['Wants a quote', 1]);
+    confirm.mockResolvedValue(true);
+    await press('timeline-reply');
+    expect([note(), form(), answering()]).toEqual(['', null, 'c1']);
+    // The answer stands in it.
+    const email = fixture.debugElement.query(By.directive(EmailFormComponent));
+    vi.spyOn(TestBed.inject(UnsavedWork), 'any').mockImplementation(part => !part || part === email.nativeElement);
+    confirm.mockResolvedValue(false);
+    await press('timeline-chip-all');
+    expect([answering(), confirm.mock.calls.length, timeline.mock.calls.length]).toEqual(['c1', 3, 2]);
+    confirm.mockResolvedValue(true);
+    await press('timeline-chip-all');
+    expect([answering(), timeline.mock.calls.length]).toEqual([null, 3]);
+  });
+
+  it('leaves the answer out for a person who may not change the record', () => {
+    TestBed.overrideProvider(RECORD_PAGE, { useValue: () => ({ viewOnly: () => true }) });
+    timeline.mockReturnValue(of({ items: [{ ...at('c1', 'communication', '2026-09-01T10:00:00Z'), detail: { channel: 'email' } }] }));
+    expect(mount().nativeElement.querySelector('[data-testid="timeline-reply"]')).toBeNull();
   });
 });

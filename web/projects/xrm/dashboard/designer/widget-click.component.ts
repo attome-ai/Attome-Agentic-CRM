@@ -52,7 +52,8 @@ function suits({ parameter_type: kind, lookup_entity: of }: DashboardParameter, 
           } @else {
             @for (at of [target()]; track at) {
               <div class="field"><label for="widget-leads">{{ 'dashboardDesigner.leadsTo' | translate }}</label>
-                <base-combo inputId="widget-leads" testId="widget-leads" [placeholder]="'dashboardDesigner.noDashboard' | translate" [options]="design.sources.dashboardOptions() ?? []" [loading]="!design.sources.dashboardOptions()"
+                <base-combo inputId="widget-leads" testId="widget-leads" [placeholder]="'dashboardDesigner.noDashboard' | translate" [options]="design.sources.dashboardOptions() ?? []"
+                            [loading]="design.sources.dashboards.waiting()" [failed]="design.sources.dashboards.error()" (retry)="design.sources.dashboards.need()"
                             [value]="at || null" [text]="targetName()" (chosen)="leadTo($event)" /></div>
             }
             @if (targetPages().length > 1) {

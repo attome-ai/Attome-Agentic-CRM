@@ -1,4 +1,4 @@
-import type { FavouriteItem, FavouriteList } from '@attome/xrm/shell';
+import type { FavouriteItem, FavouriteList } from '@attome/xrm/core/entity/data';
 
 /** A list of kept pages; each part changes the item at its place. */
 export function testFavourites(items: Partial<FavouriteItem>[], more: Partial<FavouriteList> = {}): FavouriteList {

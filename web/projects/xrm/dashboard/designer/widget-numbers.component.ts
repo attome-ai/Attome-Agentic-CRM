@@ -33,9 +33,8 @@ const AXES: Readonly<Record<string, readonly string[]>> = {
     <!-- A fresh box for every other choice. -->
     @for (chosen of [source()]; track chosen) {
       <div class="field"><label for="widget-type">{{ 'dashboardDesigner.recordsOf' | translate }}</label>
-        <base-combo required inputId="widget-type" testId="widget-type" [options]="design.sources.typeOptions() ?? []" [loading]="!design.sources.typeOptions()"
+        <base-combo required inputId="widget-type" testId="widget-type" [options]="design.sources.typeOptions() ?? []" [loading]="design.sources.types.waiting()" [failed]="design.sources.types.error()" (retry)="design.sources.types.need()"
                     [value]="source() || null" [text]="source() && design.sources.typeLabel(source())" (chosen)="countRecordsOf($event)" />
-        @if (design.sources.types.error(); as words) { <span class="field-error">{{ words }}</span> }
       </div>
     }
     @if (source()) {

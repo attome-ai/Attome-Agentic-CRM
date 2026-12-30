@@ -1,17 +1,18 @@
 import {
-  ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked,
+  ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, linkedSignal, signal, untracked, viewChild,
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { EMPTY, Observable, auditTime, catchError, filter, map, switchMap } from 'rxjs';
-import { DayPipe, LiveChannel, LiveRecords, TranslatePipe } from '@attome/base';
+import { DayPipe, LiveChannel, LiveRecords, TranslatePipe, UnsavedWork } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
+import { DiscardQuestion, RECORD_PAGE } from '@attome/xrm/core/entity/data';
+import { ActivityFormComponent } from '../activities/activity-form.component';
 import { HappeningComponent } from '../happening.component';
-import { withoutEchoes } from '../happenings';
+import { answerable, withoutEchoes } from '../happenings';
+import { EmailFormComponent } from '../messages/email-form.component';
 import {
-  InlineActivity, RecordTimelineService, TIMELINE_KINDS, TimelineEntry, TimelineEntryKind, TimelineSummary,
-  isPinned,
+  RARE_KINDS, RecordTimelineService, TIMELINE_KINDS, TimelineEntry, TimelineEntryKind, TimelineSummary, isPinned,
 } from './record-timeline.service';
 
 /** Entries fetched per page. */
@@ -50,7 +51,7 @@ export function contactGaps(entries: readonly TimelineEntry[], gapDays: number):
 }
 
 /** The inline form open, if any. */
-export type InlineForm = 'note' | 'call' | 'task' | null;
+export type InlineForm = 'note' | 'call' | 'plan' | null;
 
 /**
  * U3 (basic-units plan, D-601) — a record's timeline: its audit events, state
@@ -72,16 +73,16 @@ export type InlineForm = 'note' | 'call' | 'task' | null;
  * only what the person may see); each entry can be pinned or unpinned by a
  * person who may update the record. A "no contact for N days" marker shows
  * where calls, emails and other activities stop for `gapDays` or more. A
- * note, a logged call or a task is added inline, and a communication offers
- * Reply (the `reply` output, for the host's composer). When the live channel
- * says that something changed, the timeline is asked how many entries it has
- * that are not on the page yet; "N new" shows them.
+ * note, a logged call or a planned activity is added inline, and an email is
+ * answered where it stands. When the live channel says that something changed,
+ * the timeline is asked how many entries it has that are not on the page yet;
+ * "N new" shows them.
  */
 @Component({
   selector: 'xrm-record-timeline-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DayPipe, FormsModule, HappeningComponent, MessageComponent, TranslatePipe],
+  imports: [ActivityFormComponent, DayPipe, EmailFormComponent, HappeningComponent, MessageComponent, TranslatePipe],
   styleUrls: ['./record-timeline-panel.component.css'],
   templateUrl: './record-timeline-panel.component.html',
 })
@@ -90,14 +91,16 @@ export class RecordTimelinePanelComponent {
   readonly recordId   = input.required<string>();
   /** B1-T2: the gap, in days, a "no contact" marker shows from; 0 shows none. */
   readonly gapDays    = input(14);
-  /** B1-T2: Reply on a communication, for the host to open its composer. */
-  readonly reply      = output<TimelineEntry>();
 
   private readonly service    = inject(RecordTimelineService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly live       = inject(LiveChannel);
+  private readonly question   = inject(DiscardQuestion);
+  private readonly host       = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
-  readonly kinds = TIMELINE_KINDS;
+  /** The rare kinds this record's timeline has shown so far. */
+  private readonly met = linkedSignal<string, ReadonlySet<TimelineEntryKind>>({ source: () => this.recordId(), computation: () => new Set() });
+  readonly kinds = computed(() => [...TIMELINE_KINDS, ...RARE_KINDS.filter(kind => this.met().has(kind))]);
   /** Kinds switched on; empty = all. */
   readonly selected   = signal<ReadonlySet<TimelineEntryKind>>(new Set());
   readonly entries    = signal<TimelineEntry[]>([]);
@@ -113,16 +116,18 @@ export class RecordTimelinePanelComponent {
   /** B1-T2: an entry whose pin is being changed. */
   readonly pinning        = signal<string | null>(null);
   readonly actionError    = signal(false);
-  /** B1-T2: the inline form open, and its text and due date. */
+  /** B1-T2: the inline form open, and the note being written. */
   readonly form           = signal<InlineForm>(null);
-  readonly formText       = signal('');
-  readonly formDue        = signal('');
+  readonly note           = signal('');
   readonly saving         = signal(false);
+  /** The id of the email that is being answered. */
+  readonly answering      = signal<string | null>(null);
   /** B1-T2: entries that came since the last load. */
   readonly fresh          = signal(0);
 
   readonly gaps = computed(() => contactGaps(this.entries(), this.gapDays()));
 
+  private readonly answerForm = viewChild<EmailFormComponent, ElementRef<HTMLElement>>(EmailFormComponent, { read: ElementRef });
   private readonly document = inject(DOCUMENT);
   private summaryGeneration = 0;
   private unwatch: (() => void)[] = [];
@@ -131,6 +136,7 @@ export class RecordTimelinePanelComponent {
   private generation = 0;
 
   constructor() {
+    inject(UnsavedWork).watch(() => !!this.note().trim());
     effect(() => {
       const entity = this.entityName();
       const id = this.recordId();
@@ -207,14 +213,24 @@ export class RecordTimelinePanelComponent {
   toggle(kind: TimelineEntryKind): void {
     const next = new Set(this.selected());
     if (next.has(kind)) next.delete(kind); else next.add(kind);
-    this.selected.set(next);
-    this.reload();
+    this.show(next);
   }
 
   clearFilter(): void {
-    if (this.selected().size === 0) return;
-    this.selected.set(new Set());
-    this.reload();
+    if (this.selected().size) this.show(new Set());
+  }
+
+  private show(kinds: ReadonlySet<TimelineEntryKind>): void {
+    this.anew(() => this.selected.set(kinds));
+  }
+
+  /** Reads the list from the start after `change`. An answer being written stands in the list and goes with it, so its writer is asked first. */
+  private anew(change: () => void): void {
+    this.question.before(this.answerForm()?.nativeElement, () => {
+      this.answering.set(null);
+      change();
+      this.reload();
+    });
   }
 
   reload(): void {
@@ -226,8 +242,7 @@ export class RecordTimelinePanelComponent {
 
   /** "N new": shows them. */
   showFresh(): void {
-    this.reload();
-    this.loadPinned();
+    this.anew(() => this.loadPinned());
   }
 
   loadMore(): void {
@@ -259,30 +274,46 @@ export class RecordTimelinePanelComponent {
     });
   }
 
+  private readonly page = inject(RECORD_PAGE, { optional: true });
+
+  /** An email is answered by whoever may change the record. */
+  protected answerable(entry: TimelineEntry): boolean {
+    return answerable(entry) && !this.page?.()?.viewOnly();
+  }
+
+  /** Opens the answer to an email under it, or puts it away. */
+  answer(id: string): void {
+    this.question.before(this.host, () => this.write(null, this.answering() === id ? null : id));
+  }
+
+  /** Opens a form above the list, or puts it away. */
   openForm(form: InlineForm): void {
-    this.form.set(this.form() === form ? null : form);
-    this.formText.set('');
-    this.formDue.set('');
+    this.question.before(this.host, () => this.write(this.form() === form ? null : form));
+  }
+
+  /** One thing is written at a time. */
+  private write(form: InlineForm, answering: string | null = null): void {
+    this.form.set(form);
+    this.answering.set(answering);
+    this.note.set('');
     this.actionError.set(false);
   }
 
-  /** Saves the open inline form, then shows the new entry. */
-  saveForm(): void {
-    const form = this.form();
-    const text = this.formText().trim();
-    if (!form || !text || this.saving()) return;
-    const call: Observable<unknown> = form === 'note'
-      ? this.service.addNote(this.entityName(), this.recordId(), text)
-      : this.service.logActivity(this.entityName(), this.recordId(), {
-        type: form, subject: text, due: form === 'task' ? this.formDue() || null : null,
-      } satisfies InlineActivity);
+  /** Something was written down: the timeline shows it. */
+  wrote(): void {
+    this.write(null);
+    this.reload();
+  }
+
+  saveNote(): void {
+    const text = this.note().trim();
+    if (!text || this.saving()) return;
     this.saving.set(true);
     this.actionError.set(false);
-    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.service.addNote(this.entityName(), this.recordId(), text).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.saving.set(false);
-        this.form.set(null);
-        this.reload();
+        this.wrote();
       },
       error: () => {
         this.saving.set(false);
@@ -322,6 +353,7 @@ export class RecordTimelinePanelComponent {
       next: page => {
         if (generation !== this.generation) return;
         this.entries.update(list => withoutEchoes([...list, ...page.items]));
+        this.met.update(met => new Set([...met, ...page.items.map(({ kind }) => kind)]));
         this.nextCursor.set(page.next_cursor ?? null);
         this.loading.set(false);
       },

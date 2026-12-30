@@ -25,11 +25,13 @@ const TEXTS = [{ key: 'content', language: 'en' }, { key: 'content_ar', language
         } @else {
           @for (chosen of [config().metric_ref ?? '']; track chosen) {
             <div class="field"><label for="widget-metric">{{ 'dashboardDesigner.metric' | translate }}</label>
-              <base-combo required inputId="widget-metric" testId="widget-metric" [options]="design.sources.metricOptions() ?? []" [loading]="!design.sources.metricOptions()"
+              <base-combo required inputId="widget-metric" testId="widget-metric" [options]="design.sources.metricOptions() ?? []" [loading]="design.sources.metrics.waiting()"
                           [value]="chosen || null" [text]="design.sources.metricName(chosen)" (chosen)="$event && design.setConfig({ metric_ref: $event.value })" /></div>
           }
         }
-        @if (design.sources.metrics.error(); as words) { <p class="field-error">{{ words }}</p> }
+        @if (design.sources.metrics.error(); as words) {
+          <p class="field-error" role="alert">{{ words }} <button type="button" class="btn-link" (click)="design.sources.metrics.need()">{{ 'ui.tryAgain' | translate }}</button></p>
+        }
         @else if (design.sources.metricOptions()?.length === 0) { <p class="hint">{{ 'dashboardDesigner.noMetrics' | translate }}</p> }
       }
       @case ('text') {

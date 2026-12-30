@@ -1,8 +1,9 @@
 # Duplicate rules
 
 A duplicate rule tells Attome when two records of one entity are probably the same
-party or thing. Rules are managed under `/api/v1/admin/data/match-rules`; every save,
-import and scan uses the same rules.
+party or thing. **Duplicates** (`/xrm/admin/duplicates`) holds the pairs to check and, on its
+second tab, the rules; behind it is `/api/v1/admin/data/match-rules`. Every save, import and
+scan uses the same rules.
 
 ## A rule
 
@@ -57,6 +58,10 @@ Matches the caller cannot read are never shown; they are counted (`hidden`).
   score and both records' keys.
 - A pair a steward **dismisses** is not suggested again.
 
+On the Duplicates page a steward compares the two records side by side and merges them, says
+that they are **Not a match**, or asks **Why?** they were found. A new rule must be tried on
+real records there before it can be saved, and **Search now** runs a scan at once.
+
 ## Merging
 
 `POST /api/v1/{entity}/{id}/merge` merges `duplicate_id` into the record at `id`:
@@ -69,10 +74,11 @@ The **merge mode** per entity (`merge_setting`):
 - `soft_delete` (default): the merged record is deleted.
 - `keep_merged`: it stays, and reading it returns `merged_into`.
 
-Each merge is logged. `POST /api/v1/{entity}/merges/{merge_id}/undo` undoes it as
-one unit — the survivor's values, the merged record and every moved row — once, and
-only while the survivor is unchanged since the merge (otherwise `409`). Undo needs
-update and delete on the entity.
+Each merge is logged. **Undo** right after it takes it back as one unit: the survivor's
+values, the merged record and every moved row. Later,
+`POST /api/v1/{entity}/merges/{merge_id}/undo` does the same. It works once, and only
+while the survivor is unchanged since the merge (otherwise `409`). Undo needs update
+and delete on the entity.
 
 ## Agents
 

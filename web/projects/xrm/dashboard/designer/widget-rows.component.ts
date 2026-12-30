@@ -35,9 +35,8 @@ const COLUMNS: Readonly<Record<string, readonly { key: string; must: boolean }[]
     @if (from() === 'view') {
       @for (chosen of [entity()]; track chosen) {
         <div class="field"><label for="widget-type">{{ 'dashboardDesigner.recordsOf' | translate }}</label>
-          <base-combo required inputId="widget-type" testId="widget-type" [options]="design.sources.typeOptions() ?? []" [loading]="!design.sources.typeOptions()"
+          <base-combo required inputId="widget-type" testId="widget-type" [options]="design.sources.typeOptions() ?? []" [loading]="design.sources.types.waiting()" [failed]="design.sources.types.error()" (retry)="design.sources.types.need()"
                       [value]="chosen || null" [text]="chosen && design.sources.typeLabel(chosen)" (chosen)="$event && entity.set($event.value)" />
-          @if (design.sources.types.error(); as words) { <span class="field-error">{{ words }}</span> }
         </div>
       }
       @if (entity(); as type) {
@@ -46,13 +45,15 @@ const COLUMNS: Readonly<Record<string, readonly { key: string; must: boolean }[]
             <option value="" disabled [selected]="!view()">{{ 'dashboardDesigner.choose' | translate }}</option>
             @for (list of lists(); track list.value) { <option [value]="list.value" [selected]="list.value === view()">{{ list.label }}</option> }
           </select>
-          @if (design.sources.listError(type); as words) { <span class="field-error">{{ words }}</span> }
+          @if (design.sources.listError(type); as words) {
+            <span class="field-error" role="alert">{{ words }} <button type="button" class="btn-link" (click)="design.sources.needLists(type)">{{ 'ui.tryAgain' | translate }}</button></span>
+          }
         </label>
       }
     } @else {
       @for (chosen of [query()]; track chosen) {
         <div class="field"><label for="widget-query">{{ 'dashboardDesigner.whichQuery' | translate }}</label>
-          <base-combo required inputId="widget-query" testId="widget-query" [options]="design.sources.queryOptions() ?? []" [loading]="!design.sources.queryOptions()"
+          <base-combo required inputId="widget-query" testId="widget-query" [options]="design.sources.queryOptions() ?? []" [loading]="design.sources.queries.waiting()" [failed]="design.sources.queries.error()" (retry)="design.sources.queries.need()"
                       [value]="chosen || null" [text]="design.sources.rowsName(chosen)" (chosen)="$event && show('query', $event.value)" /></div>
       }
     }

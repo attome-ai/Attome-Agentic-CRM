@@ -84,6 +84,14 @@ describe('MarketingCalendarComponent (E29-T1)', () => {
     expect(el.querySelector('[data-testid="mc-budget"] tbody tr')?.textContent).toContain('10,000');
   });
 
+  it('does not draw a month without its events when those could not be read', () => {
+    const usual = entities.list.getMockImplementation()!;
+    entities.list.mockImplementation((entity: string, ...rest: unknown[]) => (entity === 'marketing_event' ? throwError(() => ({ kind: 'internal', message: 'x' })) : usual(entity, ...rest)));
+    const { el } = render();
+    expect(el.querySelector('[data-day="2026-03-10"] [data-entry]')).toBeNull();
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
   // regression: a month with nothing in it was one line of text instead of a calendar.
   it('draws the month also when nothing is planned', () => {
     const { el } = render('2026-05');

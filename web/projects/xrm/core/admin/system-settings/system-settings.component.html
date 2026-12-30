@@ -18,7 +18,9 @@
     </div>
   }
 
-  @if (loading()) {
+  @if (found.error(); as error) {
+    <div class="card"><base-message kind="error" [text]="error" (retry)="turn.set(turn() + 1)" /></div>
+  } @else if (!found.value()) {
     <div class="card"><base-message kind="loading" [rows]="8" /></div>
   } @else {
     @if (shownMine().length) {

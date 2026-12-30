@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { EntityService } from '@attome/xrm/core/entity';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConfiguratorComponent, CpqProblem, listTotal } from './configurator.component';
@@ -15,7 +15,7 @@ function record(id: string, data: Record<string, unknown>) {
   return { id, entity_id: '', created_at: '', updated_at: '', row_version: 1, data };
 }
 
-function mount(problems: CpqProblem[] = [], bundle: string | null = BUNDLE) {
+function mount(problems: CpqProblem[] = [], bundle: string | null = BUNDLE, priced = true) {
   const list = vi.fn((entity: string, params: { filters?: { value?: string }[] }) => {
     if (entity === 'price_list') {
       return of({ data: [record('pl', { name: 'Retail', currency: 'SAR' })], meta: { total: 1, limit: 200, offset: 0 } });
@@ -38,14 +38,14 @@ function mount(problems: CpqProblem[] = [], bundle: string | null = BUNDLE) {
       : [record('o3', { product_ref: 'dock' })];
     return of({ data: options, meta: { total: options.length, limit: 100, offset: 0 } });
   });
-  const get = vi.fn(() => of({
+  const get = vi.fn(() => priced ? of({
     items: [
       { product_id: BUNDLE, name: 'Office kit', name_ar: null, list_price: '100' },
       { product_id: 'p14', name: 'Laptop 14', name_ar: null, list_price: '1000' },
       { product_id: 'p16', name: 'Laptop 16', name_ar: null, list_price: '1400' },
       { product_id: 'dock', name: 'Dock', name_ar: null, list_price: '250' },
     ],
-  }));
+  }) : throwError(() => ({ kind: 'internal', message: 'x' })));
   const post = vi.fn(() => of({ valid: problems.length === 0, problems }));
   const getSchema = vi.fn(() => of({ fields: [], allowed_actions: ['create'] }));
   TestBed.configureTestingModule({
@@ -76,6 +76,12 @@ describe('ConfiguratorComponent (F1-T3)', () => {
     (el.querySelector('[data-option="dock"]') as HTMLInputElement).click();
     fixture.detectChanges();
     expect(el.querySelector('[data-total]')?.textContent?.trim()).toContain('1,350');
+  });
+
+  it('does not offer a bundle without its prices when those could not be read', () => {
+    const page = mount([], BUNDLE, false).fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('fieldset')).toBeNull();
+    expect(page.querySelector('[role="alert"]')).not.toBeNull();
   });
 
   it('explains each problem the server finds', () => {

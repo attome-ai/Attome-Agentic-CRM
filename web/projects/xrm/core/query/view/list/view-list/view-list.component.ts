@@ -18,7 +18,7 @@ import { catchError, firstValueFrom, of } from 'rxjs';
   template: `
     <section class="page-stack">
       <base-page-header [heading]="'viewPages.title' | translate" [lead]="'viewPages.lead' | translate">
-        <a class="btn-primary" routerLink="/xrm/admin/views/new"><i class="las la-plus" aria-hidden="true"></i>{{ 'viewPages.add' | translate }}</a>
+        @if (views()?.length) { <a class="btn-primary" routerLink="/xrm/admin/views/new"><i class="las la-plus" aria-hidden="true"></i>{{ 'viewPages.add' | translate }}</a> }
       </base-page-header>
       @if (failed(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
@@ -83,12 +83,12 @@ export class ViewListComponent {
   async remove(row: ViewDetail): Promise<void> {
     this.failed.set(null);
     const uses = await firstValueFrom(this.api.impact(row.id).pipe(catchError(() => of(null))));
-    const used = !!uses && uses.dashboards + uses.sidebar_items > 0;
     const sure = await this.dialog.confirm({
       title: this.lang.translate('queryPages.deleteAsk', { name: this.name(row) }),
-      message: used
-        ? this.lang.translate('viewPages.usedText', { dashboards: this.format.number(uses.dashboards), menu: this.format.number(uses.sidebar_items) })
-        : this.lang.translate('viewPages.deleteText'),
+      message: !uses ? this.lang.translate('viewPages.usesUnknown')
+        : uses.dashboards + uses.sidebar_items > 0
+          ? this.lang.translate('viewPages.usedText', { dashboards: this.format.number(uses.dashboards), menu: this.format.number(uses.sidebar_items) })
+          : this.lang.translate('viewPages.deleteText'),
       confirmText: this.lang.translate('queryPages.delete'),
       variant: 'danger',
     });

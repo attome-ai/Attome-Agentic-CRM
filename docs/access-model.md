@@ -298,8 +298,8 @@ nothing. A role may set its own mode instead, stricter or not.
   to `auth.passkey_rp_id` (the frontend URL's host when unset); one registered under a host never
   works under another. An administrator's MFA reset removes the person's passkeys.
 
-A role's mode is stored with its sign-in policy (`role_auth_policy`) and edited on the role form's
-Sign-in tab, through `GET` and `PUT /api/v1/admin/security/roles/{id}/auth-policy`: single sign-on
+A role's mode is stored with its sign-in policy (`role_auth_policy`) and edited on the role's
+tab *Signing in*, through `GET` and `PUT /api/v1/admin/security/roles/{id}/auth-policy`: single sign-on
 only, the second-factor mode (a role that grants administration requires a factor until its own mode says
 `off` or `optional`, which only a full administrator may set; an administrator who has a factor is asked for
 it either way), the allowed factors (codes sent by email or message are never used,

@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalFormat, TranslatePipe, absentAs } from '@attome/base';
 import { CellDirective, DataColumn, DataTableComponent, MessageComponent, MonthComponent, MonthEntry, PageHeaderComponent } from '@attome/base/ui';
 import { EntityService } from '@attome/xrm/core/entity';
 import { AddRecordComponent } from '@attome/xrm/core/entity/pickers';
 import { AppMissingComponent } from '@attome/xrm/core/generic/components';
-import { catchError, forkJoin, of } from 'rxjs';
+import { forkJoin } from 'rxjs';
 
 /** A campaign as the calendar shows it (`campaign`, marketing pack). */
 export interface CalendarCampaign {
@@ -241,12 +241,12 @@ export class MarketingCalendarComponent {
         ],
         sorts: [{ field: 'starts_at', dir: 'asc' }],
         limit: 200,
-      }).pipe(catchError(() => of(null))),
+      }).pipe(absentAs(null)),
       // The finance pack's budget lines; a deployment without it has none.
       lines: this.entities.list('budget_line', {
         filters: [{ field: 'campaign_code', op: 'is_not_null' }],
         limit: 500,
-      }).pipe(catchError(() => of(null))),
+      }).pipe(absentAs(null)),
     }).subscribe({
       next: ({ campaigns, events, lines }) => {
         // Another month was asked for meanwhile.

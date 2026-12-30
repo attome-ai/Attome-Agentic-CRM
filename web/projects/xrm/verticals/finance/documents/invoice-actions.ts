@@ -52,7 +52,7 @@ export function invoiceActions(): RecordAction[] {
       fits: isOwed,
       run: async ({ id }) => {
         const { url, expires_at, payable } = await firstValueFrom(
-          sdk.post<Answers['LinkCreated'] & { payable: boolean }>('/api/v1/billing/payment-links', { body: { invoice_id: id } }));
+          sdk.post<Answers['LinkCreated']>('/api/v1/billing/payment-links', { body: { invoice_id: id } }));
         return payable ? { text: words('payHere', { until: format.day(expires_at) }), link: url } : { tone: 'info', text: words('notPayable') };
       },
     },

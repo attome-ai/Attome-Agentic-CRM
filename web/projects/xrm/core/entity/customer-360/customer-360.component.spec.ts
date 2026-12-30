@@ -8,12 +8,13 @@ import { Customer360Component, sectionsFor } from './customer-360.component';
 const refused = (): Observable<unknown> => throwError(() => ({ kind: 'not_found', status: 404, message: 'x' }));
 
 /** What each record type answers: its records and how many there are; refused when not named. */
-type Books = Record<string, { records: Record<string, unknown>[]; total?: number }>;
+type Books = Record<string, { records: Record<string, unknown>[]; total?: number } | (() => Observable<unknown>)>;
 
 async function open(books: Books, { entity = 'account', summary = { status: 'completed', result: { summary: 'Pays late.' } } as unknown, page = false } = {}) {
   const record = recordProviders({ entity, fields: [] }, {
     'post /api/v1/query/execute': body => {
       const found = books[(body as { entity: string }).entity];
+      if (typeof found === 'function') return found();
       return found ? of({ data: { records: found.records, total: found.total ?? found.records.length }, metadata: {} }) : refused();
     },
     'post /api/v1/actions/record.summarize/invoke': () => (isObservable(summary) ? summary : of(summary)),
@@ -49,6 +50,15 @@ describe('what goes on with a customer (G15-T1)', () => {
 
   it('says so when nothing is open', async () => {
     expect((await open({})).page.textContent).toContain('customer360.none');
+  });
+
+  it('does not say that nothing is open when it could not ask', async () => {
+    const answers = { down: true };
+    const card = await open({ opportunity: () => (answers.down ? throwError(() => ({ kind: 'internal', status: 500, message: 'x' })) : refused()) });
+    expect(card.page.textContent).not.toContain('customer360.none');
+    answers.down = false;
+    await card.press('[data-testid="try-again"]');
+    expect(card.page.textContent).toContain('customer360.none');
   });
 
   it('gives the AI summary on request, and says when there is none', async () => {

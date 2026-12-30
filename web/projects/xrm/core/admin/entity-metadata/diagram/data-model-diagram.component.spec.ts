@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { LangService } from '@attome/base';
 import { AdminService, MenuService } from '@attome/xrm/core/admin/data';
 import type { EntityDetail, EntityMeta, RelationshipDef } from '@attome/xrm/core/admin/data';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { pageProviders } from '../../../../testing/page-providers';
 import { DataModelDiagramComponent } from './data-model-diagram.component';
@@ -61,6 +61,14 @@ function setup(rtl = false) {
   const press = (selector: string) => { (root.querySelector(selector) as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })); fixture.detectChanges(); };
   return { admin, api, fixture, root, press };
 }
+
+it('does not draw record types without their connections when those could not be read', () => {
+  const { admin, fixture, root } = setup();
+  admin.listRelationships.mockReturnValue(throwError(() => ({ kind: 'internal', message: 'down' })));
+  fixture.componentInstance.load();
+  fixture.detectChanges();
+  expect(root.querySelector('[data-testid="message-error"]')).not.toBeNull();
+});
 
 const nodeX = (root: HTMLElement, name: string) =>
   Number(root.querySelector(`[data-testid="dm-node"][data-name="${name}"]`)?.getAttribute('data-x'));

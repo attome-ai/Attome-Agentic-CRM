@@ -1,4 +1,4 @@
-import { DOCUMENT, DestroyRef, Injectable, inject } from '@angular/core';
+import { DOCUMENT, DestroyRef, ElementRef, Injectable, inject } from '@angular/core';
 
 /**
  * Work on the screen that nobody has saved yet: a changed form, a table being
@@ -8,7 +8,8 @@ import { DOCUMENT, DestroyRef, Injectable, inject } from '@angular/core';
  */
 @Injectable({ providedIn: 'root' })
 export class UnsavedWork {
-  private readonly holders = new Set<() => boolean>();
+  /** What holds some, with the place where it stands on the page. */
+  private readonly holders = new Map<() => boolean, Node | null>();
 
   constructor() {
     inject(DOCUMENT).defaultView?.addEventListener('beforeunload', event => {
@@ -18,9 +19,12 @@ export class UnsavedWork {
 
   /** `holds` is asked for as long as the part of the page that calls this is there. Call it while that part is made. */
   watch(holds: () => boolean): void {
-    this.holders.add(holds);
+    this.holders.set(holds, inject<ElementRef<Node>>(ElementRef, { optional: true })?.nativeElement ?? null);
     inject(DestroyRef).onDestroy(() => this.holders.delete(holds));
   }
 
-  any(): boolean { return [...this.holders].some(holds => holds()); }
+  /** Whether there is some: on the whole page, or only inside `part` of it. */
+  any(part?: Node): boolean {
+    return [...this.holders].some(([holds, place]) => (!part || part.contains(place)) && holds());
+  }
 }

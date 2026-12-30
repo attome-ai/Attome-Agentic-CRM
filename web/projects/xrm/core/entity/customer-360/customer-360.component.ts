@@ -1,6 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, LangService, LocalNumberPipe, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalNumberPipe, SdkService, TranslatePipe, absentAs } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
 import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
 import { writeConditions } from '@attome/xrm/core/entity/shared';
@@ -132,6 +132,7 @@ export const SECTION_ROWS = 5;
             </ul>
           </details>
         } @empty { <p class="muted">{{ 'customer360.none' | translate }}</p> }
+      } @else if (found.error(); as text) { <base-message kind="error" [text]="text" (retry)="again()" />
       } @else { <base-message kind="loading" [rows]="3" /> }
       @if (page.value(); as id) {
         <a class="btn-text" data-record-page [routerLink]="['/xrm/pages', id]" [queryParams]="{ entity: entity(), record: recordId() }">{{ 'customer360.openPage' | translate }}</a>
@@ -160,7 +161,8 @@ export class Customer360Component {
   /** The record's version: another one means that something changed. */
   readonly version = input<number | null>(null);
 
-  private readonly asked = computed(() => ({ entity: this.entity(), id: this.recordId(), version: this.version() }));
+  private readonly turn = signal(0);
+  private readonly asked = computed(() => ({ entity: this.entity(), id: this.recordId(), version: this.version(), turn: this.turn() }));
   protected readonly found = answerTo(this.asked, ({ entity, id }) =>
     forkJoin(sectionsFor(entity, id).map(section => this.read(section))).pipe(map(parts => parts.filter(part => part !== null))));
   /** D1-T2: the entity's record page, when it has one. */
@@ -173,6 +175,7 @@ export class Customer360Component {
   protected readonly error = linkedSignal<string, string | null>({ source: this.recordId, computation: () => null });
 
   protected readonly formOf = entityFormRoute;
+  protected again(): void { this.turn.update(turn => turn + 1); }
 
   private read(section: Customer360Section): Observable<Found | null> {
     const { entity, filters, labelField } = section;
@@ -184,8 +187,7 @@ export class Customer360Component {
         const list = { route: entityListRoute(entity), filters: writeConditions(filters.map(saved => ({ field: saved.field, saved }))) };
         return rows.length ? { ...section, rows, list, total: Math.max(Number(data.total ?? 0), rows.length) } : null;
       }),
-      // Not installed here, or not this person's to read.
-      catchError(() => of(null)),
+      absentAs(null),
     );
   }
 

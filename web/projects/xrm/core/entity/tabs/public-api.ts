@@ -9,7 +9,6 @@
  */
 export { ActivitiesPanelComponent } from './activities/activities-panel.component';
 export { CommunicationsPanelComponent } from './communications/communications-panel.component';
-export { EmailComposerComponent } from './communications/email-composer.component';
 export { ConsentPanelComponent } from './consent/consent-panel.component';
 export { DocumentFolderBrowserComponent } from './document-folder/document-folder-browser.component';
 export { DocumentsPageComponent } from './document-folder/documents-page.component';

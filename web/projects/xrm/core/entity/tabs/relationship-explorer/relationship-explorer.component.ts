@@ -8,6 +8,8 @@ import { EntityService, FieldNamePipe } from '@attome/xrm/core/entity/data';
 import { actionAllowed } from '@attome/xrm/core/entity/kit';
 import { AnyRecordPickerComponent, RecordRef } from '@attome/xrm/core/entity/pickers';
 import { EntityNames, RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
+import { type Subscription, forkJoin } from 'rxjs';
+
 import { RelatedLinksComponent } from './related-links.component';
 
 /** `POST /api/v1/graph/traverse`'s wire shapes, straight from the generated
@@ -138,6 +140,7 @@ export class RelationshipExplorerComponent {
   readonly paths = signal<PathsResponse | null>(null);
   readonly searching = signal(false);
   readonly pathError = signal('');
+  private asked?: Subscription;
 
   private readonly start = computed((): RecordRef => ({ entity: this.entityName(), id: this.recordId() }));
   readonly groups = computed(() => connectedTo(this.found()?.edges ?? [], this.start(), new Set(this.relationships().map(one => one.name))));
@@ -162,23 +165,20 @@ export class RelationshipExplorerComponent {
         this.load();
       });
     });
-    effect(onCleanup => {
-      const asked = this.entities.getSchema(this.entityName()).subscribe({
-        next: schema => {
-          this.relationships.set(schema.relationships ?? []);
-          this.editable.set(actionAllowed(schema.allowed_actions, 'update'));
-        },
-        error: () => this.relationships.set([]),
-      });
-      onCleanup(() => asked.unsubscribe());
-    });
   }
 
   load(): void {
     this.error.set('');
     const body: TraverseRequest = { start: this.start(), direction: 'both', max_depth: 1, limit: LIMIT };
-    this.sdk.post<TraverseResponse>('/api/v1/graph/traverse', { body }).subscribe({
-      next: found => this.found.set(found),
+    this.asked?.unsubscribe();
+    this.asked = forkJoin({
+      schema: this.entities.getSchema(this.entityName()), found: this.sdk.post<TraverseResponse>('/api/v1/graph/traverse', { body }),
+    }).subscribe({
+      next: ({ schema, found }) => {
+        this.relationships.set(schema.relationships ?? []);
+        this.editable.set(actionAllowed(schema.allowed_actions, 'update'));
+        this.found.set(found);
+      },
       error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }

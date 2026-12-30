@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, OnInit, signal } from '@angular/core';
-import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe, newId } from '@attome/base';
-import { CellDirective, type DataColumn, DataTableComponent, ModalComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
+import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe, absentAs, newId } from '@attome/base';
+import { CellDirective, type DataColumn, DataTableComponent, MessageComponent, ModalComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
+import { answerTo } from '@attome/xrm/core/query/data';
 import { ModelService } from '@attome/xrm/model';
 import type { ModelCommand, ObjectSummary } from '@attome/xrm/model';
-import { catchError, forkJoin, map, of, switchMap } from 'rxjs';
+import { forkJoin, map, of, switchMap } from 'rxjs';
 import type { Observable } from 'rxjs';
 
 import { AdminService } from '../data/services/admin.service';
@@ -97,7 +98,7 @@ interface SettingsRow { id: string; name: string; logicalname: string; preset: s
   selector: 'xrm-entity-settings',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CellDirective, DataTableComponent, ModalComponent, PageHeaderComponent, RowActionsDirective, TranslatePipe],
+  imports: [CellDirective, DataTableComponent, MessageComponent, ModalComponent, PageHeaderComponent, RowActionsDirective, TranslatePipe],
   template: `
     <section class="page-stack" data-entity-settings>
       <base-page-header [heading]="'entitySettings.title' | translate" [lead]="'entitySettings.intro' | translate" />
@@ -157,16 +158,17 @@ interface SettingsRow { id: string; name: string; logicalname: string; preset: s
         </form>
 
         <h3>{{ 'entitySettings.protection' | translate }}</h3>
+        @if (protection.value(); as kept) {
         <dl class="facts" data-protection>
           <dt>{{ 'entitySettings.labels' | translate }}</dt>
           <dd>
-            @for (label of labels(); track label.label) {
+            @for (label of kept.labels; track label.label) {
               <span class="badge" [attr.data-label]="label.label">{{ 'sensitivity.' + label.label | translate }} {{ format.number(label.count) }}</span>
             } @empty { — }
           </dd>
           <dt>{{ 'entitySettings.retention' | translate }}</dt>
           <dd>
-            @let rules = retention();
+            @let rules = kept.retention;
             @if (rules === null) {
               <span class="muted" data-retention-hidden>{{ 'entitySettings.notVisible' | translate }}</span>
             } @else {
@@ -179,7 +181,7 @@ interface SettingsRow { id: string; name: string; logicalname: string; preset: s
           </dd>
           <dt>{{ 'entitySettings.holds' | translate }}</dt>
           <dd>
-            @let active = holds();
+            @let active = kept.holds;
             @if (active === null) {
               <span class="muted">{{ 'entitySettings.notVisible' | translate }}</span>
             } @else {
@@ -187,6 +189,8 @@ interface SettingsRow { id: string; name: string; logicalname: string; preset: s
             }
           </dd>
         </dl>
+        } @else if (protection.error(); as text) { <base-message kind="error" [text]="text" (retry)="turn.set(turn() + 1)" />
+        } @else { <base-message kind="loading" [rows]="3" /> }
         <p class="hint">{{ 'entitySettings.encryptionNote' | translate }}</p>
 
         <ng-container modalActions>
@@ -222,14 +226,21 @@ export class EntitySettingsComponent implements OnInit {
   readonly objects = signal<Record<string, SettingsObject>>({});
   readonly selected = signal<string | null>(null);
   readonly draft = signal<EntitySettingsDoc>({});
-  readonly attributes = signal<AttributeMeta[]>([]);
-  /** `null` when the caller may not read retention rules. */
-  readonly retention = signal<RetentionRule[] | null>([]);
-  /** `null` when the caller may not read legal holds. */
-  readonly holds = signal<LegalHold[] | null>([]);
+  protected readonly turn = signal(0);
+  /** How the chosen record type is protected: `null` stands for rules and holds this person may not see. */
+  protected readonly protection = answerTo(() => {
+    const id = this.selected();
+    return id ? { id, turn: this.turn() } : null;
+  }, ({ id }) => {
+    const type = this.entities()?.find(one => one.id === id)?.logicalname;
+    return forkJoin({
+      labels: this.admin.getEntity(id).pipe(map(({ attributes }) => labelCounts(attributes))),
+      retention: this.sdk.getAllPages<RetentionRule>('/api/v1/admin/retention/rules').pipe(map(rules => rules.filter(rule => rule.entity_logicalname === type)), absentAs(null)),
+      holds: this.sdk.getAllPages<LegalHold>('/api/v1/admin/legal-holds').pipe(map(holds => holds.filter(hold => hold.entity_logicalname === type)), absentAs(null)),
+    });
+  });
 
   readonly draftEffective = computed(() => effective(this.draft()));
-  readonly labels = computed(() => labelCounts(this.attributes()));
   readonly dirty = computed(() => {
     const id = this.selected();
     if (!id) return false;
@@ -295,16 +306,6 @@ export class EntitySettingsComponent implements OnInit {
     this.saved.set(null);
     const doc = this.objects()[id]?.doc;
     this.draft.set(doc ? { ...doc, switches: { ...(doc.switches ?? {}) } } : {});
-    const entity = this.entities()?.find(e => e.id === id);
-    this.attributes.set([]);
-    this.admin.getEntity(id).subscribe({
-      next: detail => this.attributes.set(detail.attributes),
-      error: () => this.attributes.set([]),
-    });
-    this.sdk.getAllPages<RetentionRule>('/api/v1/admin/retention/rules').pipe(catchError(() => of(null)))
-      .subscribe(rules => this.retention.set(rules ? rules.filter(r => r.entity_logicalname === entity?.logicalname) : null));
-    this.sdk.getAllPages<LegalHold>('/api/v1/admin/legal-holds').pipe(catchError(() => of(null)))
-      .subscribe(holds => this.holds.set(holds ? holds.filter(h => h.entity_logicalname === entity?.logicalname) : null));
   }
 
   setPreset(preset: string): void {

@@ -24,7 +24,7 @@ const EACH = 5;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ComboComponent, TranslatePipe],
   template: `
-    <base-combo remote [options]="options()" [value]="key()" [text]="name()" [loading]="loading()" [disabled]="disabled()"
+    <base-combo remote [options]="options()" [value]="key()" [text]="name()" [loading]="loading()" [failed]="failed()" (retry)="look(words())" [disabled]="disabled()"
                 [required]="required()" [invalid]="invalid()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
                 [placeholder]="placeholder() || ('pickers.record' | translate)" (searched)="look($event)" (chosen)="choose($event)" />
   `,
@@ -48,6 +48,8 @@ export class AnyRecordPickerComponent {
 
   protected readonly options = signal<ComboOption[]>([]);
   protected readonly loading = signal(false);
+  protected readonly failed = signal(false);
+  protected readonly words = signal('');
   protected readonly key = computed(() => { const at = this.value(); return at ? `${at.entity}:${at.id}` : null; });
   protected readonly name = computed(() => {
     const at = this.value();
@@ -68,12 +70,14 @@ export class AnyRecordPickerComponent {
       switchMap(text => this.find(text)),
       takeUntilDestroyed(inject(DestroyRef)),
     ).subscribe(options => {
-      this.options.set(options);
+      this.options.set(options ?? []);
+      this.failed.set(!options);
       this.loading.set(false);
     });
   }
 
   protected look(text: string): void {
+    this.words.set(text);
     this.loading.set(true);
     this.options.set([]);
     this.asked.next(text.trim());
@@ -84,13 +88,13 @@ export class AnyRecordPickerComponent {
     this.value.set(entity && id ? { entity, id } : null);
   }
 
-  /** Every type at once; one that cannot be read adds nothing. With nothing typed only a short list of types is looked through. */
-  private find(text: string): Observable<ComboOption[]> {
+  /** Every type at once; one that cannot be read adds nothing, null when none could be. With nothing typed only a short list of types is looked through. */
+  private find(text: string): Observable<ComboOption[] | null> {
     const types = text ? this.types() : this.types().slice(0, 4);
     if (!types.length) return of([]);
     return forkJoin(types.map(entity => this.records.find(entity, text, [], EACH).pipe(
       map(found => found.map(({ value, label }) => ({ value: `${entity}:${value}`, label, note: this.names.type(entity)?.name ?? null }))),
-      catchError(() => of<ComboOption[]>([])),
-    ))).pipe(map(found => found.flat()));
+      catchError(() => of(null)),
+    ))).pipe(map(found => (found.some(Boolean) ? found.flatMap(options => options ?? []) : null)));
   }
 }

@@ -1,7 +1,7 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { inject, Injectable, signal, untracked } from '@angular/core';
 import { Observable } from 'rxjs';
 import { map, tap } from 'rxjs/operators';
-import { SdkService } from '@attome/base';
+import { type ApiError, SdkService } from '@attome/base';
 
 /**
  * Mirrors `attome_core::FeatureFlagPolicy` (M95, D-430, T6-T1). A person's own
@@ -59,11 +59,16 @@ export class FeatureFlagsService {
   private readonly sdk = inject(SdkService);
 
   private readonly _flags = signal<Record<string, boolean>>({});
-  private loaded = false;
+  private readonly _known = signal(false);
+  private readonly _problem = signal<ApiError | null>(null);
   private inFlight: Observable<Record<string, boolean>> | null = null;
 
   /** The last-fetched effective-flags snapshot for the current user. */
   readonly flags = this._flags.asReadonly();
+  /** False until the first answer came. Until then nobody can say that a feature is switched off. */
+  readonly known = this._known.asReadonly();
+  /** Why the last question was not answered. */
+  readonly problem = this._problem.asReadonly();
 
   /** Re-fetches `/api/v1/features` and updates the signal every consumer
    * (including `FeatureFlagDirective`) reads from. Call after an admin
@@ -71,7 +76,10 @@ export class FeatureFlagsService {
    * otherwise happens lazily via `ensureLoaded()`. */
   refresh(): Observable<Record<string, boolean>> {
     const request = this.sdk.get<EffectiveFeaturesResponse>('/api/v1/features').pipe(
-      tap(res => { this._flags.set(res.flags); this.loaded = true; this.inFlight = null; }),
+      tap({
+        next: res => { this._flags.set(res.flags); this._known.set(true); this._problem.set(null); this.inFlight = null; },
+        error: (problem: ApiError) => { this._problem.set(problem); this.inFlight = null; },
+      }),
       map(res => res.flags),
     );
     this.inFlight = request;
@@ -82,8 +90,9 @@ export class FeatureFlagsService {
    * to call from every `FeatureFlagDirective` instance on a page without
    * issuing a request per instance). */
   ensureLoaded(): void {
-    if (this.loaded || this.inFlight) return;
-    this.refresh().subscribe({ error: () => { /* swallowed — isOn() stays false, the safe default */ } });
+    if (untracked(this._known) || this.inFlight) return;
+    // isOn() stays false, the safe default; `problem` holds what went wrong.
+    this.refresh().subscribe({ error: () => undefined });
   }
 
   /** Synchronous check against the last-fetched snapshot. Returns `false`

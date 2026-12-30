@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output } from '@angular/core';
-import { Announcer, BytesPipe, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { Announcer, BytesPipe, LangService, MomentPipe, TranslatePipe, UnsavedWork } from '@attome/base';
 import { MenuComponent } from '@attome/base/ui';
 import { MentionNames } from '@attome/xrm/core/entity/pickers';
 import { fileIcon } from '@attome/xrm/core/entity/shared';
@@ -59,7 +59,8 @@ export class NoteItemComponent {
     const item = this.item();
     return 'title' in item ? item.title : '';
   });
-  protected readonly newTitle = linkedSignal(() => this.title());
+  /** Begins with the title again each time the note is opened to be changed. */
+  protected readonly newTitle = linkedSignal({ source: () => ({ title: this.title(), editing: this.editing() }), computation: ({ title }) => title });
   protected readonly resolved = computed(() => {
     const item = this.item();
     return 'resolved' in item && item.resolved;
@@ -68,6 +69,10 @@ export class NoteItemComponent {
     const { id, reactions, rowVersion } = this.item();
     return { entity: this.isNote() ? 'note' : 'note_reply', id, reactions, rowVersion, resolved: this.resolved() };
   });
+
+  constructor() {
+    inject(UnsavedWork).watch(() => this.editing() && this.newTitle().trim() !== this.title());
+  }
 
   protected copy(): void {
     void navigator.clipboard.writeText(readNoteText(this.item().text, m => this.names.of(m)))

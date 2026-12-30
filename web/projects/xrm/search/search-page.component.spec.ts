@@ -54,6 +54,18 @@ describe('the search page', () => {
     expect(localStorage.getItem('attome-search-recent')).toBe('[]');
   });
 
+  it('says so when the saved searches cannot be loaded, unless the person may not have any', async () => {
+    const { list } = setUp();
+    list.mockImplementation(() => throwError(() => apiErrorOf(500, { error: { code: 'internal', message: 'masked' } }, null)));
+    const page = await openInTest(SearchPageComponent);
+    expect(page.has('[data-testid="kept-failed"] [data-testid="message-error"]')).toBe(true);
+    expect(page.has('[data-testid="message-empty"]')).toBe(false);
+    list.mockImplementation(() => throwError(() => apiErrorOf(403, { error: { code: 'forbidden', message: 'no' } }, null)));
+    await page.press('[data-testid="kept-failed"] [data-testid="try-again"]');
+    expect(page.has('[data-testid="kept-failed"]')).toBe(false);
+    expect(page.has('[data-testid="message-empty"]')).toBe(true);
+  });
+
   it('keeps the words in the address', async () => {
     setUp();
     const page = await openInTest(SearchPageComponent);

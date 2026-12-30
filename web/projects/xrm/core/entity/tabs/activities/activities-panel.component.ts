@@ -1,343 +1,145 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { concatMap, of } from 'rxjs';
+import { NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { LangService, LocalFormat, MomentPipe, TranslatePipe } from '@attome/base';
-import { MessageComponent, StatusComponent } from '@attome/base/ui';
-import { EntityService } from '@attome/xrm/core/entity/data';
-import {
-  DEFAULT_MEETING_MINUTES, MEETING_PROVIDERS, MeetingProvider, VideoMeetingService, canJoin, meetingFields,
-  meetingRequest, safeJoinUrl,
-} from './video-meeting';
+import { MessageComponent, OutcomeComponent, StatusComponent, pageWork } from '@attome/base/ui';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { DiscardQuestion, FieldNames, entityFormRoute } from '@attome/xrm/core/entity/data';
+import { ACTIVITY, Activities, type Activity, ActivityFormComponent, activityIcon, isOverdue, joinLink, over, toDo } from '@attome/xrm/core/entity/record-activity';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
+import { map } from 'rxjs';
 
-/** `changesets/platform/0027-attome-api-activity.json` — basic-units U2, D-600. */
-export const ACTIVITY_ENTITY = 'activity';
-
-export type ActivityType = 'task' | 'phone_call' | 'meeting';
-export type ActivityStatus = 'open' | 'completed' | 'cancelled';
-
-export interface ActivityRow {
-  id: string;
-  subject: string;
-  activity_type: ActivityType;
-  status: ActivityStatus;
-  due_at: string | null;
-  completed_at: string | null;
-  direction: string | null;
-  row_version: number;
-  /** J7-T2: a video meeting's link and provider. */
-  meeting_url?: string | null;
-  meeting_provider?: string | null;
-  duration_minutes?: number | null;
-}
-
-/**
- * Open activities first (earliest due first, undated last), then the closed
- * ones, most recently completed first. Pure, so the spec can pin it.
- */
-export function sortActivities(rows: readonly ActivityRow[]): ActivityRow[] {
-  const time = (v: string | null) => (v ? Date.parse(v) : Number.NaN);
-  return [...rows].sort((a, b) => {
-    const aOpen = a.status === 'open';
-    const bOpen = b.status === 'open';
-    if (aOpen !== bOpen) return aOpen ? -1 : 1;
-    if (aOpen) {
-      const ad = time(a.due_at);
-      const bd = time(b.due_at);
-      if (Number.isNaN(ad) !== Number.isNaN(bd)) return Number.isNaN(ad) ? 1 : -1;
-      if (!Number.isNaN(ad) && ad !== bd) return ad - bd;
-      return a.subject.localeCompare(b.subject);
-    }
-    const ac = time(a.completed_at);
-    const bc = time(b.completed_at);
-    return (Number.isNaN(bc) ? 0 : bc) - (Number.isNaN(ac) ? 0 : ac);
-  });
-}
-
-/** D14-T2: what the quick call log asks for. */
-export interface CallLog {
-  subject: string;
-  direction: 'inbound' | 'outbound';
-  minutes: number | null;
-  notes: string;
-  outcome: string;
-  nextSubject: string;
-  /** The moment the next step is due, or empty. */
-  nextDue: string;
-}
-
-/** The body that creates the logged call on `entity`/`record`. Pure. */
-export function callBody(log: CallLog, entity: string, record: string): Record<string, unknown> {
-  const body: Record<string, unknown> = {
-    subject: log.subject,
-    activity_type: 'phone_call',
-    direction: log.direction,
-    entity_name: entity,
-    record_id: record,
-  };
-  if (log.minutes !== null && log.minutes > 0) body['duration_minutes'] = log.minutes;
-  if (log.notes.trim()) body['description'] = log.notes.trim();
-  if (log.outcome) body['outcome'] = log.outcome;
-  return body;
-}
-
-/** The next-step task to create after the call, or `null` when none. Pure. */
-export function nextStepBody(log: CallLog, entity: string, record: string): Record<string, unknown> | null {
-  const subject = log.nextSubject.trim();
-  if (!subject) return null;
-  const body: Record<string, unknown> = {
-    subject, activity_type: 'task', entity_name: entity, record_id: record,
-  };
-  if (log.nextDue) body['due_at'] = log.nextDue;
-  return body;
-}
-
-/** An open activity whose due time has passed. */
-export function isOverdue(row: ActivityRow, now: number = Date.now()): boolean {
-  if (row.status !== 'open' || !row.due_at) return false;
-  const due = Date.parse(row.due_at);
-  return !Number.isNaN(due) && due < now;
-}
-
-/**
- * The Activities record tab (basic-units U2): the tasks and phone calls
- * attached to one record through `activity`'s `entity_name`/`record_id`
- * pair. Everything goes through the generic entity API: the list is
- * `query/execute` on the entity's default query, quick-create is a plain
- * create, and Complete is a PATCH of `status` (plus `completed_at`) that the
- * seeded state model checks exactly as it checks any other write. The server
- * also refuses an activity on a record the caller cannot read (D-593), so
- * this panel never decides visibility itself.
- */
+/** A record's Activities tab: what is still to be done, by when and by whom, and what was done. */
 @Component({
   selector: 'xrm-activities-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, MessageComponent, MomentPipe, StatusComponent, TranslatePipe],
-  styleUrls: ['./activities-panel.component.css'],
-  templateUrl: './activities-panel.component.html',
+  imports: [ActivityFormComponent, MessageComponent, MomentPipe, NgTemplateOutlet, OutcomeComponent, RecordNameComponent, RouterLink, StatusComponent, TranslatePipe],
+  host: { class: 'page-stack' },
+  template: `
+    @if (access.hasPrivilege('activity.create')) {
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary" data-testid="activities-plan" [attr.aria-expanded]="writing() === 'plan'" (click)="write('plan')"><i class="las la-plus" aria-hidden="true"></i>{{ 'activitiesPanel.plan' | translate }}</button>
+        <button type="button" class="btn" data-testid="activities-log-call" [attr.aria-expanded]="writing() === 'call'" (click)="write('call')"><i class="las la-phone" aria-hidden="true"></i>{{ 'activitiesPanel.logCall' | translate }}</button>
+      </div>
+    }
+    @switch (writing()) {
+      @case ('plan') { <xrm-activity-form [entity]="entityName()" [recordId]="recordId()" (saved)="wrote($event)" (closed)="write(null)" /> }
+      @case ('call') { <xrm-activity-form [made]="true" [entity]="entityName()" [recordId]="recordId()" (saved)="wrote($event)" (closed)="write(null)" /> }
+    }
+    <base-outcome [work]="work" />
+    @if (asked.problem(); as problem) {
+      <base-message [kind]="problem.kind === 'forbidden' ? 'denied' : 'error'" [text]="problem.kind === 'forbidden' ? '' : asked.error()" (retry)="again()" />
+    } @else if (!all()) {
+      <base-message kind="loading" [rows]="3" />
+    } @else if (!all()!.rows.length) {
+      <base-message kind="empty" icon="las la-tasks" data-testid="activities-empty" [heading]="'activitiesPanel.empty' | translate" [text]="'activitiesPanel.emptyText' | translate" />
+    } @else {
+      <section class="card" aria-labelledby="activities-to-do">
+        <h3 id="activities-to-do">{{ 'activitiesPanel.toDo' | translate }}</h3>
+        @if (open().length) {
+          <ul class="row-list">
+            @for (row of open(); track row.id) {
+              <li data-testid="activity" [attr.data-id]="row.id">
+                <ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{ $implicit: row }" />
+                @if (late(row)) { <span class="badge" data-tone="danger" data-overdue><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'activitiesPanel.overdue' | translate }}</span> }
+                @if (join(row); as address) { <a class="btn btn-sm btn-primary" data-join target="_blank" rel="noopener noreferrer" [href]="address"><i class="las la-video" aria-hidden="true"></i>{{ 'activitiesPanel.join' | translate }}</a> }
+                @if (access.hasPrivilege('activity.update')) { <button type="button" class="btn btn-sm" data-finish [disabled]="work.busy()" (click)="finish(row)"><i class="las la-check" aria-hidden="true"></i>{{ 'activitiesPanel.finish' | translate }}</button> }
+              </li>
+            }
+          </ul>
+        } @else { <p class="hint">{{ 'activitiesPanel.nothingOpen' | translate }}</p> }
+      </section>
+      @if (finished().length) {
+        <details class="card" data-testid="activities-over" [open]="!open().length">
+          <summary>{{ 'activitiesPanel.over' | translate: { n: format.number(finished().length) } }}</summary>
+          <ul class="row-list">
+            @for (row of finished(); track row.id) {
+              <li data-testid="activity" [attr.data-id]="row.id">
+                <ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{ $implicit: row }" />
+                <base-status [state]="row.status" />
+              </li>
+            }
+          </ul>
+        </details>
+      }
+      @if (all()!.total > all()!.rows.length) {
+        <p class="hint">{{ 'activitiesPanel.newest' | translate: { shown: format.number(all()!.rows.length), total: format.number(all()!.total) } }}</p>
+      }
+    }
+    <ng-template #line let-row>
+      <span class="avatar" aria-hidden="true"><i [class]="icon(row.kind)"></i></span>
+      <div class="row-text">
+        <a class="cell-link" dir="auto" [routerLink]="form" [queryParams]="{ id: row.id }">{{ row.subject || ('activitiesPanel.noSubject' | translate) }}</a>
+        <span class="row-note">
+          {{ names.choice(type, 'activity_type', row.kind) }}
+          @if (row.finished || row.due; as moment) { · <time [attr.datetime]="moment">{{ moment | moment }}</time> }
+          @if (row.owner) { · <xrm-record-name [id]="row.owner" /> }
+        </span>
+      </div>
+    </ng-template>
+  `,
+  styles: '.avatar > i { font-size: 1rem; } details > .row-list { margin: .75rem -1rem -1rem; border-block-start: 1px solid var(--color-line); }',
 })
 export class ActivitiesPanelComponent {
+  private readonly activities = inject(Activities);
+  private readonly lang = inject(LangService);
+  private readonly question = inject(DiscardQuestion);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  protected readonly access = inject(AccessService);
+  protected readonly format = inject(LocalFormat);
+  protected readonly names = inject(FieldNames);
+
   readonly entityName = input.required<string>();
   readonly recordId = input.required<string>();
 
-  private readonly entityService = inject(EntityService);
-  private readonly meetings = inject(VideoMeetingService);
-  private readonly lang = inject(LangService);
-  private readonly format = inject(LocalFormat);
+  protected readonly type = ACTIVITY;
+  protected readonly form = entityFormRoute(ACTIVITY);
+  protected readonly icon = activityIcon;
+  protected readonly late = (row: Activity) => isOverdue(row);
+  protected readonly join = (row: Activity) => joinLink(row);
 
-  readonly loading = signal(true);
-  readonly saving = signal(false);
-  readonly busyId = signal<string | null>(null);
-  readonly errorMessage = signal<string | null>(null);
-  readonly rows = signal<ActivityRow[]>([]);
-  readonly sorted = computed(() => sortActivities(this.rows()));
+  private readonly turn = signal(0);
+  protected readonly asked = answerTo(
+    () => ({ entity: this.entityName(), id: this.recordId(), turn: this.turn() }),
+    ({ entity, id }) => this.activities.of({ entity, id }).pipe(map(found => ({ id, ...found }))),
+  );
+  /** What this record has; nothing while the answer is still another's. */
+  protected readonly all = computed(() => {
+    const answer = this.asked.value();
+    return answer?.id === this.recordId() ? answer : null;
+  });
+  protected readonly open = computed(() => toDo(this.all()?.rows ?? []));
+  protected readonly finished = computed(() => over(this.all()?.rows ?? []));
 
-  newType: ActivityType = 'task';
-  newSubject = '';
-  newDueAt = '';
-  newDirection: 'inbound' | 'outbound' = 'outbound';
-  /** J7-T2: the video meeting's provider and length. */
-  readonly providers = MEETING_PROVIDERS;
-  newProvider: MeetingProvider = 'teams';
-  newMinutes: number | null = DEFAULT_MEETING_MINUTES;
-
-  /** D14-T2: the quick call log. */
-  readonly logOpen = signal(false);
-  /** The activity entity's `outcome` choices, when a pack adds that field. */
-  readonly outcomes = signal<string[]>([]);
-  log: CallLog = this.emptyLog();
+  /** What is being written; another record's page starts without. */
+  protected readonly writing = linkedSignal<string, 'plan' | 'call' | null>({ source: () => this.recordId(), computation: () => null });
+  protected readonly work = pageWork(() => this.again());
 
   constructor() {
-    effect(() => {
-      const e = this.entityName();
-      const r = this.recordId();
-      untracked(() => {
-        if (e && r) this.load();
-      });
+    this.access.ready().subscribe();
+  }
+
+  protected again(): void {
+    this.turn.update(turn => turn + 1);
+  }
+
+  /** Opens a form, or puts it away when it is open; what is half-written goes only when its writer agrees. */
+  protected write(what: 'plan' | 'call' | null): void {
+    this.question.before(this.host, () => {
+      this.work.clear();
+      this.writing.update(now => (now === what ? null : what));
     });
   }
 
-  load(): void {
-    this.loading.set(true);
-    this.errorMessage.set(null);
-    this.entityService.list(ACTIVITY_ENTITY, {
-      filters: [
-        { field: 'entity_name', op: 'eq', value: this.entityName() },
-        { field: 'record_id', op: 'eq', value: this.recordId() },
-      ],
-      limit: 200,
-    }).subscribe({
-      next: res => {
-        this.rows.set(res.data.map(item => {
-          const raw = item.data as Record<string, unknown>;
-          const text = (k: string) => (raw[k] == null ? null : String(raw[k]));
-          return {
-            id: item.id,
-            subject: String(raw['subject'] ?? ''),
-            activity_type: (raw['activity_type'] === 'phone_call' || raw['activity_type'] === 'meeting'
-              ? raw['activity_type'] : 'task') as ActivityType,
-            status: (text('status') ?? 'open') as ActivityStatus,
-            due_at: text('due_at'),
-            completed_at: text('completed_at'),
-            direction: text('direction'),
-            row_version: item.row_version,
-            meeting_url: text('meeting_url'),
-            meeting_provider: text('meeting_provider'),
-            duration_minutes: raw['duration_minutes'] == null ? null : Number(raw['duration_minutes']),
-          };
-        }));
-        this.loading.set(false);
-      },
-      error: err => {
-        this.rows.set([]);
-        this.loading.set(false);
-        this.errorMessage.set(this.lang.errorText(err));
-      },
-    });
+  protected wrote(said: string): void {
+    this.writing.set(null);
+    this.work.done.set(said);
+    this.again();
   }
 
-  private emptyLog(): CallLog {
-    return {
-      subject: '', direction: 'outbound', minutes: null, notes: '', outcome: '',
-      nextSubject: '', nextDue: '',
-    };
-  }
-
-  openLog(): void {
-    this.log = this.emptyLog();
-    this.logOpen.set(true);
-    if (this.outcomes().length > 0) return;
-    this.entityService.getSchema(ACTIVITY_ENTITY).subscribe({
-      next: schema => {
-        const field = schema.fields.find(f => f.name === 'outcome' && f.field_type === 'choice');
-        const choices = (field?.options as unknown as { choices?: string[] } | null | undefined)?.choices;
-        this.outcomes.set(Array.isArray(choices) ? choices : []);
-      },
-      // Without the schema the log still works, just without an outcome.
-      error: () => this.outcomes.set([]),
-    });
-  }
-
-  closeLog(): void {
-    this.logOpen.set(false);
-  }
-
-  /**
-   * D14-T2: logs a call that already happened in one step — created, then
-   * completed through the state model like any other activity — and, when
-   * a next step is named, adds it as a task.
-   */
-  logCall(): void {
-    if (this.saving()) return;
-    const log: CallLog = {
-      ...this.log,
-      subject: this.log.subject.trim() || this.lang.translate('activitiesPanel.callSubject'),
-    };
-    const entity = this.entityName();
-    const record = this.recordId();
-    const next = nextStepBody({ ...log, nextDue: this.format.fromInput(log.nextDue) ?? '' }, entity, record);
-    this.saving.set(true);
-    this.errorMessage.set(null);
-    this.entityService.create(ACTIVITY_ENTITY, callBody(log, entity, record)).pipe(
-      concatMap(call => this.entityService.update(
-        ACTIVITY_ENTITY,
-        call.id,
-        { status: 'completed', completed_at: new Date().toISOString() },
-        call.row_version,
-      )),
-      concatMap(() => (next ? this.entityService.create(ACTIVITY_ENTITY, next) : of(null))),
-    ).subscribe({
-      next: () => {
-        this.saving.set(false);
-        this.logOpen.set(false);
-        this.load();
-      },
-      error: err => {
-        this.saving.set(false);
-        this.errorMessage.set(this.lang.errorText(err));
-        this.load();
-      },
-    });
-  }
-
-  overdue(row: ActivityRow): boolean {
-    return isOverdue(row);
-  }
-
-  /** J7-T2: the join link, while the meeting can be joined. */
-  joinUrl(row: ActivityRow): string | null {
-    return canJoin(row) ? safeJoinUrl(row.meeting_url) : null;
-  }
-
-  /** The label key of an activity's kind. */
-  kindKey(type: ActivityType): string {
-    return type === 'phone_call' ? 'activitiesPanel.phoneCall'
-      : type === 'meeting' ? 'activitiesPanel.videoMeeting' : 'activitiesPanel.task';
-  }
-
-  /** Whether the add form can be sent. */
-  canAdd(): boolean {
-    return !this.saving() && !!this.newSubject.trim() && (this.newType !== 'meeting' || !!this.newDueAt);
-  }
-
-  add(): void {
-    const subject = this.newSubject.trim();
-    if (!subject || this.saving()) return;
-    const body: Record<string, unknown> = {
-      subject,
-      activity_type: this.newType,
-      entity_name: this.entityName(),
-      record_id: this.recordId(),
-    };
-    const due = this.format.fromInput(this.newDueAt);
-    if (due) body['due_at'] = due;
-    if (this.newType === 'phone_call') body['direction'] = this.newDirection;
-
-    let create = this.entityService.create(ACTIVITY_ENTITY, body);
-    if (this.newType === 'meeting') {
-      // J7-T2: the online meeting first, so the activity carries its link.
-      const minutes = this.newMinutes && this.newMinutes > 0 ? this.newMinutes : DEFAULT_MEETING_MINUTES;
-      const request = meetingRequest(this.newProvider, subject, due, minutes);
-      if (!request) return;
-      create = this.meetings.create(request).pipe(
-        concatMap(meeting => this.entityService.create(ACTIVITY_ENTITY, { ...body, ...meetingFields(meeting, minutes) })),
-      );
-    }
-
-    this.saving.set(true);
-    this.errorMessage.set(null);
-    create.subscribe({
-      next: () => {
-        this.saving.set(false);
-        this.newSubject = '';
-        this.newDueAt = '';
-        this.load();
-      },
-      error: err => {
-        this.saving.set(false);
-        this.errorMessage.set(this.lang.errorText(err));
-      },
-    });
-  }
-
-  complete(row: ActivityRow): void {
-    if (row.status !== 'open' || this.busyId()) return;
-    this.busyId.set(row.id);
-    this.errorMessage.set(null);
-    this.entityService.update(
-      ACTIVITY_ENTITY,
-      row.id,
-      { status: 'completed', completed_at: new Date().toISOString() },
-      row.row_version,
-    ).subscribe({
-      next: () => {
-        this.busyId.set(null);
-        this.load();
-      },
-      error: err => {
-        this.busyId.set(null);
-        this.errorMessage.set(this.lang.errorText(err));
-      },
-    });
+  protected finish(row: Activity): void {
+    void this.work.run(this.activities.finish(row), this.lang.translate('activitiesPanel.finished', { subject: row.subject }));
   }
 }

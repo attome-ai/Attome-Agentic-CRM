@@ -117,6 +117,26 @@ describe('@attome/base/ui', () => {
     expect(first.querySelector('.who')?.textContent).toBe('Café Riyadh');
   });
 
+  it('sets rows in under the one they belong to, as long as they stand in that order', () => {
+    interface Line { name: string; depth: number }
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideAttomeI18n(), { provide: ATTOME_CONFIG, useValue: { apiUrl: '' } }] });
+    const fixture = TestBed.createComponent(DataTableComponent<Line>);
+    const columns: DataColumn<Line>[] = [{ key: 'name', label: 'Account', indent: line => line.depth }];
+    const rows = [{ name: 'Revenue', depth: 0 }, { name: 'Services', depth: 1 }, { name: 'Repairs', depth: 2 }];
+    for (const [name, value] of Object.entries({ label: 'Accounts', columns, rows, searchFrom: 0 })) fixture.componentRef.setInput(name, value);
+    const page = fixture.nativeElement as HTMLElement;
+    const setIn = () => { fixture.detectChanges(); return [...page.querySelectorAll<HTMLElement>('tbody .cell-body')].map(cell => cell.style.paddingInlineStart); };
+    expect(setIn()).toEqual(['', '1.25rem', '2.5rem']);
+    const search = page.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'r';
+    search.dispatchEvent(new Event('input'));
+    expect(setIn().every(padding => padding === '')).toBe(true);
+    search.value = '';
+    search.dispatchEvent(new Event('input'));
+    page.querySelector<HTMLButtonElement>('thead button')!.click();
+    expect(setIn()).toEqual(['', '', '']);
+  });
+
   it('never shows an error as an empty list: it says so and tries again', () => {
     const { fixture, host, el, click } = setUp();
     host.error.set('The server is busy.');

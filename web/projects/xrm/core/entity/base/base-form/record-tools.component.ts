@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
-import { TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
+import { LangService, TranslatePipe } from '@attome/base';
 import { MenuComponent } from '@attome/base/ui';
 import type { FieldSchema } from '@attome/xrm';
 import { AccessService } from '@attome/xrm/core/access/data';
+import { FavouritesService, type Kept } from '@attome/xrm/core/entity/data';
 import { ActionItemsComponent, AssignRecordsComponent, type Outcome } from '@attome/xrm/core/entity/kit';
 import { FollowButtonComponent } from '../../follow-button/follow-button.component';
 import { RecordCodeComponent } from '../../record-code/record-code.component';
@@ -29,6 +30,9 @@ type Dialog = 'remind' | 'code' | 'template' | 'assign';
     <base-menu icon="las la-ellipsis-h" iconOnly testId="record-more" [label]="'xrmForm.moreActions' | translate" (opened)="opened.set(true); actions.load()">
       <ng-content />
       @if (opened()) { <xrm-follow-button [entity]="entity()" [recordId]="recordId()" (said)="said.emit($event)" /> }
+      <button type="button" role="menuitem" data-testid="record-favourite" (click)="keep()">
+        <i class="las la-star" aria-hidden="true"></i>{{ (kept() ? 'shell.dropFavourite' : 'shell.keepFavourite') | translate }}
+      </button>
       <button type="button" role="menuitem" data-testid="record-remind" (click)="show('remind')">
         <i class="las la-clock" aria-hidden="true"></i>{{ 'reminders.remindMe' | translate }}
       </button>
@@ -76,6 +80,9 @@ type Dialog = 'remind' | 'code' | 'template' | 'assign';
 })
 export class RecordToolsComponent {
   private readonly access = inject(AccessService);
+  private readonly favourites = inject(FavouritesService);
+  private readonly lang = inject(LangService);
+  private readonly left = inject(DestroyRef);
 
   readonly entity = input.required<string>();
   readonly recordId = input.required<string>();
@@ -97,12 +104,20 @@ export class RecordToolsComponent {
   protected readonly opened = signal(false);
   protected readonly administrator = signal(false);
   protected readonly ids = computed(() => [this.recordId()]);
+  private readonly self = computed((): Kept => ({ kind: 'record', entity: this.entity(), ref: this.recordId() }));
+  protected readonly kept = computed(() => !!this.favourites.holding(this.self()));
   protected readonly dialog = signal<Dialog | null>(null);
   /** The dialogs opened so far: they stay on the page, so that closing one gives the keyboard back to the menu. */
   protected readonly used = signal<ReadonlySet<Dialog>>(new Set());
 
   constructor() {
     this.access.ready().subscribe(() => this.administrator.set(this.access.hasPrivilege('system.admin')));
+  }
+
+  protected async keep(): Promise<void> {
+    this.said.emit(null);
+    const kept = await this.favourites.toggle(this.self(), null);
+    if (kept !== null && !this.left.destroyed) this.said.emit({ tone: 'good', text: this.lang.translate(kept ? 'shell.favouriteAdded' : 'shell.favouriteGone') });
   }
 
   protected show(dialog: Dialog): void {

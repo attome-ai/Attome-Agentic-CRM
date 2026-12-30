@@ -214,7 +214,7 @@ export class EntityService {
   create(
     entityName: string,
     data: Record<string, unknown>,
-    options: { duplicateReason?: string } = {},
+    options: { duplicateReason?: string; idempotencyKey?: string } = {},
   ): Observable<EntityRecordResponse> {
     return this.sdk.post<EntityRecordResponse>(`/api/v1/${entityName}`, { body: data }, options);
   }
@@ -224,7 +224,7 @@ export class EntityService {
     id: string,
     patch: Record<string, unknown>,
     rowVersion?: number,
-    options: { duplicateReason?: string; mergeAttributes?: boolean } = {},
+    options: { duplicateReason?: string; mergeAttributes?: boolean; idempotencyKey?: string } = {},
   ): Observable<EntityRecordResponse> {
     return this.sdk.patch<EntityRecordResponse>(`/api/v1/${entityName}/${id}`, { body: patch, ifMatch: rowVersion }, options);
   }

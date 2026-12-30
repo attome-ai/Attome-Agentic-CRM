@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Every link of the app leads to a page. Reads the route tables (with the
 // TypeScript parser, so a route counts wherever it is nested) and then every
-// address that starts with `/xrm/` in the web app, the server and the packs'
-// menus: a link whose address no route answers is listed with its file and
-// line. A record type's own address (`/xrm/entity/{type}`, with `/list`,
-// `/form` or a record's id after it) is answered by the record router.
+// address that starts with `/xrm/` in the web app, the server, the packs'
+// menus, the guides and the browser tests: a link whose address no route
+// answers is listed with its file and line. A record type's own address
+// (`/xrm/entity/{type}`, with `/list`, `/form` or a record's id after it) is
+// answered by the record router.
 //
 //   node scripts/check-links.mjs           check
 //   node scripts/check-links.mjs --routes  print every address there is
@@ -146,6 +147,16 @@ for (const root of ['packs', 'changesets']) {
     const text = readFileSync(file, 'utf8');
     for (const m of text.matchAll(/"(\/xrm\/[^"\s]*)"/g)) check(file, text, m.index, m[1].replace(/\{[^}]*\}/g, ':p'));
   }
+}
+
+for (const file of files(join(repo, 'docs'), name => name.endsWith('.md'))) {
+  const text = readFileSync(file, 'utf8');
+  for (const m of text.matchAll(/(?<![\w/.])(\/xrm\/[\w\-/:{}<>?=&]*)/g)) check(file, text, m.index, m[1].replace(/\{[^}]*\}|<[^>]*>/g, ':p'));
+}
+
+for (const file of ['e2e', join('e2e', 'tests')].flatMap(dir => files(join(repo, dir), name => name.endsWith('.ts')))) {
+  const text = code(readFileSync(file, 'utf8'));
+  for (const m of text.matchAll(/['"`](\/xrm\/[^'"`\s]*)['"`]/g)) check(file, text, m.index, m[1].replace(/\$\{[^}]*\}/g, ':p').replace(/(?<=\/)$/, tail(text, m.index + m[0].length)));
 }
 
 if (wrong.length) {

@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { ApiError, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalFormat, TranslatePipe, absentAs } from '@attome/base';
 import type { PageDoc } from '@attome/xrm/core/page-runtime';
-import { catchError, of } from 'rxjs';
 
 import { type Entered, PortalFieldComponent, isBlank, valueFor } from './portal-field.component';
 import { PortalPageData, inWords } from './portal-page-data';
@@ -50,7 +49,7 @@ export function formFields(view: PortalEntityView | null, wanted: readonly strin
         <h2>{{ 'xrmForm.newOf' | translate: { name: title() } }}</h2>
         <div class="form-row-2">
           @for (field of fields(); track field.name) {
-            <xrm-portal-field [field]="field" [inputId]="'pcf-' + field.name" [records]="choices()[field.name] ?? []"
+            <xrm-portal-field [field]="field" [inputId]="'pcf-' + field.name" [records]="choices()[field.name] ?? []" [failed]="unread().has(field.name)" (retry)="readChoices(field)"
                               [value]="values()[field.name] ?? ''" (valueChange)="set(field.name, $event)" />
           }
         </div>
@@ -77,6 +76,8 @@ export class PortalCreateFormComponent {
   protected readonly title = computed(() => this.view()?.label || inWords(this.target().entity));
   readonly values = signal<Readonly<Record<string, Entered>>>({});
   protected readonly choices = signal<Readonly<Record<string, { id: string; name: string }[]>>>({});
+  /** The fields whose choices could not be read. */
+  protected readonly unread = signal<ReadonlySet<string>>(new Set());
   protected readonly ready = computed(() => this.fields().every(f => !f.required || !isBlank(this.values()[f.name])));
   protected readonly busy = signal(false);
   protected readonly done = signal(false);
@@ -95,14 +96,20 @@ export class PortalCreateFormComponent {
     this.data.view(entity).subscribe({
       next: view => {
         this.view.set(view);
-        for (const { name, lookup_entity } of formFields(view, this.target().fields)) {
-          if (lookup_entity) {
-            this.data.choices(lookup_entity).pipe(catchError(() => of([]))).subscribe(records => this.choices.update(all => ({ ...all, [name]: records })));
-          }
-        }
+        formFields(view, this.target().fields).forEach(field => this.readChoices(field));
       },
       // Not the user's to create here: the form stays away.
       error: () => this.view.set(null),
+    });
+  }
+
+  /** The records a link may name; none of a type this person may not read. */
+  protected readChoices({ name, lookup_entity }: PortalField): void {
+    if (!lookup_entity) return;
+    this.unread.update(names => new Set([...names].filter(one => one !== name)));
+    this.data.choices(lookup_entity).pipe(absentAs([])).subscribe({
+      next: records => this.choices.update(all => ({ ...all, [name]: records })),
+      error: () => this.unread.update(names => new Set([...names, name])),
     });
   }
 

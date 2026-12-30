@@ -76,7 +76,7 @@ every key.
   last change back. See [promotion](../promotion.md).
   `--only <entity,...>` promotes those entities with their fields, the entities their lookups need,
   and their queries, views and relationships, and leaves everything else on the target alone.
-  On the target, **Admin → Environments** (`/xrm/admin/environments`) shows what was promoted in (the
+  On the target, **Administration > Environments** (`/xrm/admin/environments`) shows what was promoted in (the
   changeset ledger), what waits for approval, and, from changeset files you choose, what
   they would create, change, retire or be blocked by there, without applying anything.
 - **Applying an upgrade**: from the installed binary, `attome upgrade apply --manifest <file>
@@ -143,8 +143,8 @@ SendGrid are not received yet.
   restores exactly from its file. Only deleted records outside a legal hold are archived.
 - **Legal holds** stop deletion, purge and retention for the records they cover, and ask people by email
   to keep what they have about the matter ([guide](../legal-holds.md)).
-- **Audit**: every change is in the hash-chained audit log; search it from the audit screen, and
-  `attome verify-audit-chain` checks the chain.
+- **Audit**: every change is in the hash-chained audit log; search it under *Audit search*
+  (`/xrm/admin/audit/search`), and `attome verify-audit-chain` checks the chain.
 - **Personal data requests** (`/api/v1/admin/dsr`): a person asks to see, take along, correct, limit or
   erase their data. Attome finds the records, and each request has its legal deadline
   ([guide](../personal-data-requests.md)).

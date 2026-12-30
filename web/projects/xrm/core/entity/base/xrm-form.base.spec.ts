@@ -940,6 +940,14 @@ describe('EngineFormBase — delete (AC5-T5)', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('says so when it cannot tell what goes along', async () => {
+    const c = form(['delete']);
+    svc['deleteImpact'].mockReturnValue(throwError(() => ({ kind: 'internal' })));
+    dialogs.confirm.mockResolvedValue(false);
+    await c.remove();
+    expect(dialogs.confirm).toHaveBeenCalledWith(expect.objectContaining({ message: 'xrmForm.deleteConfirm recordList.delete.unchecked' }));
+  });
+
   it('stops when other records still point at it, and asks a reason when one is required', async () => {
     const c = form(['delete']);
     svc['deleteImpact'].mockReturnValue(of(impact({ blocked_by: [{ entity: 'order', field: 'contact_ref', count: 2 }] })));

@@ -18,8 +18,8 @@ const ICONS: Record<Tone, string> = {
  */
 export function statusTone(state: string | null | undefined): Tone {
   const word = (state ?? '').toLowerCase().replace(/[\s-]+/g, '_');
-  if (/^(active|enabled|on|ok|healthy|ready|done|completed?|paid|approved|accepted|won|published|verified|passed|pass|succeeded|success|delivered|resolved|signed|live|up|granted|met|applied|connected|valid|good|current|available|fresh|fulfilled|kept|cleared|on_track)$/.test(word)) return 'good';
-  if (/^(failed|failure|error|errored|overdue|past_due|rejected|declined|denied|lost|breached|critical|down|blocked|expired|revoked|broken|dead|unhealthy|invalid|cancelled|canceled|danger|unavailable|exhausted|over|off_track|invalidated|missed)$/.test(word)) return 'danger';
+  if (/^(active|enabled|on|ok|healthy|ready|done|completed?|paid|approved|accepted|won|published|verified|passed|pass|succeeded|success|delivered|resolved|signed|live|up|granted|met|applied|connected|valid|good|current|available|fresh|fulfilled|kept|cleared|on_track|opened|clicked)$/.test(word)) return 'good';
+  if (/^(failed|failure|error|errored|overdue|past_due|rejected|declined|denied|lost|breached|critical|down|blocked|expired|revoked|broken|dead|unhealthy|invalid|cancelled|canceled|danger|unavailable|exhausted|over|off_track|invalidated|missed|bounced|suppressed)$/.test(word)) return 'danger';
   if (/^(warning|warn|due_soon|at_risk|degraded|pending|waiting|paused|on_hold|hold|held|stale|needs_review|review|partial|partially_paid|draining|expiring|escalated|late|high|waiting_on_customer|awaiting_approval|pending_approval|approval_pending|half_open|stopping|retrying)$/.test(word)) return 'warning';
   if (/^(sent|open|new|in_progress|running|processing|scheduled|submitted|queued|planned|started|issued|in_transit|out_for_delivery|assigned|qualified|executing|publishing|sending|syncing|fulfilling|in_review|under_review|investigating|monitoring)$/.test(word)) return 'info';
   return 'neutral';

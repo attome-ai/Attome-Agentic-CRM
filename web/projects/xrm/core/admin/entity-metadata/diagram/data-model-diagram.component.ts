@@ -164,7 +164,7 @@ export class DataModelDiagramComponent {
     });
     this.admin.listRelationships().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: list => this.relationships.set(list),
-      error: () => this.relationships.set([]),
+      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
     });
   }
 

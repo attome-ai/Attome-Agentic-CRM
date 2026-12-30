@@ -1,5 +1,6 @@
-import { NgComponentOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, Type, computed, effect, input, signal, untracked } from '@angular/core';
+import { DOCUMENT, NgComponentOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, Type, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { UnsavedWork } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
 import type { RecordTabId, XrmFormTabDef } from '@attome/xrm/core/entity/data';
 
@@ -26,7 +27,7 @@ const PANELS: Readonly<Record<RecordTabId, () => Promise<Type<unknown>>>> = {
   nurture:        () => import('@attome/xrm/marketing/nurture').then(m => m.NurtureHistoryPanelComponent),
 };
 
-/** What only reads the record is asked for again each time, since the record may have changed; the rest keeps what was typed. */
+/** What mostly reads the record is asked for again each time, since the record may have changed; the rest keeps what was typed. */
 const READ_ANEW: ReadonlySet<string> = new Set(['timeline', 'history', 'approvals', 'sharing', 'consent', 'fulfilment']);
 
 /**
@@ -70,17 +71,29 @@ export class RecordTabPanelsComponent {
   readonly found = signal<ReadonlyMap<string, Type<unknown>>>(new Map());
   readonly failed = signal<ReadonlySet<string>>(new Set());
   private readonly opened = signal<ReadonlySet<string>>(new Set());
+  /** The tabs of `READ_ANEW` that were left with something half-written in them: they stay as they are. */
+  private readonly kept = signal<ReadonlySet<string>>(new Set());
+  private readonly document = inject(DOCUMENT);
+  private readonly unsaved = inject(UnsavedWork);
 
   /** The panels to draw. Each belongs to one record: what was typed or said on it does not go along to the next one. */
   protected readonly drawn = computed(() => {
     const [active, record] = [this.activeTab(), this.recordId()];
     if (!record) return [];
     return this.tabs().map(({ id }) => id)
-      .filter(id => id in PANELS && this.opened().has(id) && (id === active || !READ_ANEW.has(id)))
+      .filter(id => id in PANELS && this.opened().has(id) && (id === active || !READ_ANEW.has(id) || this.kept().has(id)))
       .map(tab => ({ tab, key: `${tab}:${record}` }));
   });
 
   constructor() {
+    // Runs before the panels are drawn anew, so the one that is left is still there to be asked.
+    effect(() => {
+      this.activeTab();
+      untracked(() => this.kept.set(new Set([...READ_ANEW].filter(tab => {
+        const panel = this.document.getElementById(`${this.idPrefix()}-panel-${tab}`);
+        return !!panel && this.unsaved.any(panel);
+      }))));
+    });
     effect(() => {
       const tab = this.activeTab();
       if (!this.recordId() || !(tab in PANELS)) return;

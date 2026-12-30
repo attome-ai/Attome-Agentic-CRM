@@ -19,7 +19,7 @@ import { RecordSearch } from './record-search';
   imports: [ComboComponent, TranslatePipe],
   providers: [choosesValue(() => RecordPickerComponent)],
   template: `
-    <base-combo remote [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="name()" [loading]="loading()"
+    <base-combo remote [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="name()" [loading]="loading()" [failed]="failed()" (retry)="look(words())"
                 [disabled]="isDisabled()" [required]="required()" [adds]="adds()" [invalid]="invalid()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
                 [placeholder]="placeholder() || ((entity() === person ? 'pickers.person' : 'pickers.record') | translate)"
                 (searched)="look($event)" (chosen)="chosen.emit($event)" />
@@ -48,6 +48,8 @@ export class RecordPickerComponent extends ChoosesValue {
 
   readonly options = signal<ComboOption[]>([]);
   readonly loading = signal(false);
+  protected readonly failed = signal(false);
+  protected readonly words = signal('');
   /** The chosen record's name, when the list does not hold it. */
   readonly name = computed(() => {
     const id = this.value();
@@ -59,15 +61,17 @@ export class RecordPickerComponent extends ChoosesValue {
     super();
     this.asked.pipe(
       debounceTime(200),
-      switchMap(text => (this.find()?.(text) ?? this.records.find(this.entity(), text, this.only())).pipe(catchError(() => of<ComboOption[]>([])))),
+      switchMap(text => (this.find()?.(text) ?? this.records.find(this.entity(), text, this.only())).pipe(catchError(() => of(null)))),
       takeUntilDestroyed(inject(DestroyRef)),
     ).subscribe(options => {
-      this.options.set(options);
+      this.options.set(options ?? []);
+      this.failed.set(!options);
       this.loading.set(false);
     });
   }
 
   look(text: string): void {
+    this.words.set(text);
     this.loading.set(true);
     this.options.set([]);
     this.asked.next(text.trim());

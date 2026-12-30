@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, booleanAttribute, computed, effect, inject, input, model, output, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
 import { ChoosesValue, ComboComponent, ComboOption, choosesValue } from '@attome/base/ui';
 import type { FieldSchema } from '@attome/xrm';
@@ -19,7 +20,7 @@ import { Subscription } from 'rxjs';
   imports: [ComboComponent, TranslatePipe],
   providers: [choosesValue(() => TypePickerComponent)],
   template: `
-    <base-combo [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="value()" [loading]="loading()"
+    <base-combo [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="value()" [loading]="loading()" [failed]="failed()" (retry)="turn.set(turn() + 1)"
                 [disabled]="isDisabled()" [required]="required()" [adds]="adds()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
                 [placeholder]="placeholder() || ('pickers.type' | translate)" (chosen)="chosen.emit($event)" />
   `,
@@ -42,6 +43,8 @@ export class TypePickerComponent extends ChoosesValue {
   readonly chosen = output<ComboOption | null>();
 
   readonly loading = signal(true);
+  protected readonly failed = signal(false);
+  protected readonly turn = signal(0);
   private readonly types = signal<{ id: string; name: string; label: string }[]>([]);
   readonly options = computed<ComboOption[]>(() => {
     const only = this.only();
@@ -60,13 +63,15 @@ export class TypePickerComponent extends ChoosesValue {
     super();
     effect(onCleanup => {
       this.lang.current();
+      this.turn();
+      const done = (failed: boolean): void => { this.loading.set(false); this.failed.set(failed); };
       const request = this.admin.listEntities().subscribe({
         next: all => {
           this.types.set(all.map(e => ({ id: e.id, name: e.logicalname, label: e.name || e.logicalname }))
             .sort((a, b) => a.label.localeCompare(b.label)));
-          this.loading.set(false);
+          done(false);
         },
-        error: (_: ApiError) => this.loading.set(false),
+        error: () => done(true),
       });
       onCleanup(() => request.unsubscribe());
     });
@@ -120,7 +125,7 @@ export class TypesPickerComponent {
   imports: [ComboComponent, TranslatePipe],
   providers: [choosesValue(() => FieldPickerComponent)],
   template: `
-    <base-combo [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="value()" [loading]="loading()"
+    <base-combo [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="value()" [loading]="loading()" [failed]="failed()" (retry)="read(entity())"
                 [disabled]="isDisabled() || !entity()" [required]="required()" [adds]="adds()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
                 [placeholder]="placeholder() || ('pickers.field' | translate)" (chosen)="chosen.emit($event)" />
   `,
@@ -145,6 +150,7 @@ export class FieldPickerComponent extends ChoosesValue {
   readonly chosen = output<ComboOption | null>();
 
   readonly loading = signal(false);
+  protected readonly failed = signal(false);
   private readonly fields = signal<readonly FieldSchema[]>([]);
   private request: Subscription | null = null;
   readonly options = computed<ComboOption[]>(() => {
@@ -163,14 +169,15 @@ export class FieldPickerComponent extends ChoosesValue {
     });
   }
 
-  private read(entity: string | null | undefined): void {
+  protected read(entity: string | null | undefined): void {
     this.request?.unsubscribe();
     this.fields.set([]);
+    this.failed.set(false);
     if (!entity) return;
     this.loading.set(true);
     this.request = this.entities.getSchema(entity).subscribe({
       next: schema => { this.fields.set(schema.fields); this.loading.set(false); },
-      error: () => this.loading.set(false),
+      error: () => { this.loading.set(false); this.failed.set(true); },
     });
   }
 }
@@ -231,7 +238,7 @@ export class FieldsPickerComponent {
   imports: [ComboComponent, TranslatePipe],
   providers: [choosesValue(() => PrivilegePickerComponent)],
   template: `
-    <base-combo free [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="value() ? words.of(value()!) : ''" [loading]="loading()"
+    <base-combo free [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="value() ? words.of(value()!) : ''" [loading]="loading()" [failed]="failed()" (retry)="read()"
                 [disabled]="isDisabled()" [required]="required()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
                 [placeholder]="placeholder() || ('pickers.privilege' | translate)" (chosen)="chosen.emit($event)" />
   `,
@@ -250,6 +257,8 @@ export class PrivilegePickerComponent extends ChoosesValue {
   readonly chosen = output<ComboOption | null>();
 
   readonly loading = signal(true);
+  protected readonly failed = signal(false);
+  private readonly gone = inject(DestroyRef);
   private readonly all = signal<readonly { key: string; name: string }[]>([]);
   readonly options = computed<ComboOption[]>(() => {
     const locale = this.lang.intlLocale();
@@ -260,10 +269,15 @@ export class PrivilegePickerComponent extends ChoosesValue {
 
   constructor() {
     super();
-    const request = this.admin.listSidebarPrivileges().subscribe({
+    this.read();
+  }
+
+  protected read(): void {
+    this.loading.set(true);
+    this.failed.set(false);
+    this.admin.listSidebarPrivileges().pipe(takeUntilDestroyed(this.gone)).subscribe({
       next: all => { this.all.set(all); this.loading.set(false); },
-      error: () => this.loading.set(false),
+      error: (error: ApiError) => { this.loading.set(false); this.failed.set(error.kind !== 'forbidden'); },
     });
-    inject(DestroyRef).onDestroy(() => request.unsubscribe());
   }
 }

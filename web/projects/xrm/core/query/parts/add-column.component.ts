@@ -42,7 +42,7 @@ export function columnField(field: FieldSchema, link?: { name: string; label: st
       <div class="field">
         <span>{{ words }}</span>
         <div class="with-buttons">
-          <base-combo adds class="grow" [options]="options()" [loading]="loading()" [label]="words" testId="add-column"
+          <base-combo adds class="grow" [options]="options()" [loading]="loading()" [failed]="failed()" (retry)="again()" [label]="words" testId="add-column"
                       [placeholder]="'recordList.filter.field' | translate" (chosen)="take($event)" />
           @if (link()) {
             <button type="button" class="icon-btn" [attr.aria-label]="'ui.close' | translate" (click)="leave()"><i class="las la-times" aria-hidden="true"></i></button>
@@ -67,7 +67,8 @@ export class AddColumnComponent {
 
   protected readonly turn = signal(0);
   protected readonly loading = signal(false);
-  protected readonly link = signal<{ name: string; label: string } | null>(null);
+  protected readonly failed = signal(false);
+  protected readonly link = signal<{ name: string; label: string; entity: string } | null>(null);
   private readonly linked = signal<readonly FieldSchema[]>([]);
 
   private readonly offered = computed(() => {
@@ -102,14 +103,20 @@ export class AddColumnComponent {
     this.turn.update(turn => turn + 1);
   }
 
-  private open({ name, label }: ColumnField, entity: string): void {
-    this.link.set({ name, label });
+  protected again(): void {
+    const link = this.link();
+    if (link) this.open(link, link.entity);
+  }
+
+  private open({ name, label }: Pick<ColumnField, 'name' | 'label'>, entity: string): void {
+    this.link.set({ name, label, entity });
     this.linked.set([]);
+    this.failed.set(false);
     this.loading.set(true);
     this.turn.update(turn => turn + 1);
     this.entities.getSchema(entity).pipe(takeUntilDestroyed(this.destroyed)).subscribe({
       next: schema => { this.linked.set(schema.fields); this.loading.set(false); },
-      error: () => this.loading.set(false),
+      error: () => { this.loading.set(false); this.failed.set(true); },
     });
   }
 }

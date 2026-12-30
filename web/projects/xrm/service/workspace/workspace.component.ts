@@ -5,6 +5,7 @@ import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/
 import type { FieldSchema } from '@attome/xrm';
 import { entityFormRoute } from '@attome/xrm/core/entity/data';
 import { FieldValueComponent } from '@attome/xrm/core/entity/fields';
+import { answerTo } from '@attome/xrm/core/query/data';
 import { SlaBadgeComponent } from '@attome/xrm/service';
 import { ArticleSuggestComponent, caseQuery } from './article-suggest.component';
 import { CaseSummaryComponent } from './case-summary.component';
@@ -12,7 +13,7 @@ import { ComposerComponent, Draft } from './composer/composer.component';
 import { OfferToastComponent } from './offer-toast.component';
 import { PresenceComponent } from './presence.component';
 import { RecordViewersComponent } from './record-viewers.component';
-import { CaseView, ConversationSummary, QueueSummary, SessionTab, WorkItem, WorkspaceService, openSession, sessionKey } from './workspace.service';
+import { CaseView, SessionTab, WorkItem, WorkspaceService, openSession, sessionKey } from './workspace.service';
 
 const STORE = 'attome-service-workspace';
 
@@ -44,9 +45,12 @@ export class WorkspaceComponent {
 
   /** Null until they have been read. */
   readonly work = signal<WorkItem[] | null>(null);
-  readonly queues = signal<QueueSummary[] | null>(null);
-  readonly conversations = signal<ConversationSummary[] | null>(null);
   readonly workFailed = signal('');
+  private readonly turn = signal(1);
+  protected readonly talks = answerTo(() => this.turn(), () => this.svc.conversations());
+  protected readonly lines = answerTo(() => this.turn(), () => this.svc.queues());
+  readonly conversations = this.talks.value;
+  readonly queues = this.lines.value;
 
   readonly tabs = signal<SessionTab[]>(this.restore());
   /** The open tab's key; `null` is home. */
@@ -69,9 +73,9 @@ export class WorkspaceComponent {
 
   constructor() {
     this.readWork();
-    this.svc.conversations().subscribe({ next: found => this.conversations.set(found), error: () => this.conversations.set([]) });
-    this.svc.queues().subscribe({ next: found => this.queues.set(found), error: () => this.queues.set([]) });
   }
+
+  protected again(): void { this.turn.update(turn => turn + 1); }
 
   protected readWork(): void {
     this.workFailed.set('');

@@ -51,8 +51,8 @@ const asOptions = (columns: readonly { name: string; label: string }[]): ComboOp
       <!-- A fresh box for every other choice. -->
       @for (chosen of [from() + key()]; track chosen) {
         <div class="field"><label for="part-source">{{ 'pageDesigner.which.' + from() | translate }}</label>
-          <base-combo required inputId="part-source" testId="part-source" [options]="offered() ?? []" [loading]="!offered()" [value]="key() || null" [text]="name()" (chosen)="choose($event)" />
-          @if (sources.errorOf(from()); as words) { <span class="field-error">{{ words }}</span> }
+          <base-combo required inputId="part-source" testId="part-source" [options]="offered() ?? []" [loading]="!offered() && !sources.errorOf(from())"
+                      [failed]="sources.errorOf(from())" (retry)="sources.need(from())" [value]="key() || null" [text]="name()" (chosen)="choose($event)" />
         </div>
       }
       @if (linked().length || related()) {

@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { apiErrorOf } from '@attome/base';
 import { ModelService } from '@attome/xrm/model';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -45,14 +46,14 @@ describe('entity settings helpers (A31-T5)', () => {
 });
 
 describe('EntitySettingsComponent (A31-T5)', () => {
-  function setUp(opts: { retentionForbidden?: boolean; entity?: string } = {}) {
+  function setUp(opts: { retentionRefused?: number; entity?: string } = {}) {
     const saveDraft = vi.fn(() => of({ id: 's2', version_no: 1, content_hash: 'h2', issues: [] }));
     const publish = vi.fn(() => of({ id: 's2', version_no: 1 }));
     const getAllPages = vi.fn((url: string) => {
       if (url.includes('entity_settings')) return of([{ id: 's1', name: 'deal' }]);
       if (url.includes('retention')) {
-        return opts.retentionForbidden
-          ? throwError(() => ({ status: 403 }))
+        return opts.retentionRefused
+          ? throwError(() => apiErrorOf(opts.retentionRefused!, { error: 'x' }, null))
           : of([{ name: 'Old deals', entity_logicalname: 'deal', period_days: 365, action: 'purge', is_active: true }]);
       }
       return of([{ id: 'h1', entity_logicalname: 'deal', matter_reference: 'M-1' }]);
@@ -110,8 +111,17 @@ describe('EntitySettingsComponent (A31-T5)', () => {
   });
 
   it('opens the record type its address names, and says so when retention rules may not be seen', () => {
-    const { root } = setUp({ retentionForbidden: true, entity: 'deal' });
+    const { root } = setUp({ retentionRefused: 403, entity: 'deal' });
     expect(root.querySelector('[data-testid="settings-panel"]')).not.toBeNull();
     expect(root.querySelector('[data-retention-hidden]')).not.toBeNull();
+  });
+
+  it('claims nothing about its protection when that could not be read', () => {
+    const opts = { retentionRefused: 500, entity: 'deal' };
+    const { root, press } = setUp(opts);
+    expect(root.querySelector('[data-protection]')).toBeNull();
+    opts.retentionRefused = 0;
+    press(root.querySelector('[data-testid="try-again"]'));
+    expect(root.querySelector('[data-retention-rule]')).not.toBeNull();
   });
 });

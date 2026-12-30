@@ -47,7 +47,7 @@ interface Follower { widget: BoardWidget; fields: readonly WidgetField[]; field:
             @if (filter.kind === 'entity_lookup') {
               @for (chosen of [filter.of]; track chosen) {
                 <div class="field"><label [attr.for]="'filter-type-' + filter.id">{{ 'dashboardDesigner.recordOf' | translate }}</label>
-                  <base-combo required testId="filter-type" [inputId]="'filter-type-' + filter.id" [options]="design.sources.typeOptions() ?? []" [loading]="!design.sources.typeOptions()"
+                  <base-combo required testId="filter-type" [inputId]="'filter-type-' + filter.id" [options]="design.sources.typeOptions() ?? []" [loading]="design.sources.types.waiting()" [failed]="design.sources.types.error()" (retry)="design.sources.types.need()"
                               [value]="chosen || null" [text]="chosen && design.sources.typeLabel(chosen)" (chosen)="$event && ofType(filter, $event.value)" /></div>
               }
             }

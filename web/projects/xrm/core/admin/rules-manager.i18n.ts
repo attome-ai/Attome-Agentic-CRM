@@ -7,6 +7,7 @@ export const businessRulesEn = {
     title: 'Rules',
     lead: 'Hide or lock fields, ask for a value, show a message or set a value while a condition holds. A rule applies to every change, wherever it comes from.',
     add: 'New rule', search: 'Find a rule',
+    partsFailed: 'Record types or roles could not be loaded. They are missing below.',
     empty: 'No rules yet', emptyText: 'A rule says what a record may hold, and who may change it when.',
     columns: { name: 'Rule', type: 'Record type', everyType: 'Every record type', audience: 'For', effects: 'What it does', state: 'State', layer: 'Comes from' },
     state: { on: 'On', off: 'Off', nobody: 'For nobody', stopped: 'Stopped by an update', unreadable: 'Cannot be read' },
@@ -87,6 +88,7 @@ export const businessRulesAr: typeof businessRulesEn = {
   businessRules: {
     title: 'القواعد',
     lead: 'أخفِ الحقول أو اقفلها، أو اطلب قيمة، أو اعرض رسالة، أو عيّن قيمة ما دام شرط ما متحققًا. تنطبق القاعدة على كل تغيير أيًّا كان مصدره.',
+    partsFailed: 'تعذّر تحميل أنواع سجلات أو أدوار، فهي غير ظاهرة أدناه.',
     add: 'قاعدة جديدة', search: 'البحث عن قاعدة',
     empty: 'لا توجد قواعد بعد', emptyText: 'تحدد القاعدة ما يجوز أن يحتويه السجل، ومن يجوز له تغييره ومتى.',
     columns: { name: 'القاعدة', type: 'نوع السجل', everyType: 'كل أنواع السجلات', audience: 'لمن', effects: 'ما تفعله', state: 'الحالة', layer: 'المصدر' },

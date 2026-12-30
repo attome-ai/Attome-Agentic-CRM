@@ -24,6 +24,20 @@ describe('permission sets', () => {
     expect(flags.refresh).toHaveBeenCalled();
   });
 
+  it('do not claim to be switched off while nobody knows', async () => {
+    const { flags } = securityPage(ANSWERS);
+    flags.known.set(false);
+    const page = await openInTest(PermissionSetsComponent);
+    expect(page.has('[data-testid="message-loading"]')).toBe(true);
+    flags.problem.set({ kind: 'internal' });
+    await page.settle();
+    expect(page.has('[data-testid="message-error"]')).toBe(true);
+    expect(page.has('[data-turn-on]')).toBe(false);
+    flags.ensureLoaded.mockClear();
+    await page.press('[data-testid="try-again"]');
+    expect(flags.ensureLoaded).toHaveBeenCalledOnce();
+  });
+
   it('leave turning it on to whoever may', async () => {
     securityPage(ANSWERS, { holds: () => false });
     const page = await openInTest(PermissionSetsComponent);

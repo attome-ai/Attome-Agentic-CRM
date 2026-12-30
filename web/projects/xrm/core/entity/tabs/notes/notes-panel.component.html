@@ -10,12 +10,12 @@
   <base-message kind="error" [text]="message" (retry)="load()" />
 } @else if (notes(); as all) {
   @if (all.length) {
-    <ol class="np-list" data-testid="notes">
+    <ol #list class="np-list" data-testid="notes">
       @for (note of all; track note.id) {
         <li class="card np-note" data-testid="note" [attr.data-id]="note.id">
           <xrm-note-item [item]="note" [mayChange]="may('note', 'update')" [mayDelete]="may('note', 'delete')"
                          [editing]="editing() === note.id" [busy]="saving() === 'edit'" [progress]="progress()" [problem]="problemOf('edit')"
-                         (edit)="startEdit(note)" (cancelled)="editing.set(null)" (save)="change(note, $event)" (remove)="removeNote(note)"
+                         (edit)="startEdit(note)" (cancelled)="open(null, null)" (save)="change(note, $event)" (remove)="removeNote(note)"
                          (openFile)="openFile('note', note.id, $event)" (changed)="load()">
             @if (may('note_reply', 'create')) {
               <button type="button" class="btn-link" data-testid="note-reply" (click)="startReply(note)">{{ 'notes.reply' | translate }}</button>
@@ -27,7 +27,7 @@
                 <li data-testid="note-reply-item" [attr.data-id]="reply.id">
                   <xrm-note-item [item]="reply" [mayChange]="may('note_reply', 'update')" [mayDelete]="may('note_reply', 'delete')"
                                  [editing]="editing() === reply.id" [busy]="saving() === 'edit'" [progress]="progress()" [problem]="problemOf('edit')"
-                                 (edit)="startEdit(reply)" (cancelled)="editing.set(null)" (save)="change(reply, $event)" (remove)="removeReply(reply)"
+                                 (edit)="startEdit(reply)" (cancelled)="open(null, null)" (save)="change(reply, $event)" (remove)="removeReply(reply)"
                                  (openFile)="openReplyFile(reply, $event)" (changed)="load()" />
                 </li>
               }
@@ -35,7 +35,7 @@
                 <li>
                   <xrm-note-composer cancels testId="reply-text" [label]="'notes.writeReply' | translate" [action]="'notes.send' | translate"
                                      [busy]="saving() === 'reply'" [progress]="progress()" [problem]="problemOf('reply')"
-                                     (saved)="reply(note, $event)" (cancelled)="answering.set(null)" />
+                                     (saved)="reply(note, $event)" (cancelled)="open(null, null)" />
                 </li>
               }
             </ol>

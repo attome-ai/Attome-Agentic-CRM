@@ -8,6 +8,7 @@ import {
 } from '@attome/base';
 import { ModalComponent } from '@attome/base/ui';
 import { HOME_ROUTE, AppContextService, listedType, MenuService } from '@attome/xrm/core/admin/data';
+import { FavouritesService } from '@attome/xrm/core/entity/data';
 // B18-T10: loaded only by the header's `@defer` block.
 import { SyncProblemsComponent, SyncStatusComponent } from '@attome/xrm/offline';
 import { BottomBarComponent } from '../bottom-bar/bottom-bar.component';
@@ -15,7 +16,6 @@ import { ChangesetIndicatorComponent } from '../changeset-indicator/changeset-in
 import { CommandPaletteComponent } from '../command-palette/command-palette.component';
 import { CopilotLauncherComponent } from '../copilot-launcher/copilot-launcher.component';
 import { CreateMenuComponent } from '../create-menu/create-menu.component';
-import { FavouritesService } from '../favourites/favourites.service';
 import { FirstRunPromptComponent } from '../first-run-prompt/first-run-prompt.component';
 import { HelpMenuComponent } from '../help-menu/help-menu.component';
 import { ImpersonationBannerComponent } from '../impersonation-banner/impersonation-banner.component';

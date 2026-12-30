@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SdkService, LangService, UserPreferencesService } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SubscriptionTimelineComponent, TimelineRow, axis, place } from './subscription-timeline.component';
@@ -89,6 +89,13 @@ describe('SubscriptionTimelineComponent (F3-T14)', () => {
     expect(rowsEl.length).toBe(2);
     expect(rowsEl[0].querySelectorAll('.st-seg').length).toBe(2);
     expect(rowsEl[1].textContent).toContain('billingSubscriptionTimeline.notInForce');
+  });
+
+  it('does not draw a line without its history when that could not be read', () => {
+    entities.list.mockReturnValue(throwError(() => ({ kind: 'internal', status: 500 })));
+    const page = render().nativeElement as HTMLElement;
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain('failed');
+    expect(page.querySelector('[data-testid="st-row"]')).toBeNull();
   });
 
   it('mirrors_in_rtl', () => {

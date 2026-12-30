@@ -18,7 +18,7 @@ import { EntityNames } from '@attome/xrm/core/shipped-names';
     <section class="page-stack">
       <base-page-header [heading]="'queryPages.title' | translate" [lead]="'queryPages.lead' | translate">
         <a class="btn" routerLink="/xrm/admin/queries/new"><i class="las la-code" aria-hidden="true"></i>{{ 'queryPages.add' | translate }}</a>
-        <a class="btn-primary" routerLink="/xrm/admin/queries/builder"><i class="las la-plus" aria-hidden="true"></i>{{ 'queryPages.build' | translate }}</a>
+        @if (queries()?.length) { <a class="btn-primary" routerLink="/xrm/admin/queries/builder"><i class="las la-plus" aria-hidden="true"></i>{{ 'queryPages.build' | translate }}</a> }
       </base-page-header>
       @if (failed(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 

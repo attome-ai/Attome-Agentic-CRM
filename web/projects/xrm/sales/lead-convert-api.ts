@@ -16,10 +16,12 @@ export interface LeadConvertPreview {
   account_matches: DuplicateMatch[];
   contact_matches: DuplicateMatch[];
   hidden_matches: number;
+  /** The conversion this person can still undo. */
+  undoable: string | null;
 }
 
-/** A target's choice: `create`, `link` (to an existing record) or `skip` (not the account). */
-export type ConvertMode = 'create' | 'link' | 'skip';
+/** What a lead can turn into, in the order the records are made. */
+export type LeadTarget = 'account' | 'contact' | 'opportunity';
 
 /** The lead's state and version, read before a conversion or a disqualification. */
 export interface LeadHead {
@@ -27,6 +29,8 @@ export interface LeadHead {
   row_version: number;
   name: string;
   status: string | null;
+  /** The records it was turned into. */
+  became: Partial<Record<LeadTarget, string>>;
 }
 
 /** The reasons a disqualified lead may carry (crm pack 0005's lead lifecycle). */
@@ -34,9 +38,6 @@ export const DISQUALIFY_REASONS = [
   'no_budget', 'no_need', 'no_authority', 'bad_timing', 'competitor', 'unreachable', 'duplicate', 'other',
 ] as const;
 export type DisqualifyReason = (typeof DISQUALIFY_REASONS)[number];
-
-/** Each target entity's name field, to show a match by name. */
-const NAME_FIELD: Record<string, string> = { account: 'name', contact: 'full_name', lead: 'name' };
 
 function recordData(r: unknown): Record<string, unknown> {
   const data = (r as { data?: unknown } | null)?.data;
@@ -52,22 +53,14 @@ export class LeadConvertApiService {
     return this.sdk.get<{ id: string; row_version: number; data: unknown }>(`/api/v1/lead/${encodeURIComponent(id)}`).pipe(
       map(r => {
         const data = recordData(r);
+        const text = (field: string) => (typeof data[field] === 'string' && data[field] ? data[field] : undefined);
         return {
           id: r.id,
           row_version: Number(r.row_version ?? 0),
-          name: typeof data['name'] === 'string' ? data['name'] : r.id,
-          status: typeof data['lead_status'] === 'string' ? data['lead_status'] : null,
+          name: text('name') ?? r.id,
+          status: text('lead_status') ?? null,
+          became: { account: text('converted_account_ref'), contact: text('converted_contact_ref'), opportunity: text('converted_opportunity_ref') },
         };
-      }),
-    );
-  }
-
-  /** A match's display name; its id when the record has no name. */
-  matchName(entity: 'account' | 'contact', id: string): Observable<string> {
-    return this.sdk.get<{ data: unknown }>(`/api/v1/${entity}/${encodeURIComponent(id)}`).pipe(
-      map(r => {
-        const name = recordData(r)[NAME_FIELD[entity]];
-        return typeof name === 'string' && name.trim() ? name : id;
       }),
     );
   }

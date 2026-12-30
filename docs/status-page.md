@@ -40,11 +40,12 @@ Give the people who run incidents the Operations role. No AI action publishes: t
 
 Open **Operations, Incidents** (`/xrm/ops/incidents`).
 
-1. Create a draft: an English title (Arabic optional on the draft), the impact and the affected
-   components. A draft is seen only by `ops.read` holders and is not on the status bar.
-2. Publish updates. Each needs the text in English and in Arabic. The first update publishes the
-   incident; its stage (investigating, identified, monitoring, resolved) moves the incident, and
-   `note` adds text without moving it. Resolved closes the incident.
+1. **New incident** makes a draft: an English title (Arabic optional on the draft), the impact, what is
+   affected and who sees it. A draft is seen only by `ops.read` holders and is not on the status bar.
+2. **Publish update**. Each update needs the text in English and in Arabic. The first one publishes the
+   incident; its stage (Investigating, Cause found, Fixed being watched, Resolved) moves the incident,
+   and a note adds text without moving it. Resolved closes the incident; **Show what is over** lists it
+   again.
 3. A published update is never edited. To fix one, use **Correct** on it: that publishes a new
    update naming the one it corrects, shown right after it.
 
@@ -64,9 +65,9 @@ decide what users read.
 
 ## Planned maintenance
 
-Open **Operations, Maintenance** (`/xrm/ops/maintenance`). A window needs titles in both languages,
-a start in the future and an end after it; choose whether everyone or only operations sees it.
-Windows can be changed until they end and cancelled; each change is audited. The status bar
+Open **Operations, Maintenance** (`/xrm/ops/maintenance`) and choose **Plan maintenance**. A window
+needs titles in both languages, a start in the future and an end after it; choose whether everyone or
+only operations sees it. A window can be changed until it ends, or called off; each change is audited. The status bar
 announces a window from 24 hours before it starts. `GET /api/v1/ops/maintenance?from=&to=` lists the
 windows in a range (any signed-in user; internal windows for `ops.read`) and is what SLA reports
 leave out.

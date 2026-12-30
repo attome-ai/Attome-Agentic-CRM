@@ -1,13 +1,12 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@attome/base';
-import { EntityService } from '@attome/xrm/core/entity/data';
+import { EntityService, FavouritesService } from '@attome/xrm/core/entity/data';
 import { QueryService, GroupsSpec } from '@attome/xrm/core/query/data';
 import { WorkItem, WorkService } from '@attome/xrm/shell/my-work';
 import { Observable, of, throwError } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 import { menuProviders } from '../../../testing/menu';
-import { FavouritesService } from '../../favourites/favourites.service';
 import { HomeStartComponent } from './home-start.component';
 
 const work = (record_id: string, more: Partial<WorkItem> = {}): WorkItem =>

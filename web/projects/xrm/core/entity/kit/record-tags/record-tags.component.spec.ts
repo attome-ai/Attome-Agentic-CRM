@@ -36,6 +36,11 @@ describe('RecordTagsComponent (B4-T4)', () => {
     expect(chips[0].querySelector('a')?.getAttribute('href')).toBe('/xrm/tags/t1?name=VIP');
   });
 
+  it('shows nothing when the tags could not be read', () => {
+    api['get'].mockReturnValue(throwError(() => ({ kind: 'internal' })));
+    expect(render().el.querySelector('[data-testid="record-tags"]')).toBeNull();
+  });
+
   it('finds existing tags while typing, without those already on the record', () => {
     const { page } = render();
     page.type('g');

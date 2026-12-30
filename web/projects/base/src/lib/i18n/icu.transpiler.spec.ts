@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { TRANSLOCO_CONFIG, translocoConfig } from '@jsverse/transloco';
 import { describe, expect, it, vi } from 'vitest';
+import { UserPreferencesService } from '../user-preferences.service';
 import { IcuTranspiler, formatIcu } from './icu.transpiler';
 
 describe('formatIcu', () => {
@@ -58,6 +59,15 @@ describe('IcuTranspiler', () => {
       transpiler.transpile({ key: 'k', value, params, translation: {} });
     expect(translate('Hi {{name}}', { name: 'Ada' })).toBe('Hi Ada');
     expect(translate('{count, plural, one {# item} other {# items}}', { count: 2 })).toBe('2 items');
+  });
+
+  it('writes a count in the digits its reader chose', () => {
+    const transpiler = make();
+    transpiler.onLangChanged('ar');
+    const files = () => transpiler.transpile({ key: 'k', value: '{count, plural, few {# ملفات} other {# ملف}}', params: { count: 5 }, translation: {} });
+    expect(files()).toBe('5 ملفات');
+    TestBed.inject(UserPreferencesService).setDigits('arab');
+    expect(files()).toBe('٥ ملفات');
   });
 
   // The server's Content-Security-Policy forbids both, and a message that

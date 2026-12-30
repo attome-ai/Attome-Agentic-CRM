@@ -69,6 +69,18 @@ describe('relationship explorer (A7-T5)', () => {
     return { fixture, cmp: fixture.componentInstance, el: fixture.nativeElement as HTMLElement, post };
   }
 
+  it('does not say that nothing is connected when it could not read what may be', () => {
+    const post = vi.fn(() => of({ nodes: { items: [], total: 0, page: 1, page_size: 100 }, edges: [], truncated: false }));
+    TestBed.configureTestingModule({ providers: [...pageProviders({ post }), { provide: EntityService, useValue: { getSchema: () => throwError(() => ({ kind: 'internal', message: 'down' })) } }] });
+    const fixture = TestBed.createComponent(RelationshipExplorerComponent);
+    fixture.componentRef.setInput('entityName', 'contact');
+    fixture.componentRef.setInput('recordId', 'c1');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="message-error"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="message-empty"]')).toBeNull();
+  });
+
   // regression: connected records were codes ("lookup", "account_ref") and ids, and a many-to-many link showed nowhere on a record.
   it('lists names by type, the changeable links first', () => {
     const { el } = setUp();

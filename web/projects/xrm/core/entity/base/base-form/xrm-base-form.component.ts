@@ -21,7 +21,7 @@ import { PendingTimersComponent } from '../../pending-timers/pending-timers.comp
 import { PredictionBannerComponent } from '../../prediction-banner/prediction-banner.component';
 import { RecordChangedBannerComponent } from '../../record-changed-banner/record-changed-banner.component';
 import { RecordTabPanelsComponent } from '../../record-tabs/record-tab-panels.component';
-import { isCounted, tabCounts } from '../../record-tabs/tab-counts';
+import { changesCounts, isCounted, tabCounts } from '../../record-tabs/tab-counts';
 import { RecordAncestorsComponent } from '../../record-tree/record-ancestors.component';
 import { StageBarComponent } from '../../stage-bar/stage-bar.component';
 import { type BarStep, StepBarComponent } from '../../stage-bar/step-bar.component';
@@ -140,7 +140,7 @@ export class XrmBaseFormComponent {
   /** The tabs somebody has looked at. */
   protected readonly opened = signal<ReadonlySet<string>>(new Set());
 
-  /** How often a tab with a number was left: something may have been added there. */
+  /** How often a tab was left where something counted may have been added. */
   private readonly leftTabs = signal(0);
   /** How many activities, messages, files and notes there are, once the record shows. */
   protected readonly counts = answerTo(
@@ -244,7 +244,7 @@ export class XrmBaseFormComponent {
     effect(onCleanup => {
       const tab = this.form().activeTab();
       untracked(() => { if (!this.opened().has(tab)) this.opened.update(all => new Set(all).add(tab)); });
-      if (isCounted(tab)) onCleanup(() => this.leftTabs.update(times => times + 1));
+      if (changesCounts(tab)) onCleanup(() => this.leftTabs.update(times => times + 1));
     });
     // Another record starts without the last one's message. A new one that is saved now stays the same record.
     let shown: string | null = null;

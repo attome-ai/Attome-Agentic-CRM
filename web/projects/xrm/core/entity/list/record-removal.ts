@@ -44,7 +44,8 @@ export class RecordRemoval {
     }
     const message = [
       this.counted('recordList.delete.ask', ids.length),
-      impact?.cascades.length ? this.lang.translate('recordList.delete.cascades', { details: await this.names.countedTypes(impact.cascades) }) : '',
+      !impact ? this.lang.translate('recordList.delete.unchecked')
+        : impact.cascades.length ? this.lang.translate('recordList.delete.cascades', { details: await this.names.countedTypes(impact.cascades) }) : '',
     ].filter(Boolean).join(' ');
     const title = this.counted('recordList.delete.title', ids.length);
     const confirmText = this.lang.translate('recordList.delete.go');

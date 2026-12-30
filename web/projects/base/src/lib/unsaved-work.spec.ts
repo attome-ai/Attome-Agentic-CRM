@@ -29,6 +29,14 @@ describe('UnsavedWork', () => {
     expect(closes()).toBe(false);
   });
 
+  it('tells where on the page it stands', () => {
+    const [editor, other] = [TestBed.createComponent(EditorComponent), TestBed.createComponent(EditorComponent)];
+    editor.componentInstance.typed.set(true);
+    const unsaved = TestBed.inject(UnsavedWork);
+    const inside = (part: typeof editor) => unsaved.any(part.nativeElement);
+    expect([unsaved.any(), inside(editor), inside(other)]).toEqual([true, true, false]);
+  });
+
   it('forgets a part of the page that is gone', () => {
     const editor = TestBed.createComponent(EditorComponent);
     editor.componentInstance.typed.set(true);

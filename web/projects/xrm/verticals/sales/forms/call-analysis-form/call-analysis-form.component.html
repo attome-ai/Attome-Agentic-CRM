@@ -1,4 +1,7 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="call-analysis">
+  <ng-template xrmTab="call">
+    @if (call(); as id) { <xrm-call-page [activityId]="id" /> }
+  </ng-template>
   <ng-template xrmTab="details">
     <xrm-form-section [form]="this" heading="xrmForm.tabs.details" [names]="['activity_id', 'transcript_version', 'status', 'analysed_at', 'model_id', 'staff_talk_share', 'longest_monologue_s', 'customer_longest_story_s', 'interruptions', 'staff_questions', 'customer_questions', 'staff_words_per_minute', 'opportunity_id', 'account_id', 'owner_user']" />
   </ng-template>

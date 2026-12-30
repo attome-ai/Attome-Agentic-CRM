@@ -88,6 +88,17 @@ describe('NotesPanelComponent', () => {
     }));
   });
 
+  it('shows the notes to somebody who may not read replies, but does not hide that replies are missing', () => {
+    const answer = (kind: string) => (entity: string) => (entity === 'note'
+      ? of({ data: [NOTE], meta: { total: 1, limit: 50, offset: 0 } }) : throwError(() => ({ kind, message: 'x' })));
+    entities.list.mockImplementation(answer('forbidden'));
+    expect(render().q('note')?.textContent).toContain('Document check');
+    entities.list.mockImplementation(answer('internal'));
+    const { el, q } = render();
+    expect(q('note')).toBeNull();
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
   it('saves a new note under its first words and empties the box', async () => {
     const { q, write, save } = render();
     write('note-text', '**Call** back tomorrow\nbefore noon');
@@ -185,6 +196,40 @@ describe('NotesPanelComponent', () => {
     await save('reply-text');
     expect(q('note-problem')?.textContent).toContain('words for the error');
     expect(q<HTMLTextAreaElement>('reply-text')!.value).toBe('A reply');
+  });
+
+  it('writes in one box of the list at a time, and asks before what is typed there goes', async () => {
+    const { fixture, panel, q, write } = render();
+    q('note-reply')!.click();
+    fixture.detectChanges();
+    write('reply-text', 'On its way');
+    // The box at the top stays, so writing there asks nothing.
+    write('note-text', 'Another matter');
+    // Pressed again: it is open already.
+    q('note-reply')!.click();
+    expect(dialog.confirm).not.toHaveBeenCalled();
+    dialog.confirm.mockResolvedValue(false);
+    panel.startEdit(panel.notes()![0]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect([q<HTMLTextAreaElement>('reply-text')?.value, !!q('note-edit-text')]).toEqual(['On its way', false]);
+    dialog.confirm.mockResolvedValue(true);
+    panel.startEdit(panel.notes()![0]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect([!!q('reply-text'), !!q('note-edit-text'), q<HTMLTextAreaElement>('note-text')!.value]).toEqual([false, true, 'Another matter']);
+    // A changed title is something typed too, and is gone once its writer agreed.
+    dialog.confirm.mockClear();
+    const title = () => q<HTMLInputElement>('note-title')!;
+    title().value = 'Papers';
+    title().dispatchEvent(new Event('input'));
+    q('note-cancel')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect([dialog.confirm.mock.calls.length, !!q('note-title')]).toEqual([1, false]);
+    panel.startEdit(panel.notes()![0]);
+    fixture.detectChanges();
+    expect(title().value).toBe('Document check');
   });
 
   it('deletes a note and a reply only after asking', async () => {

@@ -63,6 +63,16 @@ describe('WorkspaceComponent', () => {
     ]));
   });
 
+  it('says which part could not be read, and reads it again', () => {
+    svc.conversations.mockReturnValueOnce(throwError(() => ({ kind: 'internal', message: 'down' })));
+    const { el, all, fixture } = render();
+    expect(el.textContent).not.toContain('serviceWorkspace.noConversations');
+    expect(el.querySelectorAll('[data-testid="message-error"]')).toHaveLength(1);
+    el.querySelector<HTMLElement>('[data-testid="try-again"]')!.click();
+    fixture.detectChanges();
+    expect(all('ws-conversation')).toHaveLength(1);
+  });
+
   it('opens each case in its own tab and keeps what was written there', () => {
     const { el, all, click, fixture } = render();
     click('ws-work');

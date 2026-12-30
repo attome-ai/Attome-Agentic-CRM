@@ -81,11 +81,15 @@ export function choosesValue(type: () => unknown) {
             @if (option.note) { <span class="combo-note" dir="auto">{{ option.note }}</span> }
           </div>
         } @empty {
-          <p class="combo-none">{{ lang.translate(loading() ? 'ui.loading' : 'ui.nothingFound') }}</p>
+          <p class="combo-none">{{ loading() ? lang.translate('ui.loading') : failure() || lang.translate('ui.nothingFound') }}</p>
         }
         @if (found().length > drawn().length) { <p class="combo-none" data-more>{{ lang.translate('ui.keepTyping') }}</p> }
       }
     </div>
+    @if (failure() && !loading()) {
+      <p class="field-error" role="alert" data-testid="choices-failed">{{ failure() }}
+        <button type="button" class="btn-link" (click)="retry.emit()">{{ lang.translate('ui.tryAgain') }}</button></p>
+    }
   `,
 })
 export class ComboComponent extends ChoosesValue {
@@ -103,6 +107,10 @@ export class ComboComponent extends ChoosesValue {
   /** Each choice is added to something else; the field itself is empty again. */
   readonly adds = input(false, { transform: booleanAttribute });
   readonly loading = input(false);
+  /** The choices could not be fetched, and why when that is known: the field says so and offers to try again. */
+  readonly failed = input<string | boolean | null>(false);
+  protected readonly failure = computed(() => (this.failed() === true ? this.lang.translate('ui.choicesFailed') : this.failed() || ''));
+  readonly retry = output<void>();
   readonly placeholder = input('');
   /** The field's name when no `<label for>` names it. */
   readonly label = input('');

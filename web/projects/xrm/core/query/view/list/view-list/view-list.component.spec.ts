@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { DialogService } from '@attome/base/dialog';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { pageProviders } from '../../../../../testing/page-providers';
 import { ViewListComponent } from './view-list.component';
@@ -12,14 +12,15 @@ const view = (id: string, name: string, part: object = {}) => ({
 describe('ViewListComponent', () => {
   const remove = vi.fn(() => of(undefined));
   const confirm = vi.fn(async (_question: { message: string }) => true);
-  let uses = { dashboards: 0, sidebar_items: 0 };
+  let uses: { dashboards: number; sidebar_items: number } | null;
 
   beforeEach(() => { confirm.mockClear(); uses = { dashboards: 0, sidebar_items: 0 }; });
 
   async function open() {
     const get = vi.fn((path: string) => {
       if (path === '/api/v1/admin/views') return of([view('v1', 'Mine'), view('v2', 'All', { is_default: true, owner_layer: 'product', kind: 'kanban' })]);
-      return of(path.endsWith('/impact') ? { id: 'v1', name: 'Mine', ...uses } : []);
+      if (path.endsWith('/impact')) return uses ? of({ id: 'v1', name: 'Mine', ...uses }) : throwError(() => ({ kind: 'internal' }));
+      return of([]);
     });
     TestBed.configureTestingModule({
       imports: [ViewListComponent], providers: [...pageProviders({ get, getAllPages: get, delete: remove }), { provide: DialogService, useValue: { confirm } }],
@@ -45,5 +46,13 @@ describe('ViewListComponent', () => {
     expect(confirm.mock.calls[0][0].message).toBe('viewPages.usedText 2 1');
     expect(remove).toHaveBeenCalledWith('/api/v1/admin/views/v1');
     expect(el.textContent).not.toContain('Mine');
+  });
+
+  it('says so when it cannot tell where a view is used', async () => {
+    uses = null;
+    const { fixture, row } = await open();
+    row('Mine').querySelector<HTMLButtonElement>('.danger')!.click();
+    await fixture.whenStable();
+    expect(confirm.mock.calls[0][0].message).toBe('viewPages.usesUnknown');
   });
 });

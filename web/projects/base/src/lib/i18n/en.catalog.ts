@@ -52,7 +52,13 @@ export const en = {
   changeset_required:           'This change must be recorded in an open changeset. Open or pick a changeset, then try again.',
   changeset_ambiguous:          'You have more than one open changeset. Pick the one to record this change into, then try again.',
   changeset_not_open:           'The picked changeset is closed or no longer exists. Pick an open changeset, then try again.',
-  layer_mismatch:               'This item is owned by another layer and cannot be changed here. Change it in a changeset of the layer that owns it.',
+  changeset_empty:              'There is no change in this changeset yet, so it cannot be closed. Abandon it instead.',
+  changeset_not_empty:          'This changeset holds changes, so it cannot be abandoned. Undo them first, then close it.',
+  changeset_name_taken:         'There already is an open changeset with this name. Choose another name.',
+  layer_mismatch:               'This belongs to the platform or to a package, and can only be changed there.',
+  business_key_missing:         'This record type has no business key yet. Choose one first.',
+  business_key_duplicates:      'Some records have the same value here, so this cannot be the business key. Merge or change those records first.',
+  field_in_business_key:        'This field is part of the business key. Choose a business key without it first.',
   hard_delete_not_recordable:   'A permanent delete cannot be recorded in a changeset. Retire the item instead.',
     role_conflict: 'This would give one person two things that a rule keeps apart. See “Role conflicts”.',
     role_conflict_needs_approval: 'A rule asks for a second administrator here. Give the role to the person directly, so that it can be approved.',
@@ -60,13 +66,6 @@ export const en = {
     domain_taken: 'This domain already belongs to another sign-in provider.',
     provider_is_config_managed: 'This sign-in provider is set up in the configuration of the server and cannot be changed here.',
     robots_busy: 'Somebody else is saving this file right now. Try again in a moment.',
-  },
-  auth: {
-    back:       'Back',
-    signingIn:  'Signing in…',
-    signInWith: 'Sign in with',
-    or:         'or',
-    error:      'Sign-in failed. Please try again.',
   },
   forgotPassword: {
     back:      'Back to sign in',
@@ -77,7 +76,6 @@ export const en = {
     sending:   'Sending…',
     sentTitle: 'Check your inbox',
     sentBody:  'If an account exists for that email, a reset link is on its way.',
-    error:     'Something went wrong. Please try again.',
   },
   resetPassword: {
     back:          'Back to sign in',
@@ -96,7 +94,6 @@ export const en = {
     doneTitle:     'Password updated',
     doneBody:      'You can now sign in with your new password.',
     signInLink:    'Go to sign in',
-    error:         'Something went wrong. Please try again.',
   },
   verifyEmail: {
     back:        'Back to sign in',
@@ -168,6 +165,7 @@ export const en = {
     close: 'Close',
     search: 'Search',
     nothingFound: 'Nothing matches your search',
+    choicesFailed: 'The choices could not be loaded.',
     keepTyping: 'There are more. Type a few letters to find them.',
     clearSearch: 'Clear the search',
     actions: 'Actions',
@@ -244,5 +242,7 @@ export const en = {
     approving: 'Being approved',
     pending_review: 'Waiting for review',
     released: 'Released',
+    // What became of an email.
+    bounced: 'Came back', clicked: 'Link opened', opened: 'Opened', suppressed: 'Held back',
   },
 };

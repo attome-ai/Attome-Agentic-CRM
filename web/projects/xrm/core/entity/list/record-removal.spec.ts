@@ -15,6 +15,12 @@ describe('RecordRemoval', () => {
   const dialogs = { confirm: vi.fn(async (_ask: { message: string }) => true), prompt: vi.fn(async () => ' double entry ' as string | null), error: vi.fn(async (_say: { message: string }) => undefined) };
   let removal: RecordRemoval;
 
+  it('says so when it cannot tell what goes along', async () => {
+    entities.deleteImpact.mockReturnValueOnce(throwError(() => ({ kind: 'internal' })) as never);
+    await removal.remove('deal', ['d1']);
+    expect(dialogs.confirm.mock.calls[0][0].message).toContain('recordList.delete.unchecked');
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     Object.assign(impact, { blocked_by: [], cascades: [], reason_required: false });

@@ -1,9 +1,11 @@
 <div class="page-stack">
   <base-page-header [heading]="'approvalPolicies.title' | translate" [lead]="'approvalPolicies.lead' | translate">
     <a class="btn" routerLink="/xrm/admin/approvals">{{ 'approvalQueue.title' | translate }}</a>
-    <button type="button" class="btn-primary" data-testid="policy-new" (click)="edit(null)">
-      <i class="las la-plus" aria-hidden="true"></i>{{ 'approvalPolicies.add' | translate }}
-    </button>
+    @if (items().length) {
+      <button type="button" class="btn-primary" data-testid="policy-new" (click)="edit(null)">
+        <i class="las la-plus" aria-hidden="true"></i>{{ 'approvalPolicies.add' | translate }}
+      </button>
+    }
   </base-page-header>
 
   @if (failed(); as message) {
@@ -12,7 +14,7 @@
 
   <base-data-table [columns]="columns()" [rows]="items()" [loading]="loading()" [error]="error()" [label]="'approvalPolicies.title' | translate"
                    [emptyHeading]="'approvalPolicies.empty' | translate" [emptyText]="'approvalPolicies.emptyText' | translate" sort="what" (retry)="load()">
-    <button emptyAction type="button" class="btn-primary" (click)="edit(null)">{{ 'approvalPolicies.add' | translate }}</button>
+    <button emptyAction type="button" class="btn-primary" data-testid="policy-new" (click)="edit(null)">{{ 'approvalPolicies.add' | translate }}</button>
     <ng-template [baseCell]="items()" column="what" let-row>
       <button type="button" class="cell-link" (click)="edit(row)">{{ words.of(row.action_type) }}</button>
       <span class="cell-muted">{{ row.name }}</span>

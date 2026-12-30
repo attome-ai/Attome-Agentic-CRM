@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CLOCK } from '../../testing/clock';
@@ -87,5 +87,19 @@ describe('portal create form (AC11-T2)', () => {
     expect(created).toHaveBeenCalled();
     expect(root.querySelector('[role="status"]')).not.toBeNull();
     expect(control<HTMLInputElement>('customer_name').value).toBe('');
+  });
+
+  it('says so when the records to choose from could not be read, and reads them again', async () => {
+    const choices = vi.fn().mockReturnValueOnce(throwError(() => ({ kind: 'internal' }))).mockReturnValue(of([{ id: 'p1', name: 'Lamp' }]));
+    const view = { entity: 'deal', label: 'Deal', primary_name: null, can_create: true, fields: [field('product_ref', 'lookup', { lookup_entity: 'product', required: true })] };
+    TestBed.configureTestingModule({ providers: [...pageProviders({}), { provide: PortalPageData, useValue: { view: () => of(view), choices } }] });
+    const fixture = TestBed.createComponent(PortalCreateFormComponent);
+    fixture.componentRef.setInput('target', { entity: 'deal', fields: ['product_ref'] });
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    root.querySelector<HTMLElement>('[data-testid="choices-failed"] button')!.click();
+    await fixture.whenStable();
+    expect(root.querySelector('[data-testid="choices-failed"]')).toBeNull();
+    expect(root.querySelector('option:last-of-type')?.textContent).toBe('Lamp');
   });
 });

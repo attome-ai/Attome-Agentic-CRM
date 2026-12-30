@@ -18,7 +18,7 @@ import { APP_ICON } from './app-designer.component';
   template: `
     <section class="page-stack">
       <base-page-header [heading]="'appDesigner.title' | translate" [lead]="'appDesigner.lead' | translate">
-        <a class="btn-primary" data-testid="new-app" routerLink="/xrm/admin/apps/new/design"><i class="las la-plus" aria-hidden="true"></i>{{ 'appDesigner.new' | translate }}</a>
+        @if (apps()?.length) { <a class="btn-primary" data-testid="new-app" routerLink="/xrm/admin/apps/new/design"><i class="las la-plus" aria-hidden="true"></i>{{ 'appDesigner.new' | translate }}</a> }
       </base-page-header>
       @if (error(); as message) {
         <base-message kind="error" [text]="message" (retry)="load()" />
@@ -40,7 +40,7 @@ import { APP_ICON } from './app-designer.component';
         </ul>
         @if (!apps()!.length) {
           <base-message kind="empty" icon="las la-th-large" [heading]="'appDesigner.none' | translate" [text]="'appDesigner.noneText' | translate">
-            <a class="btn-primary" routerLink="/xrm/admin/apps/new/design">{{ 'appDesigner.new' | translate }}</a>
+            <a class="btn-primary" data-testid="new-app" routerLink="/xrm/admin/apps/new/design">{{ 'appDesigner.new' | translate }}</a>
           </base-message>
         }
       }

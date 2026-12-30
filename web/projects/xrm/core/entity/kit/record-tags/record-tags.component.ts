@@ -38,43 +38,45 @@ interface Page<T> { items: T[] }
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [PopoverComponent, RouterLink, TranslatePipe],
   template: `
-    <ul class="chip-list" data-testid="record-tags" [attr.aria-label]="'recordTags.label' | translate">
-      @for (tag of tags(); track tag.id) {
-        <li class="chip" data-testid="record-tag" [style.--tag]="tag.colour">
-          @if (tag.personal) { <i class="las la-lock" role="img" [attr.aria-label]="'recordTags.personal' | translate" [title]="'recordTags.personal' | translate"></i> }
-          <a [routerLink]="['/xrm/tags', tag.id]" [queryParams]="{ name: tag.name }">{{ tag.name }}</a>
-          <button type="button" class="chip-remove" [disabled]="busy()" [attr.aria-label]="'recordTags.remove' | translate: { tag: tag.name }" (click)="remove(tag)">
-            <i class="las la-times" aria-hidden="true"></i>
-          </button>
-        </li>
-      }
-      <li>
-        <base-popover #box icon="las la-tag" align="start" buttonClass="btn-text btn-sm" testId="record-tags-add"
-                      [iconOnly]="tags().length > 0" [label]="'recordTags.add' | translate">
-          <form class="field-stack" (submit)="$event.preventDefault(); $event.stopPropagation(); addTyped()">
-            <label class="field">
-              <span>{{ 'recordTags.find' | translate }}</span>
-              <input type="text" data-testid="record-tags-input" autocomplete="off" maxlength="80" [value]="typed()" (input)="type($any($event.target).value)" />
-            </label>
-            @if (suggestions().length) {
-              <ul class="chip-list">
-                @for (tag of suggestions(); track tag.id) {
-                  <li><button type="button" class="btn btn-sm" [disabled]="busy()" [attr.data-suggestion]="tag.id" (click)="add({ tag_id: tag.id })">
-                    @if (tag.personal) { <i class="las la-lock" aria-hidden="true"></i> }{{ tag.name }}
-                  </button></li>
-                }
-              </ul>
-            }
-            @if (typed().trim() && !known()) {
-              <label class="checkbox-row"><input type="checkbox" [checked]="personal()" (change)="personal.set($any($event.target).checked)" />{{ 'recordTags.personal' | translate }}</label>
-            }
-            <button type="submit" class="btn-primary" data-testid="record-tags-save" [disabled]="busy() || !typed().trim()">
-              {{ (known() ? 'recordTags.addNamed' : 'recordTags.create') | translate: { tag: typed().trim() } }}
+    @if (!unknown()) {
+      <ul class="chip-list" data-testid="record-tags" [attr.aria-label]="'recordTags.label' | translate">
+        @for (tag of tags(); track tag.id) {
+          <li class="chip" data-testid="record-tag" [style.--tag]="tag.colour">
+            @if (tag.personal) { <i class="las la-lock" role="img" [attr.aria-label]="'recordTags.personal' | translate" [title]="'recordTags.personal' | translate"></i> }
+            <a [routerLink]="['/xrm/tags', tag.id]" [queryParams]="{ name: tag.name }">{{ tag.name }}</a>
+            <button type="button" class="chip-remove" [disabled]="busy()" [attr.aria-label]="'recordTags.remove' | translate: { tag: tag.name }" (click)="remove(tag)">
+              <i class="las la-times" aria-hidden="true"></i>
             </button>
-          </form>
-        </base-popover>
-      </li>
-    </ul>
+          </li>
+        }
+        <li>
+          <base-popover #box icon="las la-tag" align="start" buttonClass="btn-text btn-sm" testId="record-tags-add"
+                        [iconOnly]="tags().length > 0" [label]="'recordTags.add' | translate">
+            <form class="field-stack" (submit)="$event.preventDefault(); $event.stopPropagation(); addTyped()">
+              <label class="field">
+                <span>{{ 'recordTags.find' | translate }}</span>
+                <input type="text" data-testid="record-tags-input" autocomplete="off" maxlength="80" [value]="typed()" (input)="type($any($event.target).value)" />
+              </label>
+              @if (suggestions().length) {
+                <ul class="chip-list">
+                  @for (tag of suggestions(); track tag.id) {
+                    <li><button type="button" class="btn btn-sm" [disabled]="busy()" [attr.data-suggestion]="tag.id" (click)="add({ tag_id: tag.id })">
+                      @if (tag.personal) { <i class="las la-lock" aria-hidden="true"></i> }{{ tag.name }}
+                    </button></li>
+                  }
+                </ul>
+              }
+              @if (typed().trim() && !known()) {
+                <label class="checkbox-row"><input type="checkbox" [checked]="personal()" (change)="personal.set($any($event.target).checked)" />{{ 'recordTags.personal' | translate }}</label>
+              }
+              <button type="submit" class="btn-primary" data-testid="record-tags-save" [disabled]="busy() || !typed().trim()">
+                {{ (known() ? 'recordTags.addNamed' : 'recordTags.create') | translate: { tag: typed().trim() } }}
+              </button>
+            </form>
+          </base-popover>
+        </li>
+      </ul>
+    }
     @if (error(); as message) { <p class="field-error" role="alert">{{ message }}</p> }
   `,
   styles: `
@@ -92,6 +94,8 @@ export class RecordTagsComponent {
   readonly recordId = input.required<string>();
 
   readonly tags = signal<RecordTag[]>([]);
+  /** The tags could not be read: then nothing is shown, rather than that there are none. */
+  protected readonly unknown = signal(false);
   readonly typed = signal('');
   readonly personal = signal(false);
   readonly error = signal<string | null>(null);
@@ -110,8 +114,8 @@ export class RecordTagsComponent {
   constructor() {
     effect(onCleanup => {
       const sub = this.sdk.get<Page<RecordTag>>(this.path()).subscribe({
-        next: page => this.tags.set(page.items),
-        error: () => this.tags.set([]),
+        next: page => { this.tags.set(page.items); this.unknown.set(false); },
+        error: () => this.unknown.set(true),
       });
       onCleanup(() => sub.unsubscribe());
     });

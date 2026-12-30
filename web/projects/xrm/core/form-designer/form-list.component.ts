@@ -17,12 +17,12 @@ import { ModelService, type ObjectSummary } from '@attome/xrm/model';
   template: `
     <section class="page-stack">
       <base-page-header [heading]="'formDesigner.list.title' | translate" [lead]="'formDesigner.list.lead' | translate">
-        <button type="button" class="btn btn-primary" data-testid="new-form" (click)="ask()"><i class="las la-plus" aria-hidden="true"></i>{{ 'formDesigner.list.new' | translate }}</button>
+        @if (forms()?.length) { <button type="button" class="btn btn-primary" data-testid="new-form" (click)="ask()"><i class="las la-plus" aria-hidden="true"></i>{{ 'formDesigner.list.new' | translate }}</button> }
       </base-page-header>
 
       <base-data-table [columns]="columns()" [rows]="forms()" [error]="error()" sort="entity" [label]="'formDesigner.list.title' | translate" testId="forms"
                        [emptyHeading]="'formDesigner.list.none' | translate" [emptyText]="'formDesigner.list.noneText' | translate" (retry)="load()">
-        <button emptyAction type="button" class="btn btn-primary" (click)="ask()">{{ 'formDesigner.list.new' | translate }}</button>
+        <button emptyAction type="button" class="btn btn-primary" data-testid="new-form" (click)="ask()">{{ 'formDesigner.list.new' | translate }}</button>
         <ng-template [baseRowActions]="forms()" let-row>
           <base-menu [label]="'ui.actions' | translate" icon="las la-ellipsis-h" iconOnly buttonClass="icon-btn">
             <a role="menuitem" [routerLink]="['/xrm/admin/forms', row.id, 'design']"><i class="las la-pen" aria-hidden="true"></i>{{ 'queryPages.open' | translate }}</a>

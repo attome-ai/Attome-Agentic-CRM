@@ -68,7 +68,7 @@ up with `pg_dump`).
 
 `attome drill recover` is part 1 of rebuilding a deployment on a new host: it never starts without a
 second person, either an approved disaster approval (`--approval-id <id> --base-url <url>
---api-key-file <file>`, the request made under **Ops → Recovery**) or, when the deployment cannot
+--api-key-file <file>`, the request made under **Operations, Recovery**, `/xrm/ops/recovery`) or, when the deployment cannot
 answer, two different people named with `--offline-two-person <name1>,<name2>`, both kept in the
 record. It loads the configuration with every secret resolved from the configured secret sources
 and key service (a failure names the placeholder, never a value), checks the SHA-256 of
@@ -164,8 +164,9 @@ bytes.
 `GET /api/v1/ops/drills` lists the runs (`?kind=` for one kind), `GET /api/v1/ops/drills/freshness`
 says whether each kind is fresh, stale, failed or never run, and
 `GET /api/v1/ops/drills/auditor-pack?from=&to=` (`ops.auditor.read`) downloads a period's evidence.
-The Recovery drills page shows the same, and agents read it through `ops.drill_freshness`,
-`ops.drill_evidence` and `ops.chaos_results`.
+**Operations, Drills** (`/xrm/ops/drills`) shows the same: what each kind of drill proves, when it last
+passed, when the next one is due, and every result with its checks, times and the key that signed it.
+Agents read it through `ops.drill_freshness`, `ops.drill_evidence` and `ops.chaos_results`.
 
 ## Key custody
 
@@ -182,8 +183,8 @@ The Recovery drills page shows the same, and agents read it through `ops.drill_f
 ## Schedules
 
 `/api/v1/ops/drill-schedules` holds each kind's cadence (weekly, monthly, quarterly) and whether it is
-on. A monthly restore drill and a monthly chaos drill are proposed and start off; an administrator
-turns them on, and the drill host asks `GET /api/v1/ops/drills/due` what to run.
+on. A monthly restore drill and a monthly chaos drill are proposed and start off; whoever holds
+`ops.drill.manage` turns them on and off on the Drills page, and the drill host asks `GET /api/v1/ops/drills/due` what to run.
 
 ## Before a release is tagged
 

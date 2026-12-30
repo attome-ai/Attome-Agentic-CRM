@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { ApiComponents, ApiError, DayPipe, LangService, SdkService, TranslatePipe } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity';
-import { catchError, forkJoin, map, of } from 'rxjs';
+import { type Observable, forkJoin, map, of, switchMap } from 'rxjs';
 
 type SubscriptionAsOf = ApiComponents['schemas']['SubscriptionAsOf'];
 
@@ -154,44 +154,39 @@ export class SubscriptionTimelineComponent {
 
   private load(id: string, asOf: string): void {
     this.error.set(null);
-    this.sdk.get<SubscriptionAsOf>(`/api/v1/billing/subscriptions/${encodeURIComponent(id)}`, { query: { as_of: asOf } })
-      .subscribe({
-        next: view => {
-          this.asOfLines.set(view.lines);
-          if (!view.lines.length) {
-            this.rows.set([]);
-            this.loaded.set(true);
-            return;
-          }
-          forkJoin(view.lines.map((line, i) => this.entities.list('subscription_segment', {
-            filters: [{ field: 'line_ref', op: 'eq', value: line.line_id }],
-            sorts: [{ field: 'valid_from', dir: 'asc' }],
-            limit: 200,
-          }).pipe(
-            map(res => ({
-              lineId: line.line_id,
-              label: `${this.lang.translate('billingSubscriptionTimeline.line')} ${i + 1}`,
-              segments: res.data
-                .map(s => s.data as Record<string, unknown>)
-                .filter(d => typeof d['valid_from'] === 'string')
-                .map(d => ({
-                  from: d['valid_from'] as string,
-                  to: typeof d['valid_to'] === 'string' ? d['valid_to'] : null,
-                  quantity: d['quantity'] == null ? null : Number(d['quantity']),
-                  unitPrice: d['unit_price'] == null ? null : Number(d['unit_price']),
-                  kind: typeof d['change_kind'] === 'string' ? d['change_kind'] : null,
-                })),
-            })),
-            catchError(() => of({ lineId: line.line_id, label: `${i + 1}`, segments: [] as TimelineSegment[] })),
-          ))).subscribe(rows => {
-            this.rows.set(rows);
-            this.loaded.set(true);
-          });
-        },
-        error: (e: ApiError) => {
-          this.loaded.set(true);
-          this.error.set(this.lang.errorText(e));
-        },
-      });
+    this.sdk.get<SubscriptionAsOf>(`/api/v1/billing/subscriptions/${encodeURIComponent(id)}`, { query: { as_of: asOf } }).pipe(
+      switchMap(({ lines }) => (lines.length ? forkJoin(lines.map((line, at) => this.row(line.line_id, at))) : of([])).pipe(map(rows => ({ lines, rows })))),
+    ).subscribe({
+      next: ({ lines, rows }) => {
+        this.asOfLines.set(lines);
+        this.rows.set(rows);
+        this.loaded.set(true);
+      },
+      error: (e: ApiError) => {
+        this.loaded.set(true);
+        this.error.set(this.lang.errorText(e));
+      },
+    });
+  }
+
+  private row(lineId: string, at: number): Observable<TimelineRow> {
+    return this.entities.list('subscription_segment', {
+      filters: [{ field: 'line_ref', op: 'eq', value: lineId }],
+      sorts: [{ field: 'valid_from', dir: 'asc' }],
+      limit: 200,
+    }).pipe(map(found => ({
+      lineId,
+      label: `${this.lang.translate('billingSubscriptionTimeline.line')} ${at + 1}`,
+      segments: found.data
+        .map(one => one.data as Record<string, unknown>)
+        .filter(one => typeof one['valid_from'] === 'string')
+        .map(one => ({
+          from: one['valid_from'] as string,
+          to: typeof one['valid_to'] === 'string' ? one['valid_to'] : null,
+          quantity: one['quantity'] == null ? null : Number(one['quantity']),
+          unitPrice: one['unit_price'] == null ? null : Number(one['unit_price']),
+          kind: typeof one['change_kind'] === 'string' ? one['change_kind'] : null,
+        })),
+    })));
   }
 }

@@ -70,16 +70,16 @@ describe('LangService', () => {
     await TestBed.inject(ApplicationInitStatus).donePromise;
     expect(lang.current()).toBe('ar');
     expect(TestBed.inject(TranslocoService).getTranslation('ar')).toBeTruthy();
-    expect(lang.translate('auth.back')).toBe('رجوع');
+    expect(lang.translate('ui.close')).toBe('إغلاق');
     expect(TestBed.inject(DOCUMENT).documentElement.dir).toBe('rtl');
   });
 
   it('English is registered synchronously — no await needed for an English session', () => {
     const lang = setUp();
-    expect(lang.translate('auth.back')).toBe('Back');
+    expect(lang.translate('ui.close')).toBe('Close');
     const settled = lang.set('en');
     expect(lang.current()).toBe('en');
-    expect(lang.translate('auth.back')).toBe('Back');
+    expect(lang.translate('ui.close')).toBe('Close');
     return settled;
   });
 
@@ -89,7 +89,7 @@ describe('LangService', () => {
     expect(Object.keys(transloco.getTranslation('ar') ?? {})).toEqual([]);
     await lang.set('ar');
     expect(lang.current()).toBe('ar');
-    expect(lang.translate('auth.back')).toBe('رجوع');
+    expect(lang.translate('ui.close')).toBe('إغلاق');
     // A second switch finds the catalog registered and applies synchronously.
     void lang.set('en');
     expect(lang.current()).toBe('en');
@@ -139,9 +139,9 @@ describe('LangService', () => {
 
   it('translate() resolves a catalog key in the active language', async () => {
     const lang = setUp();
-    expect(lang.translate('auth.back')).toBe('Back');
+    expect(lang.translate('ui.close')).toBe('Close');
     await lang.set('ar');
-    expect(lang.translate('auth.back')).toBe('رجوع');
+    expect(lang.translate('ui.close')).toBe('إغلاق');
   });
 
   it('translate() resolves an ICU plural with the given params', () => {
@@ -192,10 +192,10 @@ describe('LangService', () => {
         await lang.ready;
         expect(lang.current()).toBe('en');
 
-        arrive({ auth: { back: 'رجوع' } });
+        arrive({ ui: { close: 'إغلاق' } });
         await vi.advanceTimersByTimeAsync(0);
         expect(lang.current()).toBe('ar');
-        expect(lang.translate('auth.back')).toBe('رجوع');
+        expect(lang.translate('ui.close')).toBe('إغلاق');
       } finally {
         vi.useRealTimers();
       }
@@ -214,7 +214,7 @@ describe('LangService', () => {
         await lang.set('en');
         expect(lang.current()).toBe('en');
 
-        arrive({ auth: { back: 'رجوع' } });
+        arrive({ ui: { close: 'إغلاق' } });
         await vi.advanceTimersByTimeAsync(0);
         expect(lang.current()).toBe('en');
       } finally {
@@ -310,8 +310,8 @@ describe('LangService with more languages (B20-T1)', () => {
 
   const languages: LanguageDef[] = [
     ...DEFAULT_LANGUAGES,
-    { code: 'ar-SA', dir: 'rtl', intl: 'ar-SA', label: 'AR-SA', load: () => Promise.resolve({ auth: { back: 'عودة' } }) },
-    { code: 'fr', dir: 'ltr', intl: 'fr-FR', label: 'FR', load: () => Promise.resolve({ auth: { back: 'Retour' } }) },
+    { code: 'ar-SA', dir: 'rtl', intl: 'ar-SA', label: 'AR-SA', load: () => Promise.resolve({ ui: { close: 'أغلق' } }) },
+    { code: 'fr', dir: 'ltr', intl: 'fr-FR', label: 'FR', load: () => Promise.resolve({ ui: { close: 'Fermer' } }) },
   ];
 
   function setUp() {
@@ -337,7 +337,7 @@ describe('LangService with more languages (B20-T1)', () => {
     const english = lang.translate('dialog.cancel');
     await lang.set('fr');
     expect(lang.current()).toBe('fr');
-    expect(lang.translate('auth.back')).toBe('Retour');
+    expect(lang.translate('ui.close')).toBe('Fermer');
     expect(lang.translate('dialog.cancel')).toBe(english);
     expect(lang.isRtl()).toBe(false);
     expect(lang.intlLocale()).toBe('fr-FR');
@@ -349,7 +349,7 @@ describe('LangService with more languages (B20-T1)', () => {
   it('a regional language falls back to its base language before English', async () => {
     const lang = setUp();
     await lang.set('ar-SA');
-    expect(lang.translate('auth.back')).toBe('عودة');
+    expect(lang.translate('ui.close')).toBe('أغلق');
     expect(lang.translate('dialog.cancel')).toBe('إلغاء');
     expect(lang.isRtl()).toBe(true);
     expect(TestBed.inject(DOCUMENT).documentElement.dir).toBe('rtl');

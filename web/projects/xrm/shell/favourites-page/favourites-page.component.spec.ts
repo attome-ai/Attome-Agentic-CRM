@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import type { FavouriteList, RecentItem } from '@attome/xrm/shell';
-import { of } from 'rxjs';
+import type { FavouriteList, RecentItem } from '@attome/xrm/core/entity/data';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { testFavourites } from '../../testing/favourites';
 import { menuProviders } from '../../testing/menu';
@@ -48,5 +48,16 @@ describe('FavouritesPageComponent', () => {
 
   it('says how to keep something when nothing is kept', () => {
     expect(create([]).el.textContent).toContain('shell.noFavourites');
+  });
+
+  it('does not say that nothing is kept when it could not ask', () => {
+    const get = () => throwError(() => ({ kind: 'internal', message: 'down' }));
+    TestBed.configureTestingModule({ imports: [FavouritesPageComponent], providers: menuProviders(undefined, { get }) });
+    const fixture = TestBed.createComponent(FavouritesPageComponent);
+    TestBed.tick();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelectorAll('[data-testid="message-error"]')).toHaveLength(2);
+    expect(el.querySelector('[data-testid="message-empty"]')).toBeNull();
   });
 });

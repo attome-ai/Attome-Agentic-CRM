@@ -4,6 +4,8 @@ import { choiceText } from '@attome/xrm';
 import { auditAction } from '@attome/xrm/audit/words';
 import { FieldNames, FieldText, fieldShape, richTextToPlainText } from '@attome/xrm/core/entity/data';
 import { ApprovalWords, actionWords } from '@attome/xrm/core/shipped-names';
+import { ACTIVITY, activityIcon } from './activities/activities';
+import { MESSAGE, messageIcon } from './messages/messages';
 import type { TimelineEntry, TimelineEntryKind } from './timeline/record-timeline.service';
 
 /** What the server says about an entry, by its kind (`attome-records/src/entity_crud/timeline.rs`). */
@@ -18,6 +20,8 @@ interface Detail {
   subject?: string | null;
   activity_type?: string | null;
   channel?: string | null;
+  direction?: string | null;
+  from_address?: string | null;
   title?: string | null;
   note_text?: string | null;
   action_type?: string | null;
@@ -33,11 +37,6 @@ interface Detail {
 const KIND_ICONS: Readonly<Record<TimelineEntryKind, string>> = {
   audit_event: 'las la-pen', state_transition: 'las la-sync', communication: 'las la-envelope', note: 'las la-sticky-note', activity: 'las la-tasks',
   decision: 'las la-gavel', approval: 'las la-check-circle', flow_run: 'las la-project-diagram', agent_run: 'las la-robot', web_visit: 'las la-globe',
-};
-/** Signs of what a message came by, and of the kinds of activities. */
-const WAY_ICONS: Readonly<Record<string, string>> = {
-  phone: 'las la-phone', call: 'las la-phone', sms: 'las la-comment-dots', whatsapp: 'las la-comment-dots', chat: 'las la-comment-dots',
-  email: 'las la-envelope', meeting: 'las la-calendar',
 };
 
 /** The event a change of the record's state is written under; what changed says more than its name. */
@@ -85,6 +84,12 @@ export function withoutEchoes(entries: readonly TimelineEntry[]): TimelineEntry[
   });
 }
 
+/** Whether an entry is an email that can be answered. Other messages are answered in their own conversation. */
+export function answerable(entry: TimelineEntry): boolean {
+  const { channel, status } = detailOf(entry);
+  return entry.kind === 'communication' && channel === 'email' && status !== 'draft';
+}
+
 /** What happened to a record, in the reader's words. The timeline, the latest entries and the customer's page say it alike. */
 @Injectable({ providedIn: 'root' })
 export class Happenings {
@@ -95,14 +100,24 @@ export class Happenings {
   private readonly approvals = inject(ApprovalWords);
 
   icon(entry: TimelineEntry): string {
-    return WAY_ICONS[wayOf(entry)] ?? KIND_ICONS[entry.kind] ?? 'las la-circle';
+    const way = wayOf(entry);
+    if (way) return entry.kind === 'activity' ? activityIcon(way) : messageIcon(way);
+    return KIND_ICONS[entry.kind] ?? 'las la-circle';
   }
 
   /** What it is, when its text does not say so: "Call", "Note". */
   kind(entry: TimelineEntry): string {
     if (entry.kind === 'audit_event' || entry.kind === 'state_transition' || entry.kind === 'web_visit') return '';
     const way = wayOf(entry);
-    return way ? this.words(way) : this.say(`one.${entry.kind}`);
+    if (!way) return this.say(`one.${entry.kind}`);
+    return entry.kind === 'activity' ? this.fields.choice(ACTIVITY, 'activity_type', way) : this.fields.choice(MESSAGE, 'channel', way);
+  }
+
+  /** Whom a message from outside came from; nothing for what somebody here did. */
+  sender(entry: TimelineEntry): string {
+    const { direction, from_address: who } = detailOf(entry);
+    if (entry.kind !== 'communication' || direction !== 'inbound') return '';
+    return who ? this.lang.translate('communications.from', { who }) : this.lang.translate('communications.received');
   }
 
   /** "Status: Draft → Sent", "Changed: Due date and Amount", or what a message was about. */
@@ -120,6 +135,8 @@ export class Happenings {
         return detail.actions?.length ? this.format.list(detail.actions.map(actionWords)) : this.say('agentChanged', { count: detail.changes ?? 0 });
       case 'web_visit':
         return this.say('visited', { pages: detail.pages_viewed ?? 0, time: this.format.duration((detail.duration_seconds ?? 0) * 1000) });
+      // An email that was only written ahead has gone to nobody.
+      case 'communication': return this.standing(detail.subject || this.say('noTitle'), detail.status === 'draft' ? detail.status : null);
       default: return detail.subject || this.say('noTitle');
     }
   }

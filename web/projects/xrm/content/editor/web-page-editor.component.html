@@ -79,8 +79,8 @@
               @if (chosen.type === 'data_table' || chosen.type === 'chart') {
                 <p class="hint">{{ 'webPage.staffOnly' | translate }}</p>
                 <div class="field"><label for="page-query">{{ 'webPages.field.query' | translate }}</label>
-                  <base-combo required inputId="page-query" testId="page-query" [options]="queryChoices() ?? []" [loading]="!queryChoices()" [value]="text('query_id') || null" (valueChange)="set('query_id', $event ?? '')" />
-                  @if (queryError(); as words) { <span class="field-error">{{ words }}</span> }</div>
+                  <base-combo required inputId="page-query" testId="page-query" [options]="queryChoices() ?? []" [loading]="queries.waiting()" [failed]="queries.error()" (retry)="queries.need()"
+                              [value]="text('query_id') || null" (valueChange)="set('query_id', $event ?? '')" /></div>
               }
             </ng-container>
           </xrm-part-settings>
@@ -113,7 +113,8 @@
               </ul>
             }
             @for (round of [facts().related.length]; track round) {
-              <base-combo testId="page-relate" [label]="'webPages.addRelated' | translate" [placeholder]="'webPages.addRelated' | translate" [options]="relatable() ?? []" [loading]="!relatable()" (chosen)="relate($event)" />
+              <base-combo testId="page-relate" [label]="'webPages.addRelated' | translate" [placeholder]="'webPages.addRelated' | translate" [options]="relatable() ?? []"
+                          [loading]="siblings.loading()" [failed]="siblings.error()" (retry)="askAgain()" (chosen)="relate($event)" />
             }
           </details>
           <details class="more" data-more="stats" (toggle)="look('stats', $event)">

@@ -50,6 +50,10 @@ To build one, start with the [extension developer guide](extensions/README.md) (
 to write code at all, one page per kind with examples, testing, publishing and the compatibility
 promise. This section is the reference summary.
 
+**Extensions** (`/xrm/admin/extensions`) lists what is installed with its version and state, and for each
+its runs: how long one took, the memory and work it used, what it wrote, and where in the source it
+stopped when it failed. **Follow** shows new runs as they happen, which helps while you develop one.
+
 Custom code runs as WebAssembly on Wasmtime inside the server (Y10, V2-D125), in the crate
 `attome-extension`. What exists today:
 

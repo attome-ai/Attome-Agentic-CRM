@@ -30,6 +30,21 @@ describe('base-combo', () => {
     };
   }
 
+  it('says that the choices could not be fetched, not that there are none, and tries again', () => {
+    const { fixture, page, field } = open({ options: [], failed: true });
+    const retry = vi.fn();
+    fixture.componentInstance.retry.subscribe(retry);
+    expect(page.querySelector('[data-testid="choices-failed"]')?.getAttribute('role')).toBe('alert');
+    field.click();
+    fixture.detectChanges();
+    expect(page.querySelector('.combo-none')?.textContent).toBe('The choices could not be loaded.');
+    page.querySelector<HTMLButtonElement>('[data-testid="choices-failed"] button')!.click();
+    expect(retry).toHaveBeenCalledOnce();
+    fixture.componentRef.setInput('loading', true);
+    fixture.detectChanges();
+    expect(page.querySelector('[data-testid="choices-failed"]')).toBeNull();
+  });
+
   it('narrows what it offers by name and note, and the keyboard chooses', () => {
     const { type, key, offers, marked, value, chosen, field } = open();
     type('RED');

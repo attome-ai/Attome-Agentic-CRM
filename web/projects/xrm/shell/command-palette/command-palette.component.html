@@ -19,7 +19,7 @@
             <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events --
                  The focus never leaves the field; its own keydown picks the marked line. -->
             <div class="line" role="option" tabindex="-1" [id]="'pal-' + item.at" [class.marked]="item.at === marked()" [attr.aria-selected]="item.at === marked()"
-                 (click)="pick(item)" (mousemove)="active.set(item.at)">
+                 (mousedown)="$event.preventDefault()" (click)="pick(item)" (mousemove)="active.set(item.at)">
               <i [class]="item.icon" aria-hidden="true"></i>
               <span class="line-name">{{ item.name }}</span>
               @if (item.note) { <span class="line-note">{{ item.note }}</span> }
@@ -30,7 +30,8 @@
       }
     </div>
     <div class="foot" role="status">
-      @if (state() === 'searching') { <p>{{ 'omniSearch.searching' | translate }}</p> }
+      @if (said(); as text) { <p>{{ text }}</p> }
+      @else if (state() === 'searching') { <p>{{ 'omniSearch.searching' | translate }}</p> }
       @else if (state() === 'failed') {
         <base-message kind="error" [heading]="'shell.paletteFailed' | translate" [canRetry]="true" (retry)="find()" />
       } @else if (!groups().length) {

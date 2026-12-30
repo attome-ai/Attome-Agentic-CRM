@@ -1,17 +1,17 @@
 import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, output, signal, untracked, viewChild,
 } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
 import { CommandRegistry, LangService, TranslatePipe } from '@attome/base';
 import { MessageComponent, closeModalDialog, showModalDialog } from '@attome/base/ui';
-import { MenuService, humanise } from '@attome/xrm/core/admin/data';
-import { entityFormRoute } from '@attome/xrm/core/entity/data';
+import { HOME_ROUTE, MenuService, humanise } from '@attome/xrm/core/admin/data';
+import { FavouritesService, type Kept, entityFormRoute, keptAs } from '@attome/xrm/core/entity/data';
 import { RecordNames } from '@attome/xrm/core/shipped-names';
 import {
   DEBOUNCE_MS, MIN_QUERY_LENGTH, SearchHit, SearchPassage, SearchPassageComponent, SearchService, groupHits,
 } from '@attome/xrm/search/omni';
 import { Subscription } from 'rxjs';
-import { FavouritesService } from '../favourites/favourites.service';
 import { ScanFindComponent } from '../scan-find/scan-find.component';
 import { PaletteUses, entityMatchesPrefix, isQuestion, nameMatch, parsePaletteQuery, rankByUse } from './palette';
 
@@ -26,6 +26,8 @@ interface PaletteItem {
   icon: string;
   /** The open page's own command. */
   context?: boolean;
+  /** The search stays open and says what came of it. */
+  stays?: boolean;
   run: () => void;
 }
 
@@ -45,9 +47,9 @@ const MAX_RECENT = 8;
 /**
  * The app's one search (Ctrl+K, double Shift, or the field in the top bar):
  * records, pages and commands in one list. Empty, it offers the open page's
- * commands, what this person pinned and what they opened lately. `>` lists
- * commands only and `acc:` searches the accounts only. A question is also
- * offered to the copilot.
+ * commands, what this person pinned and what they opened lately, and to keep
+ * the open page as a favourite. `>` lists commands only and `acc:` searches
+ * the accounts only. A question is also offered to the copilot.
  *
  * The focus stays in the field; the arrow keys move the marked line and Enter
  * opens it (the ARIA combobox pattern).
@@ -69,6 +71,7 @@ export class CommandPaletteComponent {
   private readonly uses = inject(PaletteUses);
   private readonly lang = inject(LangService);
   private readonly router = inject(Router);
+  private readonly document = inject(DOCUMENT);
 
   /** A question for the copilot. */
   readonly asked = output<string>();
@@ -88,6 +91,8 @@ export class CommandPaletteComponent {
   readonly incomplete = signal(false);
   /** No record has every word that was typed; these are the closest. */
   readonly closest = signal(false);
+  /** What came of a command that leaves the search open. */
+  protected readonly said = signal('');
   private timer: ReturnType<typeof setTimeout> | null = null;
   private request: Subscription | null = null;
 
@@ -104,6 +109,7 @@ export class CommandPaletteComponent {
       add('here', 'shell.paletteHere', this.commands('').filter(c => c.context));
       add('pinned', 'shell.pinned', this.pinned());
       add('recent', 'shell.recentRecords', this.recent());
+      add('page', '', this.keepHere());
     } else if (scope === 'commands') {
       add('commands', 'shell.paletteCommands', this.byUse(this.commands(words)));
     } else {
@@ -152,6 +158,7 @@ export class CommandPaletteComponent {
   type(text: string): void {
     this.query.set(text);
     this.active.set(0);
+    this.said.set('');
     this.find();
   }
 
@@ -204,7 +211,7 @@ export class CommandPaletteComponent {
 
   pick(item: PaletteItem): void {
     this.uses.bump(item.id);
-    this.close();
+    if (!item.stays) this.close();
     item.run();
   }
 
@@ -220,12 +227,29 @@ export class CommandPaletteComponent {
   }
 
   private commands(words: string): PaletteItem[] {
-    return this.registry.commands()
-      .map(command => ({
-        id: `cmd:${command.id}`, name: this.lang.translate(command.labelKey), note: '',
-        icon: command.icon ?? 'las la-play', context: command.context ?? false, run: command.run,
-      }))
-      .filter(command => !words || nameMatch(command.name, words) > 0);
+    const all: PaletteItem[] = this.registry.commands().map(command => ({
+      id: `cmd:${command.id}`, name: this.lang.translate(command.labelKey), note: '',
+      icon: command.icon ?? 'las la-play', context: command.context ?? false, run: command.run,
+    }));
+    return [...all, ...this.keepHere()].filter(command => !words || nameMatch(command.name, words) > 0);
+  }
+
+  /** The open page as a favourite; Home is at hand anyway. */
+  private keepHere(): PaletteItem[] {
+    const url = this.menu.url();
+    if (!url.startsWith('/xrm/') || url.split('?')[0] === HOME_ROUTE) return [];
+    const page = keptAs(url);
+    return [{
+      id: 'cmd:page.favourite', name: this.lang.translate(this.favourites.holding(page) ? 'shell.dropPage' : 'shell.keepPage'), note: '',
+      icon: 'las la-star', stays: true, run: () => void this.keep(page),
+    }];
+  }
+
+  /** A record is kept under the name it has by then, any other page under its title. */
+  private async keep(page: Kept): Promise<void> {
+    const title = page.kind === 'record' ? null : this.document.querySelector('h1')?.textContent?.trim() || page.ref;
+    const kept = await this.favourites.toggle(page, title);
+    if (kept !== null) this.said.set(this.lang.translate(kept ? 'shell.favouriteAdded' : 'shell.favouriteGone'));
   }
 
   private pagesNamed(words: string): PaletteItem[] {

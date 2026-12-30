@@ -5,11 +5,10 @@ import { ApiError, AuthService, LangService, LocalFormat, TranslatePipe, inRow }
 import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { ChoiceOptions, choiceText } from '@attome/xrm';
 import { MY_WORK_ROUTE, MenuService, listedType } from '@attome/xrm/core/admin/data';
-import { EntityService } from '@attome/xrm/core/entity/data';
+import { EntityService, FavouritesService } from '@attome/xrm/core/entity/data';
 import { QueryService } from '@attome/xrm/core/query/data';
 import { WorkItem, WorkListComponent, WorkService, isForToday } from '@attome/xrm/shell/my-work';
 import { Observable, catchError, combineLatest, map, of } from 'rxjs';
-import { FavouritesService } from '../../favourites/favourites.service';
 import {
   Figure, ListFigure, HomeFigure, MAX_FIGURES, STAGE_SPEC, StageBar, Writer, figuresFor, listSpec, stageBars,
 } from './home-figures';

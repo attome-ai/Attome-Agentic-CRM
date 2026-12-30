@@ -1,4 +1,6 @@
+import { inject } from '@angular/core';
 import { DefaultTranspiler, TranslocoTranspiler, TranspileParams } from '@jsverse/transloco';
+import { UserPreferencesService } from '../user-preferences.service';
 
 /**
  * The ICU MessageFormat part the catalogs use, on top of Transloco's own
@@ -17,11 +19,14 @@ import { DefaultTranspiler, TranslocoTranspiler, TranspileParams } from '@jsvers
  */
 export class IcuTranspiler extends DefaultTranspiler implements TranslocoTranspiler {
   private lang = 'en';
+  /** A count in a text is written in the digits its reader chose, like every other number. */
+  private readonly digits = inject(UserPreferencesService).digits;
 
   override transpile(params: TranspileParams): unknown {
     const value = super.transpile(params) as unknown;
     if (typeof value !== 'string' || !value.includes('{')) return value;
-    return formatIcu(value, (params.params ?? {}) as Record<string, unknown>, this.lang);
+    const digits = this.digits();
+    return formatIcu(value, (params.params ?? {}) as Record<string, unknown>, digits ? `${this.lang}-u-nu-${digits}` : this.lang);
   }
 
   onLangChanged(lang: string): void {

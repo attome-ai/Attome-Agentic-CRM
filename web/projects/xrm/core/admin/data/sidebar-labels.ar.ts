@@ -18,7 +18,7 @@ export const ARABIC_SIDEBAR_LABELS: Readonly<Record<string, string>> = {
   'Licenses': 'التراخيص', 'Import License': 'استيراد ترخيص', 'Module Management': 'إدارة الوحدات',
   'Feature Flags': 'أعلام الميزات', 'License Usage': 'استخدام الترخيص',
   'Notifications': 'الإشعارات', 'Templates': 'القوالب', 'Profiler': 'محلل الأداء', 'Failed Jobs': 'المهام الفاشلة',
-  'Workflow': 'سير العمل', 'Definitions': 'التعريفات', 'Instances': 'المثيلات', 'State': 'الحالة', 'Search Lab': 'مختبر البحث',
+  'Workflow': 'مسارات العمل', 'Definitions': 'التعريفات', 'Instances': 'المثيلات', 'State': 'الحالة', 'Search Lab': 'مختبر البحث',
   'Search': 'البحث', 'Report': 'التقارير', 'Document': 'المستندات', 'AI': 'الذكاء الاصطناعي',
   'Integration': 'التكامل', 'Localization': 'التوطين', 'View': 'العروض', 'Config': 'الإعدادات',
   'Bot': 'الروبوتات', 'Automation': 'الأتمتة', 'Generator': 'المولّد', 'Filter': 'تصفية',

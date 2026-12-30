@@ -7,9 +7,12 @@
  * `@attome/xrm/core/entity` re-exports what it always exported from here.
  */
 export * from './deadline';
+export * from './discard-question';
 export * from './entity.service';
 export * from './entity-route-registry.service';
 export * from './entity-url.utils';
+export { FavouritesService, MAX_PINNED_FAVOURITES, keptAs } from './favourites.service';
+export type { FavouriteItem, FavouriteList, Kept, RecentItem } from './favourites.service';
 export * from './field-names';
 export * from './field-text';
 export * from './line-rules';

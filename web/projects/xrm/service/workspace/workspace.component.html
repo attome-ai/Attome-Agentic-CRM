@@ -114,6 +114,7 @@
                 </li>
               } @empty { <li class="muted ws-none">{{ 'serviceWorkspace.noConversations' | translate }}</li> }
             </ul>
+          } @else if (talks.error(); as why) { <base-message kind="error" [text]="why" (retry)="again()" />
           } @else { <base-message kind="loading" [rows]="3" /> }
         </section>
         <section class="card" aria-labelledby="ws-queues">
@@ -124,6 +125,7 @@
                 <li><a routerLink="/xrm/service/queues" [queryParams]="{ queue: q.id }"><strong dir="auto">{{ q.name || ('names.unnamed' | translate) }}</strong></a></li>
               } @empty { <li class="muted ws-none">{{ 'serviceWorkspace.noQueues' | translate }}</li> }
             </ul>
+          } @else if (lines.error(); as why) { <base-message kind="error" [text]="why" (retry)="again()" />
           } @else { <base-message kind="loading" [rows]="3" /> }
         </section>
       </div>

@@ -17,7 +17,7 @@ import {
   type FieldLockState, type FieldRuleMessage, type RuleWriteWarning,
 } from '@attome/xrm/core/entity/kit';
 import { featureOfTab, textKind, withGoldenTab, withoutConsent, withoutPairs, type XrmFormTabDef } from '@attome/xrm/core/entity/data';
-import { EntityRecordResponse, EntityService, type RecordPage, type SavedWithRecord } from '@attome/xrm/core/entity/data';
+import { DiscardQuestion, EntityRecordResponse, EntityService, type RecordPage, type SavedWithRecord } from '@attome/xrm/core/entity/data';
 import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
 import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
 import { DuplicatesService, FeatureFlagsService } from '@attome/xrm/core/admin/data';
@@ -581,9 +581,11 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
       });
       return;
     }
-    const question = lang.translate('xrmForm.deleteConfirm') + (impact?.cascades.length
-      ? ' ' + lang.translate('recordList.delete.cascades', { details: await named(impact.cascades) })
-      : '');
+    const question = [
+      lang.translate('xrmForm.deleteConfirm'),
+      !impact ? lang.translate('recordList.delete.unchecked')
+        : impact.cascades.length ? lang.translate('recordList.delete.cascades', { details: await named(impact.cascades) }) : '',
+    ].filter(Boolean).join(' ');
     let reason: string | undefined;
     if (impact?.reason_required) {
       const given = await dialogs.prompt({
@@ -887,7 +889,7 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
 
   /** The same from the command palette, where nothing says what is lost: it asks first. */
   private async reloadIfWanted(): Promise<void> {
-    if (!this.unsaved() || await this.mayDiscard()) this.reload();
+    if (!this.unsaved() || await this.formInjector.get(DiscardQuestion).ask()) this.reload();
   }
 
   /** Reads the record again after something was done to it. What somebody is typing stays, also what they began meanwhile. */
@@ -1015,20 +1017,9 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
 
   /** Back to reading. What was typed since the last save is lost, so it asks first. */
   async stopEditing(): Promise<void> {
-    if (this.unsaved() && !await this.mayDiscard()) return;
+    if (this.unsaved() && !await this.formInjector.get(DiscardQuestion).ask()) return;
     this.discardChanges();
     this.editing.set(false);
-  }
-
-  /** Asks whether what was typed since the last save may go. */
-  private mayDiscard(): Promise<boolean> {
-    return this.formInjector.get(DialogService).confirm({
-      title: this.lang.translate('xrmForm.discardAsk'),
-      message: this.lang.translate('xrmForm.unsavedText'),
-      confirmText: this.lang.translate('xrmForm.discard'),
-      cancelText: this.lang.translate('xrmForm.stay'),
-      variant: 'danger',
-    });
   }
 
   /** Puts every field back to what is stored and drops what the last save attempt said. */

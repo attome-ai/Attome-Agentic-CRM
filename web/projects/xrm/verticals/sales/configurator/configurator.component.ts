@@ -1,12 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
-import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe, absentAs } from '@attome/base';
 import { ComboComponent, ComboOption, MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { EntityService } from '@attome/xrm/core/entity';
 import { AddRecordComponent } from '@attome/xrm/core/entity/pickers';
 import { RecordNames } from '@attome/xrm/core/shipped-names';
-import { forkJoin, of } from 'rxjs';
-import { catchError, map } from 'rxjs/operators';
+import { forkJoin, map, of } from 'rxjs';
 
 /** One option a question offers. */
 export interface OptionChoice {
@@ -208,7 +207,7 @@ export class ConfiguratorComponent {
     this.failed.set(null);
     forkJoin({
       groups: this.entities.list('product_option_group', { limit: 500 }),
-      lists: this.entities.list('price_list', { sorts: [{ field: 'name', dir: 'asc' }], limit: 200 }).pipe(catchError(() => of(null))),
+      lists: this.entities.list('price_list', { sorts: [{ field: 'name', dir: 'asc' }], limit: 200 }).pipe(absentAs(null)),
     }).subscribe({
       next: ({ groups, lists }) => {
         const bundles = new Map(groups.data.map(g => [String(g.data['bundle_product_ref'] ?? ''), g.lookups?.['bundle_product_ref']?.name ?? '']));
@@ -277,8 +276,7 @@ export class ConfiguratorComponent {
       ? this.sdk.get<{ items: PricedProduct[] }>(
         `/api/v1/sales/price-lists/${encodeURIComponent(priceList)}/products`,
         { query: { page_size: '200' } },
-      )
-          .pipe(map(page => page.items), catchError(() => of([] as PricedProduct[])))
+      ).pipe(map(page => page.items))
       : of([] as PricedProduct[]);
     forkJoin({
       groups: this.entities.list('product_option_group', {

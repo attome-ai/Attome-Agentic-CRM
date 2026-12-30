@@ -2,16 +2,15 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { TranslatePipe } from '@attome/base';
 import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { MenuService, humanise } from '@attome/xrm/core/admin/data';
+import { FavouritesService, MAX_PINNED_FAVOURITES } from '@attome/xrm/core/entity/data';
+import type { FavouriteItem, FavouriteList, Kept, RecentItem } from '@attome/xrm/core/entity/data';
 import { RecordNames } from '@attome/xrm/core/shipped-names';
-import { FavouritesService, MAX_PINNED } from '@attome/xrm/shell';
-import type { FavouriteItem, FavouriteList, RecentItem } from '@attome/xrm/shell';
 
 /**
  * The pages and records somebody keeps at hand (B9-T3): their own lists and
  * their teams', in the order they put them, with the pinned ones that open on
- * Ctrl+1 to 9, and the records they opened lately. A page or a record is
- * added from the search ("Add this page to favourites") or with a record's
- * star.
+ * Ctrl+1 to 9, and the records they opened lately. Any page is added from the
+ * search (Ctrl+K), a record also from its "More actions".
  */
 @Component({
   selector: 'xrm-favourites-page',
@@ -33,7 +32,7 @@ export class FavouritesPageComponent {
     this.favourites.reload();
   }
 
-  open(item: Pick<FavouriteItem, 'kind' | 'entity' | 'ref'>): void {
+  open(item: Kept): void {
     this.favourites.open(item);
   }
 
@@ -59,7 +58,7 @@ export class FavouritesPageComponent {
   }
 
   canPin(list: FavouriteList, item: FavouriteItem): boolean {
-    return item.pinned || list.items.filter(i => i.pinned).length < MAX_PINNED;
+    return item.pinned || list.items.filter(i => i.pinned).length < MAX_PINNED_FAVOURITES;
   }
 
   // ── Drag to reorder, within one list ──────────────────────────────────────

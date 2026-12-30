@@ -14,7 +14,7 @@ export type { WhitespaceCell, WhitespaceGrid, WhitespaceStatus } from './whitesp
 // D3-T3: a lead's Convert tab, and the calls that convert a lead or turn it down.
 export { DISQUALIFY_REASONS, LeadConvertApiService } from './lead-convert-api';
 export type {
-  ConvertMode, DisqualifyReason, LeadConversionUndone, LeadConvertBody, LeadConverted, LeadConvertPreview, LeadHead,
+  DisqualifyReason, LeadConversionUndone, LeadConvertBody, LeadConverted, LeadConvertPreview, LeadHead, LeadTarget,
 } from './lead-convert-api';
-export { LeadConvertComponent, convertBody, valueLines } from './lead-convert/lead-convert.component';
-export type { MatchRow, TargetChoice } from './lead-convert/lead-convert.component';
+export { LeadConvertComponent, convertBody } from './lead-convert/lead-convert.component';
+export type { TargetChoice } from './lead-convert/lead-convert.component';

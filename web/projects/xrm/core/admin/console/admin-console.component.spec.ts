@@ -1,7 +1,8 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MenuService } from '@attome/xrm/core/admin/data';
-import { of } from 'rxjs';
+import { apiErrorOf } from '@attome/base';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { TEST_MENU, menuItem } from '../../../testing/menu';
 import { openInTest } from '../../../testing/page';
@@ -21,9 +22,10 @@ const ADMINISTRATION = menuItem('Administration', '/xrm/admin/console', [
 const WELL = { capabilities: { gated_routes: [] }, outbound: [] };
 
 describe('The first page of Administration', () => {
-  /** `facts` answer by address; whatever is not named there is well. */
+  /** `facts` answer by address, a number is a refusal with that status; whatever is not named there is well. */
   const open = async (facts: Record<string, unknown> = {}) => {
-    const get = vi.fn((path: string, query?: Record<string, string>) => of(
+    const get = vi.fn((path: string, query?: Record<string, string>) => typeof facts[path] === 'number'
+      ? throwError(() => apiErrorOf(facts[path] as number, { error: { code: facts[path] === 403 ? 'forbidden' : 'internal', message: 'masked' } }, null)) : of(
       facts[`${path}?${query?.['queue'] ?? ''}`] ?? facts[path]
       ?? (path === '/api/v1/admin/settings' ? { items: SETTINGS } : path === '/health/dependencies' ? WELL : path === '/api/v1/admin/backup' ? { runs_here: false } : { items: [], total: 0 })));
     TestBed.configureTestingModule({
@@ -72,6 +74,29 @@ describe('The first page of Administration', () => {
     expect(all(page, '[data-line]', 'data-line')).toEqual(['silent', 'failedJobs', 'conflicts']);
     expect(page.querySelector('[data-line="failedJobs"]')?.textContent).toContain('3');
     expect(all(page, '[data-line] a', 'href')).toEqual(['/xrm/admin/dependencies', '/xrm/admin/jobs/failed', '/xrm/admin/metadata-conflicts']);
+  });
+
+  it('names what could not be checked and asks again, but not what this person may not ask about', async () => {
+    const facts: Record<string, unknown> = { '/api/v1/admin/backup': 500, '/api/v1/admin/jobs/dead-letter': 500, '/api/v1/admin/metadata/conflicts': 403 };
+    const { find, has, press } = await open(facts);
+    expect(find('[data-testid="unanswered"] span').textContent).toBe('adminConsole.unanswered adminConsole.check.backup and adminConsole.check.jobs');
+    expect(has('[data-testid="attention"]')).toBe(false);
+    facts['/api/v1/admin/backup'] = { runs_here: false };
+    facts['/api/v1/admin/jobs/dead-letter'] = { total: 1 };
+    await press('[data-testid="unanswered"] button');
+    expect(has('[data-testid="unanswered"]')).toBe(false);
+    expect(has('[data-line="failedJobs"]')).toBe(true);
+  });
+
+  it('does not say "nothing found" when the settings could not be searched', async () => {
+    const facts: Record<string, unknown> = { '/api/v1/admin/settings': 500 };
+    const { has, press, type, page } = await open(facts);
+    await type('[data-console-search]', 'second factor');
+    expect(has('[data-testid="message-error"]')).toBe(true);
+    expect(has('[data-testid="message-empty"]')).toBe(false);
+    delete facts['/api/v1/admin/settings'];
+    await press('[data-testid="try-again"]');
+    expect(all(page, '[data-setting]', 'data-setting')).toEqual(['auth.mfa_required']);
   });
 
   it('knows no page the menu does not have', async () => {

@@ -17,6 +17,10 @@ days or its peak reached the runtime setting `limits.warn_at_percent` (default 8
 of its value. `GET /api/v1/admin/limits` shows the warning, and once a day every administrator
 gets one notification per warning limit.
 
+**Limits** (`/xrm/admin/limits`) lists them all by name: what is allowed, the highest use and the
+refusals of the last seven days, and which are close to their limit. A runtime setting is changed
+right there, within the range the page names; the rest says that it is set in the configuration file.
+
 | Key | Purpose | Kind | Set in | Default |
 |---|---|---|---|---|
 | `rate_limit.authenticated` | requests one signed-in caller may make outside a named category | abuse | boot config | 600 requests per minute |

@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import type { WritableSignal } from '@angular/core';
 import { LangService, SdkService } from '@attome/base';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { pageProviders } from '../../../testing/page-providers';
 import { sdkFromApi } from '../../../testing/sdk-from-api';
@@ -23,14 +23,16 @@ const ITEMS = [
 
 const ENTITIES = [{ logicalname: 'contact', name: 'Contact', label: 'جهة الاتصال' }, { logicalname: 'lead', name: 'Lead' }];
 
-function setUp(lang = 'en') {
+/** `mine` are the person's own settings, `refused` the kind of refusal the deployment's are answered with. */
+function setUp(lang = 'en', answers: { mine?: typeof ITEMS; refused?: string } = {}) {
   const put = vi.fn((path: string, body: { value: unknown }) =>
     of({ ...ITEMS.find(i => path.endsWith(i.key))!, value: body.value }));
+  const get = (p: string) => (!p.includes('admin') ? of({ items: answers.mine ?? [] }) : answers.refused ? throwError(() => ({ kind: answers.refused })) : of({ items: ITEMS }));
   TestBed.configureTestingModule({
     imports: [SystemSettingsComponent],
     providers: [
       ...pageProviders({}),
-      { provide: SdkService, useValue: sdkFromApi({ get: (p: string) => of({ items: p.includes('admin') ? ITEMS : [] }), getAllPages: () => of(ENTITIES), put }) },
+      { provide: SdkService, useValue: sdkFromApi({ get, getAllPages: () => of(ENTITIES), put }) },
     ],
   });
   (TestBed.inject(LangService).current as WritableSignal<string>).set(lang);
@@ -78,6 +80,26 @@ describe('SystemSettingsComponent', () => {
     fixture.detectChanges();
     c.save(admission, false);
     expect(put.mock.lastCall?.[1].value).toEqual({ contact: ['read'], lead: [] });
+  });
+
+  it('never says "nothing found" when the settings could not be loaded', async () => {
+    const answers: { refused?: string } = { refused: 'internal' };
+    const { fixture, root } = setUp('en', answers);
+    await fixture.whenStable();
+    expect(root.querySelector('[data-testid="message-error"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="message-empty"]')).toBeNull();
+    answers.refused = undefined;
+    root.querySelector<HTMLButtonElement>('[data-testid="try-again"]')!.click();
+    await fixture.whenStable();
+    expect(root.querySelector('[data-testid="message-error"]')).toBeNull();
+    expect(root.querySelectorAll('.setting')).toHaveLength(ITEMS.length);
+  });
+
+  it('shows only their own settings to somebody who may not see the deployment\'s', async () => {
+    const { fixture, root } = setUp('en', { refused: 'forbidden', mine: [ITEMS[0]] });
+    await fixture.whenStable();
+    expect(root.querySelector('[data-testid="message-error"]')).toBeNull();
+    expect(root.querySelectorAll('.setting')).toHaveLength(1);
   });
 
   it('undoes an unsaved change', () => {

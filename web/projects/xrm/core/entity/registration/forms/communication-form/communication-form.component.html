@@ -1,5 +1,7 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="communication">
   <ng-template xrmTab="details">
-    <xrm-form-section [form]="this" heading="xrmForm.tabs.details" [names]="['entity_name', 'record_id', 'channel', 'direction', 'subject', 'body', 'status', 'sent_at', 'author_id', 'to_addresses', 'recipient_user_ids', 'thread_id', 'in_reply_to', 'message_id', 'references_header']" />
+    <xrm-form-section [form]="this" heading="communications.form.message" [names]="['subject', 'body']" />
+    <xrm-form-section [form]="this" heading="communications.form.way" [names]="['channel', 'direction', 'from_address', 'to_addresses', 'author_id', 'sent_at', 'entity_name', 'record_id']" />
+    <xrm-form-section [form]="this" heading="communications.form.technical" folded [names]="['status', 'recipient_user_ids', 'thread_id', 'in_reply_to', 'message_id', 'references_header']" />
   </ng-template>
 </xrm-base-form>

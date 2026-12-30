@@ -96,7 +96,7 @@
           </div>
           <base-mention-picker [target]="box" [search]="search" [written]="written" />
         </form>
-      } @else {
+      } @else if (channels().length) {
         <base-message kind="empty" icon="las la-comments" [heading]="'chat.pick' | translate" [text]="'chat.pickText' | translate" />
       }
     </section>

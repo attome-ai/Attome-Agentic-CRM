@@ -2,11 +2,11 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { CommandRegistry } from '@attome/base';
+import { FavouritesService, type Kept } from '@attome/xrm/core/entity/data';
 import { DEBOUNCE_MS, SearchService } from '@attome/xrm/search/omni';
 import { Observable, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { menuProviders } from '../../testing/menu';
-import { FavouritesService } from '../favourites/favourites.service';
+import { menuProviders, openPage } from '../../testing/menu';
 import { CommandPaletteComponent } from './command-palette.component';
 
 const hit = (entity: string, record_id: string, title: string) => ({ entity_logicalname: entity, record_id, title, score: 1, matched_legs: ['fts'] });
@@ -18,6 +18,8 @@ describe('CommandPaletteComponent', () => {
   async function create(answer: () => Observable<unknown> = () => of({ items: [], degraded: [] })) {
     const search = vi.fn((_text: string, _options?: unknown) => answer());
     const openKept = vi.fn();
+    const kept = signal<string[]>([]);
+    const toggle = vi.fn(async ({ ref }: Kept, _label: string | null) => { kept.update(all => (all.includes(ref) ? [] : [ref])); return kept().length > 0; });
     TestBed.configureTestingModule({
       imports: [CommandPaletteComponent],
       providers: [
@@ -26,6 +28,7 @@ describe('CommandPaletteComponent', () => {
         { provide: FavouritesService, useValue: {
           pinned: signal([{ id: 'p1', kind: 'page', entity: null, ref: '/xrm/feed', label: 'Feed' }]), open: openKept,
           recent: signal([{ entity: 'account', record_id: 'a1', label: 'Acme', deleted: false }]),
+          holding: ({ ref }: Kept) => (kept().includes(ref) ? {} : null), toggle,
         } },
       ],
     });
@@ -38,7 +41,7 @@ describe('CommandPaletteComponent', () => {
     const el = fixture.nativeElement as HTMLElement;
     const settle = () => { vi.advanceTimersByTime(DEBOUNCE_MS); TestBed.tick(); fixture.detectChanges(); };
     return {
-      fixture, el, palette: fixture.componentInstance, registry, search, openKept, settle,
+      fixture, el, palette: fixture.componentInstance, registry, search, openKept, toggle, settle,
       type: (text: string) => {
         const field = el.querySelector<HTMLInputElement>('input')!;
         field.value = text;
@@ -58,6 +61,22 @@ describe('CommandPaletteComponent', () => {
     press('Enter');
     expect(openKept).toHaveBeenCalledWith(expect.objectContaining({ ref: '/xrm/feed' }));
     expect(registry.palette()).toBeNull();
+  });
+
+  it('keeps the open page as a favourite and takes it out again, and says so', async () => {
+    const { lines, press, toggle, registry, el, fixture } = await create();
+    expect(lines()).toEqual(['Feed', 'Acme']);
+    await openPage('/xrm/entity/account/list?view=v1');
+    fixture.detectChanges();
+    expect(lines().at(-1)).toBe('shell.keepPage');
+    press('ArrowUp');
+    press('Enter');
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(toggle).toHaveBeenCalledWith({ kind: 'page', entity: null, ref: '/xrm/entity/account/list?view=v1' }, expect.any(String));
+    expect(registry.palette()).not.toBeNull();
+    expect(lines().at(-1)).toBe('shell.dropPage');
+    expect(el.querySelector('.foot')?.textContent).toContain('shell.favouriteAdded');
   });
 
   it('finds pages and records in one list, and opens the marked one with Enter', async () => {

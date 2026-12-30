@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, model } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject, input, model, output } from '@angular/core';
 import { LangService, type LocalFormat, TranslatePipe } from '@attome/base';
 import { choiceText, dayOf } from '@attome/xrm';
 import { isLongText } from '@attome/xrm/core/entity/data';
@@ -44,7 +45,7 @@ export function enteredOf(field: PortalField, value: unknown, clock: Pick<LocalF
   selector: 'xrm-portal-field',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe],
+  imports: [NgTemplateOutlet, TranslatePipe],
   host: { '[class.whole]': "kind() === 'long' || kind() === 'several'" },
   template: `
     @switch (kind()) {
@@ -57,6 +58,7 @@ export function enteredOf(field: PortalField, value: unknown, clock: Pick<LocalF
       @case ('several') {
         <fieldset class="bare field-stack">
           <legend>{{ name() }}</legend>
+          <ng-container [ngTemplateOutlet]="missing" />
           @for (choice of choices(); track choice.value) {
             <label class="checkbox-row"><input type="checkbox" [checked]="value().includes(choice.value)" (change)="turn(choice.value)" />{{ choice.label }}</label>
           }
@@ -71,6 +73,7 @@ export function enteredOf(field: PortalField, value: unknown, clock: Pick<LocalF
                 <option value="" [selected]="!value()">{{ 'portalSite.choose' | translate }}</option>
                 @for (choice of choices(); track choice.value) { <option [value]="choice.value" [selected]="value() === choice.value">{{ choice.label }}</option> }
               </select>
+              <ng-container [ngTemplateOutlet]="missing" />
             }
             @case ('long') {
               <textarea [id]="inputId()" rows="4" dir="auto" [required]="field().required" [attr.maxlength]="field().max_length ?? null"
@@ -85,6 +88,12 @@ export function enteredOf(field: PortalField, value: unknown, clock: Pick<LocalF
         </div>
       }
     }
+    <ng-template #missing>
+      @if (failed()) {
+        <p class="field-error" role="alert" data-testid="choices-failed">{{ 'ui.choicesFailed' | translate }}
+          <button type="button" class="btn-link" (click)="retry.emit()">{{ 'ui.tryAgain' | translate }}</button></p>
+      }
+    </ng-template>
   `,
   styles: `
     :host { display: block; }
@@ -98,6 +107,9 @@ export class PortalFieldComponent {
   readonly inputId = input.required<string>();
   /** The records a link may name. */
   readonly records = input<readonly { id: string; name: string }[]>([]);
+  /** Those records could not be read: the field says so and offers to try again. */
+  readonly failed = input(false);
+  readonly retry = output<void>();
   readonly value = model<Entered>('');
 
   protected readonly name = computed(() => this.field().label || inWords(this.field().name));

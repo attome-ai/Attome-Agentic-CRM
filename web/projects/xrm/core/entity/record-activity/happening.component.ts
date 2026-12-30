@@ -22,7 +22,8 @@ import type { TimelineEntry } from './timeline/record-timeline.service';
       <span dir="auto">{{ text() }}</span>
       <span class="row-note">
         @if (kind(); as what) { {{ what }} · }
-        @if (person()) { <xrm-record-name [id]="entry().actor" /> }
+        @if (sender(); as from) { <bdi>{{ from }}</bdi> }
+        @else if (person()) { <xrm-record-name [id]="entry().actor" /> }
         @else { {{ 'recordTimeline.actors.' + entry().actor_kind | translate }} }
         · <time [attr.datetime]="entry().occurred_at" [title]="entry().occurred_at | moment">{{ entry().occurred_at | ago }}</time>
       </span>
@@ -40,7 +41,8 @@ export class HappeningComponent {
 
   protected readonly text = computed(() => this.happenings.text(this.entry()));
   protected readonly kind = computed(() => this.happenings.kind(this.entry()));
-  protected readonly person = computed(() => this.entry().actor_kind === 'person' && !!this.entry().actor);
+  protected readonly sender = computed(() => this.happenings.sender(this.entry()));
+  protected readonly person = computed(() => this.entry().actor_kind === 'person' && !!this.entry().actor && !this.sender());
   protected readonly icon = computed(() => this.happenings.icon(this.entry()));
   protected readonly letters = computed(() =>
     this.sign() === 'person' && this.person() ? initialsOf(this.names.record(PERSON, this.entry().actor) ?? '') : '');

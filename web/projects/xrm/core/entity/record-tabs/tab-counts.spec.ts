@@ -1,7 +1,7 @@
 import type { EntityService } from '@attome/xrm/core/entity/data';
 import { NEVER, firstValueFrom, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { isCounted, tabCounts } from './tab-counts';
+import { changesCounts, isCounted, tabCounts } from './tab-counts';
 
 describe('how many there are in a record\'s tabs', () => {
   it('asks only for the tabs that list something, and leaves out what is empty or refused', async () => {
@@ -21,5 +21,7 @@ describe('how many there are in a record\'s tabs', () => {
 
   it('knows which tabs those are', () => {
     expect(['activities', 'communications', 'documents', 'notes', 'timeline', 'plan-0'].map(isCounted)).toEqual([true, true, true, true, false, false]);
+    // A note is also written in the timeline, and a converted lead's activities go to the contact.
+    expect(['notes', 'timeline', 'convert', 'history', 'plan-0'].map(changesCounts)).toEqual([true, true, true, false, false]);
   });
 });

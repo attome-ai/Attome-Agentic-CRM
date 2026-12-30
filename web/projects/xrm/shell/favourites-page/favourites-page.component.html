@@ -1,6 +1,7 @@
 <div class="page-stack">
   <base-page-header [heading]="'shell.favourites' | translate" [lead]="'shell.favouritesLead' | translate" />
 
+  @if (favourites.problem(); as text) { <base-message kind="error" [text]="text" (retry)="favourites.reload()" /> }
   @for (list of favourites.lists(); track list.id) {
     <section class="card">
       <h2>{{ list.name }} @if (list.team_id) { <span class="chip">{{ 'shell.teamList' | translate }}</span> }</h2>
@@ -28,7 +29,9 @@
       </ul>
     </section>
   } @empty {
-    <section class="card"><base-message kind="empty" icon="las la-star" [heading]="'shell.listEmpty' | translate" [text]="'shell.noFavourites' | translate" /></section>
+    @if (favourites.known()) {
+      <section class="card"><base-message kind="empty" icon="las la-star" [heading]="'shell.listEmpty' | translate" [text]="'shell.noFavourites' | translate" /></section>
+    }
   }
 
   <section class="card">
@@ -36,7 +39,8 @@
       <h2>{{ 'shell.recentRecords' | translate }}</h2>
       @if (favourites.recent().length) { <button type="button" class="btn-link" (click)="favourites.clearRecent()">{{ 'shell.clearRecent' | translate }}</button> }
     </div>
-    @if (!favourites.recent().length) { <base-message kind="empty" [heading]="'shell.noRecent' | translate" /> }
+    @if (favourites.recentProblem(); as text) { <base-message kind="error" [text]="text" (retry)="favourites.loadRecent()" />
+    } @else if (favourites.recentKnown() && !favourites.recent().length) { <base-message kind="empty" [heading]="'shell.noRecent' | translate" /> }
     <ul [attr.aria-label]="'shell.recentRecords' | translate">
       @for (item of favourites.recent(); track item.entity + item.record_id) {
         <li>

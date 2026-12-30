@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
-import { Observable, catchError, map, of, throwError } from 'rxjs';
-import { ApiComponents, type ApiError, type Page, SdkService } from '@attome/base';
+import { Observable, map } from 'rxjs';
+import { ApiComponents, type Page, SdkService, absentAs } from '@attome/base';
 
 // ── Response types (mirror attome-workflow/src/model.rs exactly) ─────────────────
 
@@ -247,7 +247,7 @@ export class WorkflowAdminService {
       query: { 'filter[workflow_definition_logicalname][eq]': logicalname, page_size: '1', select: 'id' },
     }).pipe(
       map(page => page.items?.[0]?.id ?? null),
-      catchError((error: ApiError) => (error.kind === 'forbidden' || error.kind === 'not_found' ? of(null) : throwError(() => error))),
+      absentAs(null),
     );
   }
 

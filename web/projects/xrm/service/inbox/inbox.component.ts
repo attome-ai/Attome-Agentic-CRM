@@ -1,13 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { AgoPipe, ApiError, SdkService, AuthService, LangService, TranslatePipe } from '@attome/base';
+import { AgoPipe, ApiError, AuthService, LangService, SdkService, TranslatePipe, absentAs } from '@attome/base';
 import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
 import { MenuService } from '@attome/xrm/core/admin/data';
 import { EntityService } from '@attome/xrm/core/entity';
 import { NotesPanelComponent } from '@attome/xrm/core/entity/tabs';
 import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
 import { PresenceComponent, RecordViewersComponent } from '@attome/xrm/service/workspace';
-import { catchError, forkJoin, map, of, switchMap } from 'rxjs';
+import { forkJoin, map, of, switchMap } from 'rxjs';
 
 /** One shared mailbox (`GET /api/v1/service/inbox/mailboxes`). */
 export interface InboxMailbox {
@@ -211,7 +211,7 @@ export class InboxComponent {
       // Each record through the generic API: one the agent may not read is left out.
       switchMap(page => page.items.length ? forkJoin(page.items.map(c => this.entities.get(c.entity_name, c.record_id).pipe(
         map(r => toRow(c, r.data as Record<string, unknown>, r.row_version)),
-        catchError(() => of(null)),
+        absentAs(null),
       ))) : of([])),
     ).subscribe({
       next: rows => { this.rows.set(rows.filter((r): r is InboxRow => r !== null)); this.loaded.set(true); },

@@ -22,13 +22,13 @@ describe('TranslatePipe', () => {
 
   it('resolves the English string for a catalog key while the language is en', () => {
     const { pipe } = setUp();
-    expect(pipe.transform('auth.back')).toBe('Back');
+    expect(pipe.transform('ui.close')).toBe('Close');
   });
 
   it('resolves the Arabic string once the language is switched to ar', async () => {
     const { pipe, lang } = setUp();
     await lang.set('ar');
-    expect(pipe.transform('auth.back')).toBe('رجوع');
+    expect(pipe.transform('ui.close')).toBe('إغلاق');
   });
 
   it('passes ICU params through to the catalog', () => {

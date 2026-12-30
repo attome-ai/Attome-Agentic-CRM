@@ -25,13 +25,12 @@ const DOES: readonly PageEvent['do'][] = ['navigate', 'start_flow', 'run_action'
       @if (does(); as what) {
         @for (chosen of [what + target()]; track chosen) {
           <div class="field"><label for="part-target">{{ 'pageDesigner.target.' + what | translate }}</label>
-            <base-combo required inputId="part-target" testId="part-target" [free]="what === 'navigate'" [options]="offered() ?? []" [loading]="!offered()"
-                        [value]="target() || null" [text]="name()" (valueChange)="aim($event)" />
+            <base-combo required inputId="part-target" testId="part-target" [free]="what === 'navigate'" [options]="offered() ?? []" [loading]="!offered() && !sources.errorOf(what)"
+                        [failed]="sources.errorOf(what)" (retry)="sources.need(what)" [value]="target() || null" [text]="name()" (valueChange)="aim($event)" />
             @if (what === 'navigate') {
               @if (target() && !isAddress(target())) { <span class="field-error">{{ 'pageDesigner.badAddress' | translate }}</span> }
               <span class="hint">{{ (ofRows() ? 'pageDesigner.rowAddress' : 'pageDesigner.address') | translate: { example: onPortal() ? '/p/-/portal-home' : '/xrm/my-work', id: '{id}' } }}</span>
             }
-            @if (sources.errorOf(what); as words) { <span class="field-error">{{ words }}</span> }
           </div>
         }
       }

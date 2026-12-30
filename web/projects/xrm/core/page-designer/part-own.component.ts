@@ -36,9 +36,8 @@ const SHOP: Readonly<Record<string, readonly Omit<Told, 'label'>[]>> = {
     @if (!ofShop()) {
       @for (chosen of [component()]; track chosen) {
         <div class="field"><label for="part-own">{{ 'pageDesigner.which.component' | translate }}</label>
-          <base-combo required inputId="part-own" testId="part-own" [options]="sources.choices.component() ?? []" [loading]="!sources.choices.component()"
+          <base-combo required inputId="part-own" testId="part-own" [options]="sources.choices.component() ?? []" [loading]="sources.components.waiting()" [failed]="sources.components.error()" (retry)="sources.components.need()"
                       [value]="component() || null" [text]="sources.nameOf('component', component())" (chosen)="choose($event)" />
-          @if (sources.errorOf('component'); as words) { <span class="field-error">{{ words }}</span> }
         </div>
       }
     }

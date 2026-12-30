@@ -25,7 +25,7 @@ describe('effectCounts', () => {
 });
 
 describe('RulesManagerComponent', () => {
-  const service = { list: vi.fn(), get: vi.fn(), staffRoles: () => of([]), portalRoles: () => of([]) };
+  const service = { list: vi.fn(), get: vi.fn(), staffRoles: vi.fn(), portalRoles: () => of([]) };
 
   beforeEach(() => {
     service.list.mockReset().mockReturnValue(of([
@@ -36,6 +36,7 @@ describe('RulesManagerComponent', () => {
       }),
       rule({ id: 'r2', name: 'route', display_name: 'Send to the queue', entity_logicalname: 'service_ticket', kind: 'routing', disabled_reason: 'field_deleted:region' }),
     ]));
+    service.staffRoles.mockReset().mockReturnValue(of([]));
     service.get.mockReset().mockImplementation((id: string) => of(rule({ id, display_name: 'Closed deals stay closed' })));
     TestBed.configureTestingModule({
       providers: [
@@ -65,6 +66,17 @@ describe('RulesManagerComponent', () => {
     expect(rows[0]).toContain('BusinessRules.says.disabled');
     expect(rows[1]).toContain('businessRules.kinds.routing');
     expect(el.querySelector('tbody a')?.getAttribute('href')).toBe('/xrm/admin/rules?id=r1');
+  });
+
+  it('says that the roles are missing when they could not be read, and reads them again', async () => {
+    service.staffRoles.mockReturnValueOnce(throwError(() => ({ kind: 'internal' })));
+    const { harness, el } = await open('/xrm/admin/rules?id=new');
+    const missing = () => el.querySelector('[data-testid="parts-failed"]');
+    expect(missing()?.getAttribute('role')).toBe('alert');
+    missing()!.querySelector('button')!.click();
+    harness.detectChanges();
+    expect(missing()).toBeNull();
+    expect(service.staffRoles).toHaveBeenCalledTimes(2);
   });
 
   it('opens the rule its address names', async () => {

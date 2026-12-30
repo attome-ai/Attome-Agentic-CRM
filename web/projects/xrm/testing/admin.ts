@@ -1,7 +1,7 @@
-import type { Provider } from '@angular/core';
+import { type Provider, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { apiErrorOf } from '@attome/base';
+import { type ApiError, apiErrorOf } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { StepUpService } from '@attome/base/step-up';
 import { AccessService } from '@attome/xrm/core/access/data';
@@ -52,7 +52,7 @@ export function adminPage(root: string, answers: Record<string, unknown>, { feat
   };
   const confirm = vi.fn((_question: { title?: string; message: string }) => Promise.resolve(true));
   const stepUp = vi.fn((_what: string, ask: () => unknown) => ask());
-  const flags = { ensureLoaded: () => undefined, flags: () => ({}), isOn: (key: string) => features.includes(key), refresh: vi.fn(() => of(undefined)), listAdmin: () => of({ items: [] as unknown[] }), putAdmin: vi.fn(() => of({})) };
+  const flags = { known: signal(true), problem: signal<Partial<ApiError> | null>(null), ensureLoaded: vi.fn(), flags: () => ({}), isOn: (key: string) => features.includes(key), refresh: vi.fn(() => of(undefined)), listAdmin: () => of({ items: [] as unknown[] }), putAdmin: vi.fn(() => of({})) };
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]), ...pageProviders(api),

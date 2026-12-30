@@ -2,5 +2,5 @@
 // Its own entry point (D-314).
 export { CallPageComponent, CallintelService, clock } from './call-page/call-page.component';
 export type {
-  CallAnswer, CallFinding, CallPage, CallSegment,
+  CallAnswer, CallComment, CallFinding, CallPage, CallSegment,
 } from './call-page/call-page.component';

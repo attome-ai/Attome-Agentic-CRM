@@ -122,7 +122,12 @@ export class WebPageEditorComponent {
 
   protected readonly stats = answerTo(() => (this.opened().has('stats') ? this.id() : null), id => this.service.stats(id));
 
-  private readonly siblings = answerTo(() => (this.opened().has('related') ? this.page()?.content_space_id ?? null : null), space => this.service.pages(space));
+  private readonly turn = signal(0);
+  protected readonly siblings = answerTo(() => {
+    const space = this.opened().has('related') && this.page()?.content_space_id;
+    return space ? { space, turn: this.turn() } : null;
+  }, ({ space }) => this.service.pages(space));
+  protected askAgain(): void { this.turn.update(turn => turn + 1); }
   protected readonly relatable = computed<ComboOption[] | null>(() => {
     const taken = new Set([this.id(), ...this.facts().related.map(({ id }) => id)]);
     return this.siblings.value()?.filter(({ id }) => !taken.has(id)).map(({ id, title, url_path }) => ({ value: id, label: title, note: url_path }))
@@ -197,8 +202,7 @@ export class WebPageEditorComponent {
   /** The words of a text, in the editor for formatted text: what is written there goes to the page, and undoing brings it back. */
   protected readonly words = new FormGroup({ html: new FormControl<string | null>(null) });
 
-  private readonly queries = new Wanted(() => this.queryAdmin.listQueries(), this.lang);
-  protected readonly queryError = this.queries.error;
+  protected readonly queries = new Wanted(() => this.queryAdmin.listQueries(), this.lang);
   protected readonly queryChoices = computed<ComboOption[] | null>(() => this.queries.all()?.filter(({ is_active }) => is_active)
     .map(({ id, name, entity_logical_name: type }) => ({ value: id, label: this.types.shipped(name, type), note: type ? this.types.label(type) : null }))
     .sort((a, b) => compareText(a.label, b.label, this.lang.intlLocale())) ?? null);

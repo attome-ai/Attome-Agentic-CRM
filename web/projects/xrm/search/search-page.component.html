@@ -14,7 +14,7 @@
   </form>
 
   @if (!words()) {
-    @if (recent().length || kept.value()?.length) {
+    @if (recent().length || kept.value()?.length || keptFailed()) {
       <div class="card-grid">
         @if (recent().length) {
           <section class="card" data-testid="recent-searches">
@@ -46,6 +46,12 @@
               </ul>
             </section>
           }
+        }
+        @if (keptFailed(); as error) {
+          <section class="card" data-testid="kept-failed">
+            <h2>{{ 'searchPage.keptOnes' | translate }}</h2>
+            <base-message kind="error" [text]="error" (retry)="turn.set(turn() + 1)" />
+          </section>
         }
       </div>
     } @else {

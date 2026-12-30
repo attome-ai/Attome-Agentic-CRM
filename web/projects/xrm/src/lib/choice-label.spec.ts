@@ -7,6 +7,11 @@ describe('choiceText', () => {
     expect(choiceText('draft', undefined, 'en')).toBe('Draft');
   });
 
+  it('spells the short names of things the way people do', () => {
+    expect(['sms', 'whatsapp', 'it_request', 'sent_to_erp', 'google_review'].map(code => choiceText(code, null, 'en')))
+      .toEqual(['SMS', 'WhatsApp', 'IT request', 'Sent to ERP', 'Google review']);
+  });
+
   it('prefers the field label, then the shared Arabic one', () => {
     expect(choiceText('draft', { draft: 'Not sent yet' }, 'ar')).toBe('Not sent yet');
     expect(choiceText('draft', null, 'ar')).toBe('مسودة');

@@ -13,6 +13,10 @@ export { RecordLatestComponent }                          from './latest/record-
 export { HappeningComponent }                             from './happening.component';
 export { Happenings, withoutEchoes }                      from './happenings';
 export { RecordTimelineService, TIMELINE_KINDS }          from './timeline/record-timeline.service';
+export * from './activities/activities';
+export { ActivityFormComponent } from './activities/activity-form.component';
+export * from './messages/messages';
+export { EmailFormComponent } from './messages/email-form.component';
 export type {
   RecordHistoryChange, RecordHistoryField, RecordHistoryPage, TimelineEntry, TimelineEntryKind,
   TimelinePage, TimelineRequest,

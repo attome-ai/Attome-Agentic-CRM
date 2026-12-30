@@ -7,8 +7,9 @@ import {
   AdminService, APP_KEPT_SETTINGS, SettingsService, SettingValueView, closeValue, openValue, plainDescription, settingHelp, settingMatches, settingName,
   shapeOf, valueName, type SettingShape,
 } from '@attome/xrm/core/admin/data';
-import { type ApiComponents, ApiError, LangService, MomentPipe, TranslatePipe } from '@attome/base';
+import { type ApiComponents, ApiError, LangService, MomentPipe, TranslatePipe, absentAs } from '@attome/base';
 import { MessageComponent, ModalComponent, PageHeaderComponent } from '@attome/base/ui';
+import { answerTo } from '@attome/xrm/core/query/data';
 import { SettingValueComponent, type NamedValue } from './setting-value.component';
 
 /** The control a setting is edited with. */
@@ -102,12 +103,19 @@ export class SystemSettingsComponent {
   /** The record types a setting may name. */
   readonly entities = signal<NamedValue[]>([]);
 
+  protected readonly turn = signal(0);
+  protected readonly found = answerTo(() => this.turn() + 1, () => forkJoin({
+    mine: this.settingsApi.listMySettings(),
+    // Whoever may not see the deployment's settings has only their own here.
+    all: this.settingsApi.listAdminSettings().pipe(absentAs({ items: [] })),
+  }).pipe(map(({ mine, all }) => {
+    const rows = (items: readonly SettingValueView[]): SettingRow[] => items.filter(view => !APP_KEPT_SETTINGS.has(view.key)).map(toRow);
+    return { mine: rows(mine.items), all: rows(all.items) };
+  })));
   /** Settings the person may set for themselves (`/api/v1/settings/me`). */
-  readonly mySettings = signal<SettingRow[]>([]);
-  /** Deployment-wide defaults (`/api/v1/admin/settings`); empty for someone
-   * who may not see them, where a 403 is no failure of the page. */
-  readonly deploymentSettings = signal<SettingRow[]>([]);
-  readonly loading = signal(true);
+  readonly mySettings = computed(() => this.found.value()?.mine ?? []);
+  /** Deployment-wide defaults (`/api/v1/admin/settings`). */
+  readonly deploymentSettings = computed(() => this.found.value()?.all ?? []);
   /** The setting whose changes are shown, and those changes once they came. */
   readonly historyOf = signal<SettingValueView | null>(null);
   readonly history = signal<SettingChange[] | null>(null);
@@ -127,15 +135,6 @@ export class SystemSettingsComponent {
   });
 
   constructor() {
-    forkJoin({
-      mine: this.settingsApi.listMySettings().pipe(catchError(() => of({ items: [] }))),
-      all: this.settingsApi.listAdminSettings().pipe(catchError(() => of({ items: [] }))),
-    }).subscribe(({ mine, all }) => {
-      const rows = (items: SettingValueView[]): SettingRow[] => items.filter(view => !APP_KEPT_SETTINGS.has(view.key)).map(toRow);
-      this.mySettings.set(rows(mine.items));
-      this.deploymentSettings.set(rows(all.items));
-      this.loading.set(false);
-    });
     this.admin.listEntities().pipe(
       map(all => all.map(e => ({ value: e.logicalname, label: e.name || e.logicalname }))
         .sort((a, b) => a.label.localeCompare(b.label, this.lang.current()))),
@@ -160,7 +159,6 @@ export class SystemSettingsComponent {
     const text = this.lang.translate(key);
     return text && text !== key ? text : valueName(option, this.lang.current());
   }
-
 
   /** Who changed a setting, in a panel beside it. */
   showChanges(view: SettingValueView): void {

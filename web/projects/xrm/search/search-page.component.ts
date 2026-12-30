@@ -78,6 +78,8 @@ export class SearchPageComponent {
     () => this.entities.list('saved_search', { limit: 20, sorts: [{ field: 'name', dir: 'asc' }] })
       .pipe(map(({ data }) => data.map(({ id, data: row }) => ({ id, name: String(row['name'] ?? ''), words: String(row['query_text'] ?? '') })))),
   );
+  /** Whoever may not keep searches has none; that is not worth a word. */
+  protected readonly keptFailed = computed(() => (this.kept.problem()?.kind === 'forbidden' ? null : this.kept.error()));
 
   /** The record types found. One of them chosen, the others stay on offer. */
   private readonly types = linkedSignal<Found | undefined, { words: string; counts: readonly FacetCount[] }>({

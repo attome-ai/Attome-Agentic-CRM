@@ -132,6 +132,28 @@ describe('RecordTabPanelsComponent', () => {
     expect(reads()).toBe(2 * first);
   });
 
+  // regression: a half-written note or answer in the timeline was gone after a look at another tab.
+  it('keeps the timeline while something half-written stands in it', async () => {
+    const { host, fixture, el, drawn, open } = mount();
+    const note = () => el.querySelector<HTMLTextAreaElement>('[data-testid="timeline-form-text"]');
+    await open('timeline', '[data-testid="record-timeline"]');
+    el.querySelector<HTMLButtonElement>('[data-testid="timeline-add-note"]')!.click();
+    fixture.detectChanges();
+    note()!.value = 'Wants a quote';
+    note()!.dispatchEvent(new Event('input'));
+    host.active.set('details');
+    fixture.detectChanges();
+    expect(drawn()).toEqual(['(demo-panel-timeline)']);
+    await open('timeline', '[data-testid="record-timeline"]');
+    expect(note()!.value).toBe('Wants a quote');
+    el.querySelector<HTMLButtonElement>('[data-testid="timeline-form-save"]')!.click();
+    note()!.value = '';
+    note()!.dispatchEvent(new Event('input'));
+    host.active.set('details');
+    fixture.detectChanges();
+    expect(drawn()).toEqual([]);
+  });
+
   it('has nothing to show for a record that is not saved yet', () => {
     const { host, fixture, drawn } = mount();
     host.recordId.set(null);

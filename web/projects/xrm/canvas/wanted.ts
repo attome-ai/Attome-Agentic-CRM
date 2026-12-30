@@ -1,4 +1,4 @@
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import type { ApiError, LangService } from '@attome/base';
 import type { Observable } from 'rxjs';
 
@@ -11,6 +11,8 @@ export class Wanted<T> {
   readonly all = this.found.asReadonly();
   /** Why it could not be read. */
   readonly error = this.words.asReadonly();
+  /** Nothing has arrived, and nothing went wrong either. */
+  readonly waiting = computed(() => !this.found() && !this.words());
 
   constructor(private readonly read: () => Observable<readonly T[]>, private readonly lang: LangService) {}
 

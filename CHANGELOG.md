@@ -8,9 +8,18 @@ that makes it; the release gate's contract step refuses a release that breaks th
 ## [Unreleased]
 
 ### Breaking
+- A phone call is the kind of activity `phone_call` everywhere. The CRM pack had its own word, `call`, and with it the
+  server's phone features could not write a call down.
+- `POST /api/v1/{entity}/{id}/communications/{comm_id}/reply` answers emails and messages between colleagues. For a text
+  or a chat message it is a 422 now; the answer was stored as sent before and reached nobody.
+- `@attome/xrm`: `EmailComposerComponent` is now `EmailFormComponent` of `@attome/xrm/core/entity/record-activity`,
+  `RecordTimelineService.logActivity` gave way to `Activities` there, and `RecordTimelinePanelComponent` has no output
+  `reply`, because the answer is written in the timeline itself.
 - `@attome/xrm/offline` no longer exports `ConflictDialogComponent`, `conflictRows`, `resolvedOp`, `ConflictRow`,
   `SyncErrorsPanelComponent` and `errorLink`: a clash is settled in the forms' own dialog. `SyncService` has `send` and
   `drop` in place of `dismiss`.
+- `@attome/xrm/sales` no longer exports `valueLines`, `MatchRow` and `ConvertMode`, and `convertBody` takes the choices
+  as one object.
 - `ChatService.createFlowDraft` of `@attome/xrm/ai/chat` answers `{ flow, version }` instead of the flow's id.
 - The server works out what a line of a quote, an order or an invoice costs. A line saved without a price gets
   the customer's or the price list's (422 `no_price` on `unit_price` when there is none), and `line_total`,
@@ -152,6 +161,9 @@ that makes it; the release gate's contract step refuses a release that breaks th
   and what people filled in was not what the server read). The values of the retired fields stay in the database.
 - `@attome/xrm/sales` no longer exports `LineGridComponent`, `LineDraft`, `draftTotal`, `lineTotal`, `formatMoney`,
   `minorUnits`, `TEAM_FLAG` and `SPLITS_FLAG`: `DealLinesComponent` is the tab with the lines of a deal.
+- `FavouritesService` and its types moved from `@attome/xrm/shell` to `@attome/xrm/core/entity/data`. `toggle(what, label)`
+  takes the place of `toggleRecord` and `add`, `holding(what)` that of `listWithRecord`, and `MAX_PINNED` is called
+  `MAX_PINNED_FAVOURITES`.
 - What is wrong with a line of a deal is refused with its field in `details` (codes `product_not_on_price_list`
   and `invalid`, still 422), and a line's discount in percent is 0 to 100. So is a state that needs a reason
   (a lead that is given up): `details` names the field of the reason, with the code `required` or `invalid`.
@@ -159,6 +171,20 @@ that makes it; the release gate's contract step refuses a release that breaks th
   number of the order, the name of the subscription, or the number of the invoice and its line.
 
 ### Added
+- The Communications tab says of every message whom it came from or went to and what became of it: delivered, opened,
+  came back. Messages are read and emails answered there, and a draft, such as the assistant's, is read over and then
+  sent or discarded. Who wrote a received message is kept with it (`communication.from_address`); a new message takes
+  the `draft` it was written from, an answer its own `to` and `subject`, and `DELETE
+  /api/v1/{entity}/{id}/communications/{comm_id}` discards a draft.
+- The Activities tab begins with what is left to do, the most urgent first. A task, a call or a meeting is planned there,
+  and a call is written down with how it ended and what comes next; the timeline has the same two forms.
+- An analysed call opens on the call itself: its recording, what was said, the moments that stood out, the scorecard in
+  the words of its questions, and the comments. `GET /api/v1/callintel/calls/{id}` sends `comments`, `may_confirm` and
+  each answer's `question` for it.
+- A lead can be linked to any account, contact or deal while it is converted, not only to those that look alike, and its
+  page shows afterwards what it became. Whoever converted it can undo that for a day, also after leaving the page:
+  `GET /api/v1/sales/leads/{id}/convert` names the conversion as `undoable`.
+- `npm run check:links` reads the addresses in the guides and the browser tests too.
 - An answer of the assistant shows the records, lists and sums behind it the way every page does: records as rows that
   lead to them, one amount for each name as bars, and the technical facts folded away.
 - Products, quote lines and order lines have a VAT category, and the lines a VAT rate. `GET
@@ -1282,12 +1308,35 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- "Reply" in a record's timeline did nothing. An answer to a received email went to our own mailbox, one between
+  colleagues left out whoever wrote it, and an email said "Queued" for ever.
+- A phone call that was written down in the timeline stayed there as open work, and one that was only partly saved was
+  written down twice by the next try.
+- A request that failed looked like an empty answer in many places: "Nothing found" in the system settings and in every
+  field that offers record types, fields, permissions or records, a page that called its feature switched off, a
+  customer without open deals, notes without their replies, an inbox without a conversation, a calendar without its
+  events. They say now that it could not be loaded and offer to try again. Only what is not installed here, or not this
+  person's to read, is left out without a word (`absentAs` of `@attome/base`). The question before records are deleted
+  says so too when it could not check what goes with them.
+- Favourites: any page can be added from the search (Ctrl+K), a record from its "More actions". Two quick changes to a
+  list no longer undo each other, and a change that is refused is said.
+- Lists that are still empty showed the same main button twice.
+- A half-written note, call, email or answer on a record was gone after a look at another tab, or when another form was
+  opened. The tab stays as it is now, and its writer is asked before anything goes.
 - A change made offline that clashed with somebody else's, or that the server refused, was gone once the page was closed or
   the question put off. It stays on the device now until it is settled, corrected, sent again or given up; what waited for
   it goes along. The sync state is there on a phone too, and a refusal says which field it is about and why; a passing
   failure of the server has the code `unavailable`.
+- The notice of a comment on a call opened a page without the comment.
+- The counts inside a sentence, "3 records", were written in the digits of the language and not in those the reader chose
+  in "My settings".
+- A lead that is not qualified yet was offered for conversion, and the server refused it.
 - A question asked beside a record showed a technical line about that record in the chat. It says now which record the
   question was about.
+- A flow that a change of a record starts can hand that record straight to a step that changes, assigns, restores or
+  checks it; the step failed because it did not find the record. A test run behaves the same.
+- `POST /api/v1/consents/grant` and `.../withdraw` answer 404 for a record that does not exist, also to an administrator;
+  the consent was written down for nobody.
 - A form that cannot be saved names every field that is missing or wrong at its top, each a way to the field, marks them
   all and goes to the first one. Links to other records, dates with a time, long lists of choices, several choices,
   formatted texts, files and pictures were not marked, and a date with a time did not even say that it was required.

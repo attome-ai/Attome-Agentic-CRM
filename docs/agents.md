@@ -214,9 +214,9 @@ agent's tools as one more allow-list and its `limits.daily` as per-day caps.
   the header `X-Confirm: true` (`/api/v1/actions/{name}`); until then the answer is
   `confirmation_required`. Accepting a suggestion and confirming meeting notes are confirmations
   themselves. A flow or job acting as a user is not asked: its author decided when it was published.
-- Action buttons (AE1-T5): a record form's header has an Actions menu listing the custom actions
-  whose input schema requires exactly `entity` and `record_id`; a list with selected records lists
-  those requiring exactly `entity` and `record_ids`, and sends the whole selection in one call. An
+- Action buttons (AE1-T5): the menu at the end of a record's header lists the custom actions
+  whose input schema requires exactly `entity` and `record_id`; a list with chosen records offers
+  those requiring exactly `entity` and `record_ids`, and sends the whole choice in one call. An
   `enum` or `const` on the schema's `entity` limits which entities show the action. A consequential
   action asks the person to confirm first; one that goes to approval says so.
 - Macros (G6-T2): a `macro` metadata object lists actions (such as `record.update` and
@@ -687,9 +687,9 @@ Collections reuse the follow-up ledger. Nothing happens until an administrator a
   and the owner is reminded instead, as when the customer has no email or asked not to be emailed.
 - **Promises.** Every five minutes new inbound replies on those invoices are read for a promise to pay
   (amount and date, Arabic or English). A promise found is recorded as an `ai_payment_promise`
-  waiting for review. On the invoice's Collections panel staff confirm or reject it
+  waiting for review. On the invoice, under *Promised payments*, staff confirm or reject it
   (`POST /api/v1/ai/collections/promises/{id}/confirm`, `.../reject`) and later mark it kept or
-  broken (`.../status`), each with `If-Match` and update access to the invoice. The panel lists the
+  broken (`.../status`), each with `If-Match` and update access to the invoice. The invoice lists the
   promises and reminders (`GET /api/v1/ai/collections/invoices/{id}/promises`, `.../reminders`).
 - **Switched off:** while AI chat is switched off, nothing is sent or read.
 

@@ -12,6 +12,9 @@ export interface HealthFacts {
   conflicts: number;
 }
 
+/** The parts of a deployment that are asked how they are. */
+export type HealthCheck = 'backup' | 'jobs' | 'connections' | 'upgrades';
+
 /** One thing an administrator should look at, and the page to do it on. */
 export interface AttentionLine {
   id: 'backupOff' | 'backupLate' | 'drillFailed' | 'failedJobs' | 'silent' | 'conflicts';

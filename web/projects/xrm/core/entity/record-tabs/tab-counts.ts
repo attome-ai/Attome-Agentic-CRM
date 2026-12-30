@@ -11,6 +11,11 @@ export function isCounted(tab: string): boolean {
   return tab in HELD;
 }
 
+/** Whether something counted may be added in a tab, or go from the record there. */
+export function changesCounts(tab: string): boolean {
+  return isCounted(tab) || tab === 'timeline' || tab === 'convert';
+}
+
 /**
  * How many there are in each of `tabs` that lists something about the record.
  * An empty one is left out, and so is one whose records this person may not

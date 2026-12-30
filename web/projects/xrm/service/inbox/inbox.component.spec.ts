@@ -95,6 +95,13 @@ describe('InboxComponent (C8-T1)', () => {
     expect(rows[0].textContent).toContain('Broken login');
   });
 
+  it('says so when a conversation could not be read, instead of leaving it out', () => {
+    entities.get.mockReturnValue(throwError(() => ({ kind: 'internal', status: 500, message: '' })));
+    const page = render().nativeElement as HTMLElement;
+    expect(page.querySelector('[data-testid="ib-row"]')).toBeNull();
+    expect(page.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
   it('assigns a ticket to the agent at its row version', () => {
     entities.update.mockReturnValue(of({ id: 't1', row_version: 4, data: { title: 'Broken login', status: 'open', assignee_id: 'u1' } }));
     const fixture = render();

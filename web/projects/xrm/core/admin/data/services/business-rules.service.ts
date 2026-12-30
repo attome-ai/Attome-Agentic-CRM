@@ -1,7 +1,6 @@
 import { inject, Injectable } from '@angular/core';
-import { Observable, catchError, forkJoin, map, of, switchMap, tap } from 'rxjs';
-import { SdkService } from '@attome/base';
-import type { ApiComponents } from '@attome/base';
+import { Observable, forkJoin, map, of, switchMap, tap } from 'rxjs';
+import { type ApiComponents, SdkService, absentAs } from '@attome/base';
 import type { ConditionTree, PolicyDef, RuleSeverity } from './business-rule.model';
 import { EntityMetadataChangeService } from './entity-metadata-change.service';
 
@@ -170,9 +169,8 @@ export class BusinessRulesService {
   }
 
   /**
-   * Web-portal roles of every portal, grouped by portal in the picker. The
-   * portal module may not be installed or licensed: a failed lookup yields
-   * no portal roles rather than failing the editor.
+   * Web-portal roles of every portal, grouped by portal in the picker; none
+   * where the portal module is not installed or not licensed.
    */
   portalRoles(): Observable<AudienceRoleOption[]> {
     return this.sdk.get<PageOf<PortalWire>>('/api/v1/admin/webportals', { query: { page: '1', page_size: '200' } }).pipe(
@@ -181,10 +179,9 @@ export class BusinessRulesService {
         : forkJoin(page.items.map(portal =>
           this.sdk.get<PageOf<PortalRoleWire>>(`/api/v1/admin/webportals/${portal.id}/roles`).pipe(
             map(roles => roles.items.map(r => ({ id: r.id, name: r.name, portal: portal.name }))),
-            catchError(() => of([] as AudienceRoleOption[])),
           )))),
       map(groups => groups.flat()),
-      catchError(() => of([] as AudienceRoleOption[])),
+      absentAs([] as AudienceRoleOption[]),
     );
   }
 

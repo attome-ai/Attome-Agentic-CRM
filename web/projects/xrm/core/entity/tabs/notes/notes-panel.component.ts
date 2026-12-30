@@ -1,10 +1,10 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe, absentAs } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { MessageComponent } from '@attome/base/ui';
 import type { EntityRecord } from '@attome/xrm';
-import { EntityService } from '@attome/xrm/core/entity/data';
+import { DiscardQuestion, EntityService } from '@attome/xrm/core/entity/data';
 import { UploadPipeline } from '@attome/xrm/core/entity/fields';
 import { FileUploadService, actionAllowed } from '@attome/xrm/core/entity/kit';
 import { MentionNames } from '@attome/xrm/core/entity/pickers';
@@ -88,6 +88,8 @@ export class NotesPanelComponent {
     [REPLY]: toSignal(this.entities.getSchema(REPLY).pipe(catchError(() => of(null)))),
   };
   private readonly writer = viewChild<NoteComposerComponent>('writer');
+  private readonly list = viewChild<ElementRef<HTMLElement>>('list');
+  private readonly question = inject(DiscardQuestion);
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -127,7 +129,7 @@ export class NotesPanelComponent {
     this.request = forkJoin({
       notes: this.entities.list(NOTE, { filters, sorts, limit: this.limit }),
       // Whoever may not read replies still sees the notes.
-      replies: this.entities.list(REPLY, { filters, sorts, limit: REPLIES }).pipe(catchError(() => of({ data: [] as EntityRecord[] }))),
+      replies: this.entities.list(REPLY, { filters, sorts, limit: REPLIES }).pipe(absentAs({ data: [] as EntityRecord[] })),
     }).subscribe({
       next: ({ notes, replies }) => {
         this.loading.set(false);
@@ -147,13 +149,21 @@ export class NotesPanelComponent {
   }
 
   startEdit(item: Note | NoteReply): void {
-    this.problem.set(null);
-    this.editing.set(item.id);
+    this.open(item.id, null);
   }
 
   startReply(note: Note): void {
-    this.problem.set(null);
-    this.answering.set(note.id);
+    this.open(null, note.id);
+  }
+
+  /** Opens one box in the list and puts the other away; what is half-written there goes only when its writer agrees. */
+  protected open(editing: string | null, answering: string | null): void {
+    if (editing === this.editing() && answering === this.answering()) return;
+    this.question.before(this.list()?.nativeElement, () => {
+      this.problem.set(null);
+      this.editing.set(editing);
+      this.answering.set(answering);
+    });
   }
 
   // ── Saving ─────────────────────────────────────────────────────────────────

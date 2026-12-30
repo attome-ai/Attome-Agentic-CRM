@@ -5,3 +5,7 @@
 /* What the summary speaks of, and what somebody pinned. */
 li[aria-current] { background: var(--color-accent-soft); }
 .icon-btn[aria-pressed='true'] { color: var(--color-accent-hover); }
+/* The answer stands under the email it answers. */
+li:has(> xrm-email-form) { flex-wrap: wrap; }
+li > xrm-email-form { flex: 1 0 100%; }
+li > xrm-happening { flex-basis: 0; }

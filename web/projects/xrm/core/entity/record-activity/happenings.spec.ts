@@ -75,8 +75,8 @@ describe('Happenings', () => {
     const happenings = await words();
     const note = entry('n', 'note', { note_text: '<p>Wants <b>two</b> units</p>' });
     expect([happenings.text(note), happenings.kind(note)]).toEqual(['Wants two units', 'recordTimeline.one.note']);
-    const call = entry('c', 'activity', { subject: 'Follow up', activity_type: 'call' });
-    expect([happenings.text(call), happenings.kind(call), happenings.icon(call)]).toEqual(['Follow up', 'Call', 'las la-phone']);
+    const call = entry('c', 'activity', { subject: 'Follow up', activity_type: 'phone_call' });
+    expect([happenings.text(call), happenings.kind(call), happenings.icon(call)]).toEqual(['Follow up', 'Phone call', 'las la-phone']);
     expect(happenings.kind(entry('m', 'state_transition', {}))).toBe('');
   });
 

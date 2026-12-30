@@ -5,11 +5,17 @@ const DAYS = /^(?:date_of_birth|end_of_(?:life|support)|expected_close|(?:period
 /** A stored code: lower case words joined by `_` or `-`. */
 const CODE = /^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*$/;
 
+/** Words a code writes small and a person does not. */
+const SPELLED: ReadonlyMap<string, string> = new Map([
+  ...['ai', 'api', 'csv', 'dhl', 'erp', 'gdpr', 'hr', 'it', 'oidc', 'pdf', 'pdpl', 'sms', 'smsa', 'url'].map(word => [word, word.toUpperCase()] as const),
+  ['linkedin', 'LinkedIn'], ['whatsapp', 'WhatsApp'],
+]);
+
 /**
  * What a person reads for a stored choice value: the field's own label
  * (`option_labels`), else the shared Arabic one, else the code written as
- * words (`in_progress` reads "In progress"). A value that is not a code
- * ("Net 30", "SAR") is shown as it is stored.
+ * words (`in_progress` reads "In progress", `sms` reads "SMS"). A value that
+ * is not a code ("Net 30", "SAR") is shown as it is stored.
  */
 export function choiceText(
   value: string,
@@ -20,7 +26,7 @@ export function choiceText(
   if (own) return own;
   if (lang === 'ar' && Object.hasOwn(CHOICE_LABELS_AR, value)) return CHOICE_LABELS_AR[value];
   if (!CODE.test(value)) return value;
-  const words = value.replace(/[_-]/g, ' ');
+  const words = value.split(/[_-]/).map(word => SPELLED.get(word) ?? word).join(' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 

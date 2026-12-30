@@ -22,7 +22,7 @@
   <div class="filter-bar">
     <div class="prefix-tabs" role="group" [attr.aria-label]="'recordTimeline.filterLabel' | translate">
       <button type="button" data-testid="timeline-chip-all" [attr.aria-pressed]="selected().size === 0" (click)="clearFilter()">{{ 'recordTimeline.all' | translate }}</button>
-      @for (kind of kinds; track kind) {
+      @for (kind of kinds(); track kind) {
         <button type="button" [attr.data-testid]="'timeline-chip-' + kind" [attr.aria-pressed]="isSelected(kind)" (click)="toggle(kind)">
           {{ 'recordTimeline.kinds.' + kind | translate }}
         </button>
@@ -33,31 +33,29 @@
         <i class="las la-sticky-note" aria-hidden="true"></i>{{ 'recordTimeline.addNote' | translate }}
       </button>
       <button type="button" class="btn btn-sm" data-testid="timeline-log-call" [attr.aria-expanded]="form() === 'call'" (click)="openForm('call')">
-        <i class="las la-phone" aria-hidden="true"></i>{{ 'recordTimeline.logCall' | translate }}
+        <i class="las la-phone" aria-hidden="true"></i>{{ 'activitiesPanel.logCall' | translate }}
       </button>
-      <button type="button" class="btn btn-sm" data-testid="timeline-add-task" [attr.aria-expanded]="form() === 'task'" (click)="openForm('task')">
-        <i class="las la-tasks" aria-hidden="true"></i>{{ 'recordTimeline.addTask' | translate }}
+      <button type="button" class="btn btn-sm" data-testid="timeline-plan" [attr.aria-expanded]="form() === 'plan'" (click)="openForm('plan')">
+        <i class="las la-tasks" aria-hidden="true"></i>{{ 'activitiesPanel.plan' | translate }}
       </button>
     </div>
   </div>
 
-  @if (form(); as f) {
-    <form class="card field-stack" data-testid="timeline-form" (ngSubmit)="saveForm()">
-      <label class="field">
-        <span>{{ 'recordTimeline.forms.' + f | translate }}</span>
-        <textarea name="text" rows="3" dir="auto" data-testid="timeline-form-text" [ngModel]="formText()" (ngModelChange)="formText.set($event)"></textarea>
-      </label>
-      @if (f === 'task') {
+  @switch (form()) {
+    @case ('note') {
+      <form class="card field-stack" data-testid="timeline-form" (submit)="$event.preventDefault(); saveNote()">
         <label class="field">
-          <span>{{ 'recordTimeline.due' | translate }}</span>
-          <input type="date" name="due" data-testid="timeline-form-due" [ngModel]="formDue()" (ngModelChange)="formDue.set($event)" />
+          <span>{{ 'recordTimeline.note' | translate }}</span>
+          <textarea rows="3" dir="auto" data-testid="timeline-form-text" [value]="note()" (input)="note.set($any($event.target).value)"></textarea>
         </label>
-      }
-      <div class="btn-row">
-        <button type="submit" class="btn-primary" data-testid="timeline-form-save" [disabled]="saving() || !formText().trim()">{{ 'recordTimeline.save' | translate }}</button>
-        <button type="button" class="btn" (click)="openForm(null)">{{ 'recordTimeline.cancel' | translate }}</button>
-      </div>
-    </form>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary" data-testid="timeline-form-save" [disabled]="saving() || !note().trim()">{{ 'recordTimeline.save' | translate }}</button>
+          <button type="button" class="btn" (click)="openForm(null)">{{ 'recordTimeline.cancel' | translate }}</button>
+        </div>
+      </form>
+    }
+    @case ('call') { <xrm-activity-form [made]="true" [entity]="entityName()" [recordId]="recordId()" (saved)="wrote()" (closed)="openForm(null)" /> }
+    @case ('plan') { <xrm-activity-form [entity]="entityName()" [recordId]="recordId()" (saved)="wrote()" (closed)="openForm(null)" /> }
   }
   @if (actionError()) {
     <p class="notice" data-tone="danger" role="alert" data-testid="timeline-action-error">
@@ -97,8 +95,8 @@
           }
           <li data-testid="timeline-entry" [attr.data-kind]="entry.kind" [attr.id]="'tl-' + entry.source_id" [attr.aria-current]="highlighted() === entry.source_id ? 'true' : null">
             <xrm-happening [entry]="entry" />
-            @if (entry.kind === 'communication') {
-              <button type="button" class="icon-btn" data-testid="timeline-reply" [attr.aria-label]="'recordTimeline.reply' | translate" [title]="'recordTimeline.reply' | translate" (click)="reply.emit(entry)">
+            @if (answerable(entry)) {
+              <button type="button" class="icon-btn" data-testid="timeline-reply" [attr.aria-expanded]="answering() === entry.source_id" [attr.aria-label]="'recordTimeline.reply' | translate" [title]="'recordTimeline.reply' | translate" (click)="answer(entry.source_id)">
                 <i class="las la-reply" aria-hidden="true"></i>
               </button>
             }
@@ -107,6 +105,9 @@
                     [attr.aria-label]="(pinned(entry) ? 'recordTimeline.unpin' : 'recordTimeline.pin') | translate" (click)="togglePin(entry)">
               <i class="las la-thumbtack" aria-hidden="true"></i>
             </button>
+            @if (answering() === entry.source_id) {
+              <xrm-email-form [entity]="entry.source_record.entity" [recordId]="entry.source_record.id" [answers]="entry.source_id" (sent)="wrote()" (closed)="answer(entry.source_id)" />
+            }
           </li>
         }
       </ol>
