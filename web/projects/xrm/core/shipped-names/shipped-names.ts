@@ -13,7 +13,7 @@ const ARABIC: Record<string, string> = {
   'My Saved Searches': 'عمليات البحث المحفوظة', 'Integration Events': 'أحداث التكامل', 'S2S Access Log': 'سجل وصول الأنظمة', 'System accounts': 'حسابات النظام',
   'AI Assistant Completion Rate': 'نسبة إكمال المساعد للطلبات', 'AI Assistant Handoffs': 'تحويلات المساعد إلى موظف', 'AI Assistant Thumbs-Up Share': 'نسبة الإعجاب بردود المساعد',
   'AI Assistant Tool Calls': 'استخدام المساعد للأدوات', 'AI Assistant Turns Started': 'الطلبات المرسلة إلى المساعد', 'AI Suggestion Acceptance Rate': 'نسبة قبول اقتراحات الذكاء الاصطناعي',
-  'Billing: Payouts with differences': 'الفوترة: دفعات فيها فروقات', 'Payouts with differences': 'دفعات فيها فروقات', 'Payments this month': 'مدفوعات هذا الشهر',
+  'Billing: Payouts with differences': 'الفوترة: دفعات فيها فروقات', 'Payouts with differences': 'دفعات فيها فروقات', 'Payments this month': 'مدفوعات هذا الشهر', 'Policies expiring in 90 days': 'سياسات تنتهي خلال 90 يومًا',
   'CRM: Active Accounts Count': 'العملاء: عدد الحسابات النشطة', 'CRM: Lead Funnel': 'العملاء: قمع العملاء المحتملين', 'CRM: Open Pipeline Value': 'العملاء: قيمة الفرص المفتوحة', 'CRM: Opportunities by Stage': 'العملاء: الفرص حسب المرحلة',
   'CS: Average CSAT': 'الخدمة: متوسط رضا العملاء', 'CS: Backlog Age': 'الخدمة: عمر التذاكر المتراكمة', 'CS: First Contact Resolution': 'الخدمة: الحل من أول تواصل', 'CS: Handle Time by Agent': 'الخدمة: زمن المعالجة حسب الموظف',
   'CS: Open Tickets': 'الخدمة: التذاكر المفتوحة', 'CS: SLA Attainment by Customer': 'الخدمة: تحقيق مستوى الخدمة حسب العميل', 'CS: SLA Compliance': 'الخدمة: الالتزام بمستوى الخدمة',

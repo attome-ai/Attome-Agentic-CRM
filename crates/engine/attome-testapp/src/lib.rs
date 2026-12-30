@@ -382,6 +382,8 @@ async fn build_system(config: AppConfig, db: attome_db::DbPool) -> (axum::Router
     let seed_lock = platform_seed_lock(&db).await;
     let system = EngineSystem::builder(EngineState::new(base))
         .register(attome_security::model::SecurityModel)
+        // E27: erasing a person ends what the consent ledger allows.
+        .register(attome_compliance::model::ComplianceModel)
         .register(attome_billing::BillingModel)
         // F11: the revenue recognition routes (`/api/v1/ledger/revrec/*`).
         .register(attome_ledger::LedgerModel)
@@ -609,6 +611,23 @@ impl TestApp {
     ) -> (StatusCode, Value) {
         let cookie = self.admin.cookie.clone();
         self.request_as(&cookie, method, path, body).await
+    }
+
+    /// E27: writes down, as the administrator, that a record's person gave
+    /// or withdrew consent to `purpose` on every channel.
+    pub async fn consent(&self, (entity, id): (&str, Uuid), purpose: &str, given: bool) {
+        let word = if given { "grant" } else { "withdraw" };
+        let body = serde_json::json!({
+            "purpose_key": purpose, "regarding_entity": entity, "regarding_id": id,
+        });
+        let (status, answer) = self
+            .request(
+                Method::POST,
+                &format!("/api/v1/consents/{word}"),
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{word} {purpose}: {answer}");
     }
 
     /// Sends one request with no credential, the raw `body` and `headers`,

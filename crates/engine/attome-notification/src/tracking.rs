@@ -284,23 +284,23 @@ pub fn sign(secret: &str, claim: &str) -> Option<String> {
     attome_auth::signed_link::sign(secret, DOMAIN, claim, expires)
 }
 
-/// Whether the person the email is about withdrew tracking (E27 ledger,
-/// purpose [`OPT_OUT_PURPOSE`]).
+/// Whether the person the email is about, or the company they belong to,
+/// withdrew tracking (E27 ledger, purpose [`OPT_OUT_PURPOSE`]).
 pub async fn opted_out(
     conn: &mut sqlx::PgConnection,
+    state: &EngineState,
     entity_name: &str,
     record_id: Uuid,
 ) -> Result<bool, AppError> {
     if !matches!(entity_name, "contact" | "lead" | "account") {
         return Ok(false);
     }
-    let decision = attome_core::consent_rules::gate(
+    let decision = attome_core::consent_rules::decision(
         conn,
+        state,
         (entity_name, record_id),
-        None,
         OPT_OUT_PURPOSE,
         "email",
-        None,
     )
     .await?;
     Ok(matches!(

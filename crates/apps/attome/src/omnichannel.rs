@@ -149,10 +149,9 @@
 //! `bot.handoff` itself uses). Unset (the default): the widget behaves as
 //! always-open, matching `service_sla_policy.calendar_ref`'s own opt-in posture.
 //!
-//! **Consent (M24/D-428) does NOT apply here.** `attome_notification::
-//! consent_gate::has_active_consent` (and `bot_handoff.rs`'s own consent
-//! check) both exist specifically for OUTBOUND MARKETING and for opting a
-//! subject into raw-transcript retention — a web-chat reply is a purely
+//! **Consent (M24/D-428) does NOT apply here.** The consent rule
+//! (`attome_core::consent_rules`) is asked before OUTBOUND MARKETING and
+//! before a raw transcript is kept — a web-chat reply is a purely
 //! reactive response to a conversation the visitor themselves just initiated,
 //! never an unsolicited outbound send. The module plan's own checklist item
 //! is scoped to "consent requirement (M24) for outbound marketing", and web

@@ -154,12 +154,11 @@ async fn reachable(
     let sql = format!(
         "SELECT COUNT(*) FROM {} t \
          WHERE t.id = ANY($1) AND COALESCE(trim(t.email), '') <> '' {sunset} \
-           AND EXISTS (SELECT 1 FROM consent_current c \
-               WHERE c.subject_entity = $3 AND c.subject_id = t.id AND c.purpose_key = $2 \
-                 AND c.channel IN ('email', 'any') AND c.status = 'granted') \
+           AND {} \
            AND NOT EXISTS (SELECT 1 FROM email_suppression s \
                WHERE lower(s.email) = lower(trim(t.email)))",
-        quote_ident(entity)
+        quote_ident(entity),
+        attome_core::consent_rules::allowed_sql(state, "$3", "t.id", "$2", "'email'"),
     );
     sqlx::query_scalar(&sql)
         .bind(ids)

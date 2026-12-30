@@ -916,6 +916,11 @@ async fn dispatch_platform_job(
             if lapsed > 0 {
                 tracing::info!(lapsed, "consent expiry: grants withdrawn");
             }
+            // A consent somebody wrote down that senders do not know of yet.
+            let brought = attome_compliance::consent::follow_missed(&attome_state).await?;
+            if brought > 0 {
+                tracing::warn!(brought, "consent records brought into the ledger late");
+            }
         }
         EngineJob::ExecuteRetentionAction { action_id } => {
             attome_compliance::retention::execute_action(&attome_state, action_id).await?;

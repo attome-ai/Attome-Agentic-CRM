@@ -21,6 +21,7 @@
 
 use attome_audit::AuditOperation;
 use attome_core::EngineState;
+use attome_core::consent_rules::allowed_sql;
 use attome_core::quote_ident;
 use attome_integration::connector::adapters::sms::{country_of, e164, segments};
 use attome_server::authz::{Authorized, Privilege, PrivilegeKey};
@@ -212,14 +213,12 @@ async fn recipients(
     }
     let sql = format!(
         "SELECT t.id, t.{} FROM {} t \
-          WHERE t.id = ANY($1) AND COALESCE(trim(t.{}), '') <> '' \
-            AND EXISTS (SELECT 1 FROM consent_current c \
-                 WHERE c.subject_entity = $3 AND c.subject_id = t.id AND c.purpose_key = $2 \
-                   AND c.channel IN ('sms', 'any') AND c.status = 'granted') \
+          WHERE t.id = ANY($1) AND COALESCE(trim(t.{}), '') <> '' AND {} \
           ORDER BY t.id LIMIT $4",
         quote_ident(phone_column),
         quote_ident(&target),
         quote_ident(phone_column),
+        allowed_sql(state, "$3", "t.id", "$2", "'sms'"),
     );
     let rows: Vec<(Uuid, String)> = sqlx::query_as(&sql)
         .bind(&people)
@@ -379,16 +378,13 @@ pub async fn sweep(state: &EngineState) -> Result<u32, AppError> {
     let mut sent = 0;
     for (send_id, body, purpose) in sends {
         // Recipients whose consent still stands, held ones last.
-        let pending: Vec<(String, Uuid, String, bool)> = sqlx::query_as(
-            "SELECT r.subject_entity, r.subject_id, r.phone, \
-                    EXISTS (SELECT 1 FROM consent_current c \
-                      WHERE c.subject_entity = r.subject_entity AND c.subject_id = r.subject_id \
-                        AND c.purpose_key = $2 AND c.channel IN ('sms', 'any') \
-                        AND c.status = 'granted') \
+        let pending: Vec<(String, Uuid, String, bool)> = sqlx::query_as(&format!(
+            "SELECT r.subject_entity, r.subject_id, r.phone, {} \
                FROM sms_campaign_recipient r \
               WHERE r.send_id = $1 AND r.status = 'pending' \
               ORDER BY r.subject_id LIMIT $3",
-        )
+            allowed_sql(state, "r.subject_entity", "r.subject_id", "$2", "'sms'"),
+        ))
         .bind(send_id)
         .bind(&purpose)
         .bind(BATCH * 5)

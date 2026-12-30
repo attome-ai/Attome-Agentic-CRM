@@ -109,10 +109,8 @@ pub async fn template_gate(
     if template_allowed(category, false) {
         return Ok(true);
     }
-    let decision =
-        attome_compliance::consent::gate(&state.base.db, person, None, purpose, "whatsapp", None)
-            .await?;
-    Ok(template_allowed(category, decision.allowed()))
+    let consented = attome_core::consent_rules::allowed(state, person, purpose, "whatsapp").await?;
+    Ok(template_allowed(category, consented))
 }
 
 fn licensed(state: &EngineState) -> Result<(), AppError> {

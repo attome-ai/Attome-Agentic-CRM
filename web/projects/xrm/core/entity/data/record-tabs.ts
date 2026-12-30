@@ -70,15 +70,14 @@ const LABEL_KEYS: Record<RecordTabId, string> = {
 
 /**
  * Whether a tab says nothing on this record type: a document is not attached
- * to itself and a note takes no notes, consent is not asked about consent
- * (M24, D-428), and some tabs belong to one record type only.
+ * to itself and a note takes no notes, and some tabs belong to one record type
+ * only.
  */
 function hiddenOn(tab: RecordTabId, entityName: string): boolean {
   switch (tab) {
     case 'documents': return entityName === 'attome_document';
     case 'notes':     return entityName === 'note';
     case 'activities': return entityName === 'activity';
-    case 'consent':   return entityName === 'audit_consent' || entityName === 'audit_consent_purpose';
     // F6-T17: a sales order's fulfilment, line by line; only orders have it.
     case 'fulfilment': return entityName !== 'order';
     // D6-T10: an opportunity's lines.
@@ -104,6 +103,14 @@ const FEATURES: Readonly<Record<string, string>> = { lines: 'sales.opportunity_l
 /** The feature without which a tab is not there; null for one that always is. */
 export function featureOfTab(entityName: string, id: string): string | null {
   return entityName === 'opportunity' && Object.hasOwn(FEATURES, id) ? FEATURES[id] : null;
+}
+
+/** The fields somebody is reached by. */
+const REACHED_BY: ReadonlySet<string> = new Set(['email', 'phone', 'mobile_phone', 'mobile']);
+
+/** Consent is asked of somebody who can be written to or called, a contact or a company, not of an invoice. */
+export function withoutConsent(tabs: XrmFormTabDef[], fields: readonly { name: string }[] | undefined): XrmFormTabDef[] {
+  return fields?.some(field => REACHED_BY.has(field.name)) ? tabs : tabs.filter(tab => tab.id !== 'consent');
 }
 
 /** Whether what stands in a record tab is changed and saved with the record, as a deal's lines are. */

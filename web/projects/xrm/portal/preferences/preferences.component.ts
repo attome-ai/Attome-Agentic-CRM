@@ -27,7 +27,7 @@ export interface PreferenceChange {
 }
 
 /** Channels with their own label; any other shows its code as words. */
-const KNOWN_CHANNELS = new Set(['any', 'email', 'sms', 'whatsapp', 'phone', 'ads']);
+const KNOWN_CHANNELS = new Set(['email', 'sms', 'whatsapp', 'phone', 'ads']);
 
 const PATH = '/api/v1/consents/preferences';
 

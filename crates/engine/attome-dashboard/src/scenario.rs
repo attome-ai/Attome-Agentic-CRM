@@ -187,11 +187,10 @@ pub struct ScenarioResultRow {
 const RESULT_COLUMNS: &str =
     "id, scenario_ref, metric_ref, baseline_value, scenario_value, delta, status, note";
 
-/// Generic over `sqlx::PgExecutor` (same convention
-/// `attome-notification::consent_gate::has_active_consent` already uses) so
-/// `evaluate` below can run every `INSERT` this makes inside its one
-/// `db.begin()` transaction — `&mut *tx`, not the bare pool — making the N
-/// result rows for one `evaluate` call atomic (R-12 step 4).
+/// Generic over `sqlx::PgExecutor` so `evaluate` below can run every
+/// `INSERT` this makes inside its one `db.begin()` transaction —
+/// `&mut *tx`, not the bare pool — making the N result rows for one
+/// `evaluate` call atomic (R-12 step 4).
 #[allow(clippy::too_many_arguments)]
 async fn insert_result<'e, E>(
     executor: E,

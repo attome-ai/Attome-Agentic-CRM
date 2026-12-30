@@ -1,9 +1,9 @@
-//! Integration test for the M24/D-428 consent-enforcement seam
-//! (`attome_notification::consent_gate`, wired into
-//! `dispatch::create_dispatch`'s email-channel decision). Covers the real
-//! behavior the pure logic in `consent_gate.rs` can't exercise on its own —
-//! a live `audit_consent`/`audit_consent_purpose` fixture (provisioned via the
-//! real `attome_compliance::consent_seed::seed`, not a hand-duplicated schema)
+//! Integration test for the consent a template can ask for (M24/D-428):
+//! `dispatch::create_dispatch` sends its email only to somebody the consent
+//! ledger allows it for (`attome_core::consent_rules`, E27). Covers the real
+//! behavior the pure rule can't exercise on its own — live consent records
+//! (provisioned via the real `attome_compliance::consent_seed::seed`, not a
+//! hand-duplicated schema) brought into the ledger the way a saved one is,
 //! and the actual `SendEmail` job (not-)enqueued.
 //!
 //! Requires a live Postgres (`DATABASE_URL`), same convention as
@@ -85,6 +85,8 @@ async fn insert_purpose(db: &DbPool, key: &str) -> Uuid {
     .expect("insert test consent purpose")
 }
 
+/// Writes one consent record and brings it into the ledger, as the step
+/// after a save does.
 async fn insert_consent(
     db: &DbPool,
     purpose_id: Uuid,
@@ -97,20 +99,25 @@ async fn insert_consent(
     } else {
         ("granted_at", "NOW()")
     };
-    sqlx::query(&format!(
+    let id: Uuid = sqlx::query_scalar(&format!(
         "INSERT INTO audit_consent \
              (purpose_ref, regarding_entity, regarding_id, subject_reference, status, \
               {extra_col}, source) \
-         VALUES ($1, $2, $3, $4, $5, {extra_expr}, 'api')"
+         VALUES ($1, $2, $3, $4, $5, {extra_expr}, 'api') RETURNING id"
     ))
     .bind(purpose_id)
     .bind(regarding_entity)
     .bind(regarding_id)
     .bind(format!("{regarding_id}@test.invalid"))
     .bind(status)
-    .execute(db)
+    .fetch_one(db)
     .await
     .expect("insert test consent row");
+    let mut conn = db.acquire().await.expect("a connection");
+    let followed = attome_compliance::consent::follow_record(&mut conn, id, None)
+        .await
+        .expect("bring the consent into the ledger");
+    assert!(followed, "the record names somebody, so the ledger gets it");
 }
 
 async fn insert_template(db: &DbPool, template_key: &str, consent_purpose_key: &str) {

@@ -149,7 +149,7 @@ const DYNAMIC_ACTION: &str = "Dynamic";
 /// If this ever reaches 0, delete the constant and both halves of
 /// `bare_record_scoped_routes_ratchet_downward` rather than leaving a floor
 /// nothing can trip.
-const MAX_BARE_RECORD_SCOPED: usize = 6;
+const MAX_BARE_RECORD_SCOPED: usize = 5;
 
 /// Routes carrying neither an `Authorized<P>` policy nor a `require_*` call,
 /// each with the reason it is safe. Verified by reading every handler.

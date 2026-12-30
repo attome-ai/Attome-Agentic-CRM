@@ -17,7 +17,7 @@
 //! Both are Consequential, so an agent's call waits for a person's approval,
 //! and both refuse unless the lead holds a grant in force for
 //! [`OUTREACH_PURPOSE`] on email in the consent ledger (E27,
-//! `attome_core::consent_rules::gate`); no grant, a withdrawal or an
+//! `attome_core::consent_rules`); no grant, a withdrawal or an
 //! account opt-out refuses, never sends. Both act only on a lead the caller
 //! may update, apply an agent session's write caps, and record an
 //! `agent_task` outcome tied to the session (rule `ai.lead`).
@@ -130,7 +130,7 @@ fn text_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, AppError> {
 /// Pure.
 pub fn refusal(decision: Decision) -> Option<&'static str> {
     match decision {
-        Decision::Allowed | Decision::Bypassed => None,
+        Decision::Allowed => None,
         Decision::NoConsent => Some("the lead has not consented to sales outreach"),
         Decision::Withdrawn => Some("the lead withdrew consent to sales outreach"),
         Decision::AccountOptOut => Some("the lead's account opted out of sales outreach"),
@@ -190,19 +190,11 @@ async fn contactable_lead(
     })
 }
 
-/// The consent ledger's decision for emailing the lead. A lead has no
-/// account until it converts, so only its own rows count.
+/// The consent ledger's decision for emailing the lead.
 async fn outreach_decision(state: &EngineState, lead_id: Uuid) -> Result<Decision, AppError> {
     let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
-    attome_core::consent_rules::gate(
-        &mut conn,
-        ("lead", lead_id),
-        None,
-        OUTREACH_PURPOSE,
-        "email",
-        None,
-    )
-    .await
+    let lead = ("lead", lead_id);
+    attome_core::consent_rules::decision(&mut conn, state, lead, OUTREACH_PURPOSE, "email").await
 }
 
 async fn session_caps(

@@ -145,13 +145,9 @@ pub async fn request_feedback(
         FeedbackMode::Survey => {
             let mut consented = Vec::new();
             for contact in readable {
-                if attome_notification::consent_gate::has_active_consent(
-                    &state.base.db,
-                    "contact",
-                    &contact.to_string(),
-                    SURVEY_PURPOSE,
-                )
-                .await?
+                let person = ("contact", contact);
+                if attome_core::consent_rules::allowed(state, person, SURVEY_PURPOSE, "email")
+                    .await?
                 {
                     consented.push(contact);
                 } else {

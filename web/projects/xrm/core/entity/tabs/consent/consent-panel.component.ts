@@ -1,171 +1,142 @@
-import { LangService, TranslatePipe } from '@attome/base';
-import { MessageComponent } from '@attome/base/ui';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { EntityService } from '@attome/xrm/core/entity/data';
-import { RelatedGridComponent, RelatedGridFilter } from '../related-grid/related-grid.component';
-import { ConsentAdminService } from './consent-admin.service';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
+import { type DataColumn, DataTableComponent, MessageComponent } from '@attome/base/ui';
+import { AccessService } from '@attome/xrm/core/access/data';
+import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
+import { answerTo } from '@attome/xrm/core/query/data';
+import { PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
+import { map } from 'rxjs';
 
-interface ConsentPurposeRow {
-  id: string;
-  key: string;
-  description: string | null;
-}
-
-interface ConsentEventRow {
-  purpose_ref: string;
-  status: string;
-  subject_reference: string;
-  created_at: string;
-}
-
-export interface PurposeStatus {
-  purpose: ConsentPurposeRow;
-  /** `null` when this subject has no `audit_consent` row for this purpose at all. */
-  status: string | null;
-  subjectReference: string | null;
-}
+import { type ConsentChange, type ConsentStatus, ConsentWords, LOOKS, type PurposeConsent, groupsOf } from './consent-data';
+import { WriteConsentComponent } from './write-consent.component';
 
 /**
- * Drop-in "Consent" section for any record form (M24, D-428) — generic
- * across every entity, exactly like `CommunicationsPanelComponent`/
- * `NotesPanelComponent`: it links to its subject via the same polymorphic
- * `regarding_entity`/`regarding_id` pair `note` uses for `entity_name`/
- * `record_id`, not a per-entity lookup field.
- *
- * Two halves, deliberately split by what each is best at:
- * - The status summary above computes "is this purpose currently granted?"
- *   from the same append-only `audit_consent` timeline (latest row per
- *   `purpose_ref`, by `created_at` — a later withdrawal always supersedes an
- *   earlier grant, D-428) and offers the one action the generic entity
- *   engine cannot express: withdrawal, via the dedicated
- *   `POST /api/v1/consents/withdraw` (`ConsentAdminService`).
- * - The history grid below is an ordinary `RelatedGridComponent` over
- *   `audit_consent` with `allowCreate` — recording a new grant is just an
- *   ordinary entity create, same as any other related record, and
- *   `audit_consent` being append-only (no PATCH/DELETE surface on it at all)
- *   already keeps every past event immutable without this component doing
- *   anything special.
+ * A record's Consent tab (M24, E27): what its person, or the company, allows
+ * today for every purpose, by the rule every sender asks, and what was said
+ * when. What somebody says is written down here; nothing is ever changed or
+ * taken off the list, a withdrawal is the next entry.
  */
 @Component({
   selector: 'xrm-consent-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, MessageComponent, RelatedGridComponent, TranslatePipe],
-  styleUrls: ['./consent-panel.component.css'],
-  templateUrl: './consent-panel.component.html',
+  imports: [DataTableComponent, MessageComponent, RouterLink, TranslatePipe, WriteConsentComponent],
+  host: { class: 'page-stack' },
+  template: `
+    @if (asked.problem(); as problem) {
+      <base-message [kind]="problem.kind === 'forbidden' ? 'denied' : 'error'" [text]="problem.kind === 'forbidden' ? '' : asked.error()" (retry)="again()" />
+    } @else if (!status()) {
+      <base-message kind="loading" [rows]="3" />
+    } @else {
+      @if (said(); as text) { <p class="notice" data-tone="good" role="status" data-said><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
+      <section class="card" aria-labelledby="consent-now">
+        <h3 id="consent-now">{{ 'consents.heading' | translate }}</h3>
+        <p class="hint">{{ (entityName() === 'account' ? 'consents.leadCompany' : 'consents.lead') | translate }}</p>
+        @if (purposes().length) {
+          <ul class="row-list">
+            @for (row of purposes(); track row.purpose.id) {
+              <li [attr.data-purpose]="row.purpose.key">
+                <div class="row-text">
+                  <span dir="auto">{{ words.purpose(row.purpose.key) }}</span>
+                  @if (row.purpose.description; as text) { <span class="row-note" dir="auto">{{ text }}</span> }
+                  <ul class="chip-list">
+                    @for (group of row.groups; track group.text) {
+                      <li class="chip" [attr.data-tone]="group.tone">@if (group.icon) { <i [class]="group.icon" aria-hidden="true"></i> }{{ group.text }}</li>
+                    }
+                  </ul>
+                </div>
+                @if (mayWrite()) {
+                  @if (row.missing) { <button type="button" class="btn btn-sm" data-record (click)="open(row.purpose, true)">{{ 'consents.record' | translate }}</button> }
+                  @if (row.allowed) { <button type="button" class="btn btn-sm" data-withdraw (click)="open(row.purpose, false)">{{ 'consents.withdraw' | translate }}</button> }
+                }
+              </li>
+            }
+          </ul>
+        } @else {
+          <base-message kind="empty" icon="las la-check-circle" [heading]="'consents.none' | translate" [text]="'consents.noneText' | translate">
+            @if (access.hasPrivilege('audit_consent_purpose.create')) { <a class="btn" [routerLink]="toPurposes">{{ 'consents.purposes' | translate }}</a> }
+          </base-message>
+        }
+      </section>
+      <section aria-labelledby="consent-history">
+        <div class="section-header"><h3 id="consent-history">{{ 'consents.history' | translate }}</h3></div>
+        <base-data-table testId="consent-history" [label]="'consents.history' | translate" [columns]="columns()" [rows]="status()!.history" [emptyHeading]="'consents.nothing' | translate" [emptyText]="'consents.nothingText' | translate" />
+        @if (status()!.history_total > status()!.history.length) {
+          <p class="hint">{{ 'consents.newest' | translate: { shown: format.number(status()!.history.length), total: format.number(status()!.history_total) } }}</p>
+        }
+      </section>
+      @if (writing(); as what) {
+        <xrm-write-consent [purpose]="what.purpose" [grant]="what.grant" [entity]="entityName()" [recordId]="recordId()" (written)="wrote(what.grant)" (closed)="writing.set(null)" />
+      }
+    }
+  `,
 })
 export class ConsentPanelComponent {
+  private readonly sdk = inject(SdkService);
   private readonly lang = inject(LangService);
+  private readonly names = inject(RecordNames);
+  protected readonly access = inject(AccessService);
+  protected readonly format = inject(LocalFormat);
+  protected readonly words = inject(ConsentWords);
+
   readonly entityName = input.required<string>();
   readonly recordId = input.required<string>();
 
-  private readonly entityService = inject(EntityService);
-  private readonly consentAdmin = inject(ConsentAdminService);
-
-  readonly loading = signal(true);
-  /** The `purpose.id` currently mid-withdrawal, or `null`. */
-  readonly withdrawing = signal<string | null>(null);
-  readonly errorMessage = signal<string | null>(null);
-
-  private readonly purposes = signal<ConsentPurposeRow[]>([]);
-  private readonly events = signal<ConsentEventRow[]>([]);
-
-  readonly filters = computed<RelatedGridFilter[]>(() => [
-    { field: 'regarding_entity', value: this.entityName() },
-    { field: 'regarding_id', value: this.recordId() },
-  ]);
-
-  readonly statuses = computed<PurposeStatus[]>(() => {
-    const events = this.events(); // sorted desc by created_at — see fetchEvents
-    return this.purposes().map(purpose => {
-      const latest = events.find(e => e.purpose_ref === purpose.id) ?? null;
-      return {
-        purpose,
-        status: latest?.status ?? null,
-        subjectReference: latest?.subject_reference ?? null,
-      };
-    });
+  private readonly turn = signal(0);
+  protected readonly asked = answerTo(
+    () => ({ entity: this.entityName(), id: this.recordId(), turn: this.turn() }),
+    ({ entity, id }) => this.sdk.get<ConsentStatus>('/api/v1/consents/status', { query: { entity, id } }).pipe(map(status => ({ id, status }))),
+  );
+  /** What this record's person allows; nothing while the answer is still another's. */
+  protected readonly status = computed(() => {
+    const answer = this.asked.value();
+    return answer?.id === this.recordId() ? answer.status : null;
   });
 
+  protected readonly mayWrite = computed(() => this.access.hasPrivilege('audit_consent.create'));
+  protected readonly toPurposes = entityListRoute('audit_consent_purpose');
+  protected readonly purposes = computed(() => (this.status()?.purposes ?? []).map(purpose => {
+    const groups = groupsOf(purpose.channels, moment => this.format.dayOf(moment));
+    return {
+      purpose,
+      groups: groups.map(group => ({ ...LOOKS[group.state], text: this.words.group(group, groups.length === 1) })),
+      allowed: groups.some(group => group.state === 'allowed'),
+      missing: groups.some(group => group.state !== 'allowed'),
+    };
+  }));
+
+  /** What is being written down; another record's page starts without. */
+  protected readonly writing = linkedSignal<string, { purpose: PurposeConsent; grant: boolean } | null>({ source: () => this.recordId(), computation: () => null });
+  protected readonly said = linkedSignal<string, string | null>({ source: () => this.recordId(), computation: () => null });
+
+  protected readonly columns = computed<readonly DataColumn<ConsentChange>[]>(() => [
+    { key: 'occurred_at', label: this.lang.translate('consents.when'), kind: 'day', sortable: false,
+      link: row => row.consent_id && `${entityFormRoute('audit_consent').join('/')}?id=${row.consent_id}` },
+    { key: 'granted', label: this.lang.translate('consents.what'), kind: 'status', sortable: false,
+      value: row => this.lang.translate(row.granted ? 'consents.given' : 'consents.taken'), tone: row => LOOKS[row.granted ? 'allowed' : 'withdrawn'].tone },
+    { key: 'purpose_key', label: this.lang.translate('consents.forWhat'), sortable: false, value: row => this.words.purpose(row.purpose_key) },
+    { key: 'channel', label: this.lang.translate('consents.byWay'), sortable: false, value: row => this.words.way(row.channel) },
+    { key: 'source', label: this.lang.translate('consents.how'), sortable: false, value: row => this.words.source(row.source),
+      note: row => row.recorded_by && this.names.record(PERSON, row.recorded_by) },
+  ]);
+
   constructor() {
-    effect(() => {
-      const e = this.entityName();
-      const r = this.recordId();
-      untracked(() => {
-        if (e && r) this.load();
-      });
-    });
+    this.access.ready().subscribe();
   }
 
-  load(): void {
-    this.loading.set(true);
-    this.errorMessage.set(null);
-    this.entityService.list('audit_consent_purpose', { limit: 100 }).subscribe({
-      next: res => {
-        this.purposes.set(res.data.map(item => {
-          const raw = item.data as Record<string, unknown>;
-          return {
-            id: item.id,
-            key: String(raw['key'] || ''),
-            description: (raw['description'] as string | undefined) ?? null,
-          };
-        }));
-        this.fetchEvents();
-      },
-      error: err => {
-        this.loading.set(false);
-        this.errorMessage.set(this.lang.errorText(err));
-      },
-    });
+  protected again(): void {
+    this.turn.update(turn => turn + 1);
   }
 
-  private fetchEvents(): void {
-    this.entityService.list('audit_consent', {
-      filters: [
-        { field: 'regarding_entity', op: 'eq', value: this.entityName() },
-        { field: 'regarding_id', op: 'eq', value: this.recordId() },
-      ],
-      sorts: [{ field: 'created_at', dir: 'desc' }],
-      limit: 200,
-    }).subscribe({
-      next: res => {
-        this.events.set(res.data.map(item => {
-          const raw = item.data as Record<string, unknown>;
-          return {
-            purpose_ref: String(raw['purpose_ref'] || ''),
-            status: String(raw['status'] || ''),
-            subject_reference: String(raw['subject_reference'] || ''),
-            created_at: item.created_at || '',
-          };
-        }));
-        this.loading.set(false);
-      },
-      error: err => {
-        this.loading.set(false);
-        this.errorMessage.set(this.lang.errorText(err));
-      },
-    });
+  protected open(purpose: PurposeConsent, grant: boolean): void {
+    this.said.set(null);
+    this.writing.set({ purpose, grant });
   }
 
-  withdraw(entry: PurposeStatus): void {
-    if (!entry.subjectReference || entry.status !== 'granted') return;
-    this.withdrawing.set(entry.purpose.id);
-    this.errorMessage.set(null);
-    this.consentAdmin.withdraw({
-      purpose_key: entry.purpose.key,
-      subject_reference: entry.subjectReference,
-      regarding_entity: this.entityName(),
-      regarding_id: this.recordId(),
-    }).subscribe({
-      next: () => {
-        this.withdrawing.set(null);
-        this.fetchEvents();
-      },
-      error: err => {
-        this.withdrawing.set(null);
-        this.errorMessage.set(this.lang.errorText(err));
-      },
-    });
+  protected wrote(grant: boolean): void {
+    this.writing.set(null);
+    this.said.set(this.lang.translate(grant ? 'consents.recorded' : 'consents.withdrawn'));
+    this.again();
   }
 }

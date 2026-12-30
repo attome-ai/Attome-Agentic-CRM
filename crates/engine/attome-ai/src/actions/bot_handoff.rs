@@ -26,21 +26,12 @@
 //! A caller MAY attach `raw_transcript` to the action's arguments — an
 //! orchestrator that has the full `Turn` available could always choose to.
 //! Whether it is actually PERSISTED is decided by this executor, not by the
-//! caller's judgement: [`has_bot_transcript_consent`] is checked against
-//! [`RAW_TRANSCRIPT_CONSENT_PURPOSE`] before
+//! caller's judgement: the consent rule (`attome_core::consent_rules`) is
+//! asked about [`RAW_TRANSCRIPT_CONSENT_PURPOSE`] before
 //! [`render_description`] is told to include it. A caller that forgets to
 //! check consent, or checks it wrong, still cannot get raw transcript text
 //! into a work request for a subject who has not granted it — the gate is on
 //! the write path, not on trusting the request.
-//!
-//! Queries `audit_consent`/`audit_consent_purpose` directly by table name rather
-//! than adding an `attome-ai -> attome-notification -> attome-compliance`
-//! dependency triangle to reach the consent check that already exists at
-//! `attome_notification::consent_gate::has_active_consent` — that function is
-//! private to its own crate for the same "small, narrow, easy to replace"
-//! reason its own doc comment gives, and this is a second copy of the same
-//! shape rather than a reason to make it `pub` and add a cross-engine
-//! dependency for one SELECT.
 //!
 //! ## Linking the session to the work request
 //!
@@ -309,31 +300,6 @@ fn render_description(
     out
 }
 
-// ── Consent check (M24/D-428) ──────────────────────────────────────────────
-
-/// True iff `user_id` currently holds a `granted` `audit_consent` row for
-/// [`RAW_TRANSCRIPT_CONSENT_PURPOSE`]. Fails closed — an absent purpose, an
-/// absent row, or the most recent row being `withdrawn`/`expired` all read as
-/// "not consented", the same posture `has_active_consent`
-/// (`attome_notification::consent_gate`) documents for itself. Consent is
-/// append-only (D-428), so "most recent by `created_at`" is the only correct
-/// read of current status.
-async fn has_bot_transcript_consent(db: &DbPool, user_id: Uuid) -> Result<bool, AppError> {
-    let status: Option<String> = sqlx::query_scalar(
-        "SELECT c.status FROM audit_consent c \
-         JOIN audit_consent_purpose p ON c.purpose_ref = p.id \
-         WHERE p.key = $1 AND c.regarding_entity = $2 AND c.regarding_id = $3 \
-         ORDER BY c.created_at DESC LIMIT 1",
-    )
-    .bind(RAW_TRANSCRIPT_CONSENT_PURPOSE)
-    .bind("user_account")
-    .bind(user_id.to_string())
-    .fetch_optional(db)
-    .await
-    .map_err(AppError::internal)?;
-    Ok(status.as_deref() == Some("granted"))
-}
-
 // ── Linking the session (an note, not a new column) ────────────────────
 
 async fn link_session_note(
@@ -570,12 +536,16 @@ impl Action for BotHandoff {
             };
 
             // M24/D-428: raw transcript is opt-in per subject, decided here —
-            // never by trusting that a caller already checked.
-            let consented = if args.raw_transcript.is_some() {
-                has_bot_transcript_consent(db, ctx.security.user_id).await?
-            } else {
-                false
-            };
+            // never by trusting that a caller already checked. Keeping text
+            // goes over no channel, so only a word for all of them counts.
+            let consented = args.raw_transcript.is_some()
+                && attome_core::consent_rules::allowed(
+                    state,
+                    ("user_account", ctx.security.user_id),
+                    RAW_TRANSCRIPT_CONSENT_PURPOSE,
+                    "any",
+                )
+                .await?;
 
             let description = render_description(
                 args.reason,

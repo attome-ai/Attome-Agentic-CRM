@@ -14,13 +14,13 @@ Turn on the setting `fulfilment.customer_updates` and set an order's **Updates c
 | delivered | a shipment is delivered | `fulfilment.delivered` |
 | delayed | the order passes its promised date unshipped (a `late` exception) | `fulfilment.delayed` |
 
-A message goes only when the contact has granted the **order_updates** consent purpose; without it
-nothing is sent. The pack ships each template in English (`en`) and Arabic (`ar-SA`); a contact whose
-preferred language is Arabic gets the Arabic one. Templates are ordinary notification templates, so you
-can change their wording or channels: `default_channels` is `email,sms` (email to the contact's address
-unless it is suppressed, a text to their mobile through the SMS provider). They may use
-`{{order_number}}`, `{{carrier}}` and `{{tracking_number}}`. WhatsApp is not used yet: its templates
-need the provider's approval first.
+A message goes only by the channels the contact [allows](consent.md) for the purpose
+**order_updates**: the email, the text, both or neither. The pack ships each template in English
+(`en`) and Arabic (`ar-SA`); a contact whose preferred language is Arabic gets the Arabic one.
+Templates are ordinary notification templates, so you can change their wording or channels:
+`default_channels` is `email,sms` (email to the contact's address unless it is suppressed, a text to
+their mobile through the SMS provider). They may use `{{order_number}}`, `{{carrier}}` and
+`{{tracking_number}}`. WhatsApp is not used yet: its templates need the provider's approval first.
 
 The updates are read from shipment and exception changes every minute. Each step of each shipment (and
 the delay of each order) is decided once: replaying events never sends twice, and a step that was not

@@ -6,8 +6,8 @@
 //! `in_transit`), going out for delivery, delivered, and the order running
 //! late (a `late` fulfilment exception, F6-T14). [`drain`] reads those
 //! events from the change feed (consumer [`CONSUMER`]) every minute. A
-//! message goes only with the contact's active consent to the
-//! [`PURPOSE`] purpose, through the notification template for the step
+//! message goes only where the contact consented to the [`PURPOSE`] purpose,
+//! each channel by itself, through the notification template for the step
 //! (`fulfilment.shipped`, `fulfilment.out_for_delivery`,
 //! `fulfilment.delivered`, `fulfilment.delayed`) in the contact's language,
 //! on the template's channels: `email` (queued in the same transaction as
@@ -26,6 +26,7 @@
 
 use attome_core::EngineState;
 use attome_core::change_feed::{self, ChangeEvent};
+use attome_core::consent_rules::allowed;
 use attome_core::erasure_hook::{ErasureFuture, ErasureHook};
 use attome_types::AppError;
 use serde_json::{Map, Value};
@@ -266,17 +267,6 @@ pub async fn notify(state: &EngineState, step: Step, subject: Uuid) -> Result<bo
         decide(db, subject, step, None, "no_contact").await?;
         return Ok(false);
     };
-    if !attome_notification::consent_gate::has_active_consent(
-        db,
-        "contact",
-        &contact.to_string(),
-        PURPOSE,
-    )
-    .await?
-    {
-        decide(db, subject, step, Some(contact), "no_consent").await?;
-        return Ok(false);
-    }
     let person: Option<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT to_jsonb(c) ->> 'email', \
                 COALESCE(NULLIF(to_jsonb(c) ->> 'mobile_phone', ''), to_jsonb(c) ->> 'phone'), \
@@ -313,12 +303,21 @@ pub async fn notify(state: &EngineState, step: Step, subject: Uuid) -> Result<bo
     };
     let channels = channels.unwrap_or_else(|| "email".into());
     let wants = |c: &str| channels.split([',', ' ']).any(|x| x.trim() == c);
+    // Each channel by itself: somebody who answered STOP to the texts still
+    // gets the emails they agreed to.
+    let who = ("contact", contact);
+    let by_email = wants("email") && allowed(state, who, PURPOSE, "email").await?;
+    let by_text = wants("sms") && allowed(state, who, PURPOSE, "sms").await?;
+    if !by_email && !by_text {
+        decide(db, subject, step, Some(contact), "no_consent").await?;
+        return Ok(false);
+    }
     let text = render(&body, &values);
     let subject_text = render(subject_line.as_deref().unwrap_or(""), &values);
 
     let email = email
         .map(|e| e.trim().to_owned())
-        .filter(|e| wants("email") && e.contains('@'));
+        .filter(|e| by_email && e.contains('@'));
     let mut tx = attome_db::tx::begin(db).await?;
     let claimed = sqlx::query(
         "INSERT INTO fulfilment_customer_update (subject_id, step, contact_id, status, channels) \
@@ -362,9 +361,7 @@ pub async fn notify(state: &EngineState, step: Step, subject: Uuid) -> Result<bo
     attome_db::tx::commit(tx).await?;
 
     // A text goes after the decision is committed: no I/O inside it.
-    if wants("sms")
-        && let Some(phone) = phone.filter(|p| !p.trim().is_empty())
-    {
+    if by_text && let Some(phone) = phone.filter(|p| !p.trim().is_empty()) {
         match attome_integration::sms::send(state, phone.trim(), &text, None).await {
             Ok(attome_integration::sms::Sent::Accepted(_)) => queued = true,
             Ok(attome_integration::sms::Sent::Skipped) => {}

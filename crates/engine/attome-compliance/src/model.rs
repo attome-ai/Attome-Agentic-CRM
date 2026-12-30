@@ -20,6 +20,9 @@
 //! `attome_audit::admin::routes()` and M58's `signoff::routes()` — the generic and bespoke paths must never
 //! disagree about whether a module is licensed (see `EngineModel::owned_entities`'s
 //! own doc comment).
+//!
+//! It also declares this crate's own step in erasing a record: what the
+//! consent ledger still allowed for that person ends with them.
 use attome_core::{EngineModel, EngineState};
 use attome_modules::{MODULE_AUDIT, ModuleId};
 use axum::Router;
@@ -62,5 +65,9 @@ impl EngineModel for ComplianceModel {
 
     fn routes(&self) -> Router<EngineState> {
         Router::new()
+    }
+
+    fn erasure_hooks(&self) -> Vec<std::sync::Arc<dyn attome_core::erasure_hook::ErasureHook>> {
+        vec![std::sync::Arc::new(crate::consent::ConsentErasure)]
     }
 }

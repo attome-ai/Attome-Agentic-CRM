@@ -8357,6 +8357,18 @@ async fn drive(fx: &Fx, key: &str) -> Option<(Request<Body>, Option<StatusCode>)
                 })),
             )
         }
+        "POST /api/v1/consents/grant" => {
+            let key = uniq_purpose_key(fx).await;
+            request(
+                "POST",
+                "/api/v1/consents/grant",
+                t,
+                Some(json!({
+                    "purpose_key": key,
+                    "subject_reference": uniq("subject"),
+                })),
+            )
+        }
         "POST /api/v1/consents/withdraw" => {
             let key = uniq_purpose_key(fx).await;
             request(

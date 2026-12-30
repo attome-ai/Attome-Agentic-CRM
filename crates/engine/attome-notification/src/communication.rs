@@ -528,7 +528,7 @@ pub async fn write_communication_with(
                 None => body.to_string(),
             };
             let tracked = crate::tracking::enabled(state)
-                && !crate::tracking::opted_out(&mut tx, entity_name, record_id).await?;
+                && !crate::tracking::opted_out(&mut tx, state, entity_name, record_id).await?;
             let secret = tracked
                 .then(|| crate::tracking::signing_secret(state))
                 .flatten();

@@ -4193,7 +4193,6 @@ export const xrmEnRest = {
     over: 'This link no longer works',
     overText: 'Use the link in the newest email we sent you.',
     channel: {
-      any: 'Any way',
       email: 'Email',
       sms: 'Text message',
       whatsapp: 'WhatsApp',

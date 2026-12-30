@@ -274,11 +274,10 @@ pub async fn run_from_list(
             AppError::Validation("a consent purpose is required for this campaign type".into())
         })?;
         Some(
-            sqlx::query_scalar::<_, Uuid>(
-                "SELECT DISTINCT subject_id FROM consent_current \
-                  WHERE subject_entity = $1 AND subject_id = ANY($2) \
-                    AND purpose_key = $3 AND status = 'granted'",
-            )
+            sqlx::query_scalar::<_, Uuid>(&format!(
+                "SELECT who.id FROM unnest($2::uuid[]) AS who (id) WHERE {}",
+                attome_core::consent_rules::allowed_somewhere_sql(state, "$1", "who.id", "$3"),
+            ))
             .bind(entity)
             .bind(&ids)
             .bind(&purpose)

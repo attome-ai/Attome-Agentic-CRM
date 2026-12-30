@@ -18,25 +18,7 @@ use uuid::Uuid;
 const PACKS: [&str; 2] = ["crm", "sales"];
 
 async fn install(app: &TestApp) {
-    for pack in PACKS {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../packs")
-            .join(pack)
-            .join("changesets");
-        let mut files: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.path())
-            .collect();
-        files.sort();
-        for file in &files {
-            let value: Value =
-                serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
-            attome_api::changeset::boot::apply_pack_document(&app.state, &value)
-                .await
-                .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-        }
-    }
+    app.install_packs(&PACKS).await;
 }
 
 async fn set(app: &TestApp, key: &str, value: Value) {
@@ -141,26 +123,16 @@ fn consenting_cart_emits_once_across_two_sweeps() {
         .fetch_optional(app.db())
         .await
         .unwrap();
-        let purpose: Uuid = match known {
-            Some(id) => id,
-            None => sqlx::query_scalar(
+        if known.is_none() {
+            sqlx::query(
                 "INSERT INTO audit_consent_purpose (key, lawful_basis, is_active) \
-                 VALUES ('marketing', 'consent', TRUE) RETURNING id",
+                 VALUES ('marketing', 'consent', TRUE)",
             )
-            .fetch_one(app.db())
+            .execute(app.db())
             .await
-            .unwrap(),
-        };
-        sqlx::query(
-            "INSERT INTO audit_consent (purpose_ref, regarding_entity, regarding_id, \
-                 subject_reference, status, granted_at, source) \
-             VALUES ($1, 'contact', $2, $2, 'granted', now(), 'api')",
-        )
-        .bind(purpose)
-        .bind(contact.to_string())
-        .execute(app.db())
-        .await
-        .unwrap();
+            .unwrap();
+        }
+        app.consent(("contact", contact), "marketing", true).await;
 
         assert_eq!(sweep(&app.state).await.unwrap().emitted, 1);
         assert_eq!(

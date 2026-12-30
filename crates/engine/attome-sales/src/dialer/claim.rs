@@ -3,8 +3,9 @@
 //! callers never get the same member. The claimed member is then checked:
 //!
 //! - do not call (`do_not_call` on the record) — skipped;
-//! - no active `sales_calls` consent, when the deployment defines that
-//!   purpose — skipped;
+//! - no `sales_calls` consent for the phone
+//!   (`attome_core::consent_rules`), when the deployment defines that purpose
+//!   — skipped;
 //! - the record's attempts reached the list's `max_attempts_per_record` —
 //!   skipped;
 //! - outside calling hours for the number's country, or today's attempts
@@ -24,6 +25,9 @@ use super::hours::{CallingHours, country_of, within_calling_hours};
 
 /// Most members looked at per call.
 pub const MAX_LOOPS: usize = 50;
+
+/// The consent purpose a sales call is made under.
+const PURPOSE: &str = "sales_calls";
 
 /// Why a member was passed over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -171,34 +175,20 @@ async fn facts_for(
             .fetch_one(db)
             .await
             .map_err(AppError::internal)?;
-    let purpose: Option<Uuid> = if has_purposes {
-        sqlx::query_scalar(
-            "SELECT id FROM audit_consent_purpose WHERE key = 'sales_calls' \
-             AND (is_active IS NULL OR is_active = true) LIMIT 1",
+    let asks_consent = has_purposes
+        && sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM audit_consent_purpose \
+              WHERE key = $1 AND (is_active IS NULL OR is_active = true))",
         )
-        .fetch_optional(db)
+        .bind(PURPOSE)
+        .fetch_one(db)
         .await
-        .map_err(AppError::internal)?
+        .map_err(AppError::internal)?;
+    let has_consent = if asks_consent {
+        let person = (entity, record_id);
+        Some(attome_core::consent_rules::allowed(state, person, PURPOSE, "phone").await?)
     } else {
         None
-    };
-    let has_consent = match purpose {
-        None => None,
-        // Consent is append-only (D-428): the newest row is the one in force,
-        // so a withdrawal stops the calls an earlier grant allowed.
-        Some(purpose) => Some(
-            sqlx::query_scalar(
-                "SELECT COALESCE((SELECT status = 'granted' FROM audit_consent \
-                 WHERE purpose_ref = $1 AND regarding_entity = $2 AND regarding_id = $3 \
-                 ORDER BY created_at DESC, id DESC LIMIT 1), false)",
-            )
-            .bind(purpose)
-            .bind(entity)
-            .bind(record)
-            .fetch_one(db)
-            .await
-            .map_err(AppError::internal)?,
-        ),
     };
     let limits: Option<(Option<f64>, Option<f64>)> = sqlx::query_as(
         "SELECT max_attempts_per_record::float8, max_attempts_per_day::float8 \

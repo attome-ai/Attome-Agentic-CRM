@@ -949,11 +949,16 @@ struct LatestConsent {
 /// M24/D-428: appends a withdrawal row for every one of `subject_reference`'s
 /// currently `granted` consent purposes — "currently granted" meaning the
 /// most recent `audit_consent` row per `purpose_ref` (by `created_at`) has
-/// `status = 'granted'`, same decision `attome-notification`'s consent gate
-/// makes. Deliberately does NOT touch (let alone crypto-shred) the ledger
-/// rows themselves: the evidentiary value of "a grant happened and was
-/// later withdrawn" is exactly what a privacy-erasure request must
-/// preserve, not destroy — see D-428.
+/// `status = 'granted'`. Deliberately does NOT touch (let alone
+/// crypto-shred) the consent records themselves: the evidentiary value of
+/// "a grant happened and was later withdrawn" is exactly what a
+/// privacy-erasure request must preserve, not destroy — see D-428.
+///
+/// The ledger every sender asks (`crate::consent`) keeps a person's word on
+/// each record they are known by. The records this request erases end theirs
+/// with them (`crate::consent::ConsentErasure`); this ends what is still
+/// allowed on every other record a consent was written down for under the
+/// same reference.
 async fn withdraw_consents_for_subject(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     subject_reference: &str,
@@ -991,6 +996,21 @@ async fn withdraw_consents_for_subject(
         .await
         .map_err(AppError::internal)?;
         withdrawn += 1;
+    }
+
+    let named: Vec<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT DISTINCT regarding_entity, regarding_id FROM audit_consent \
+          WHERE lower(subject_reference) = ANY($1) AND regarding_id IS NOT NULL",
+    )
+    .bind(reference.spellings())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    let proof = serde_json::json!({ "dsr_request_id": dsr_request_id });
+    for (entity, id) in &named {
+        if let Some((entity, id)) = crate::consent::subject_of(entity.as_deref(), id.as_deref()) {
+            crate::consent::withdraw_all(&mut *tx, (&entity, id), "erasure", &proof).await?;
+        }
     }
     Ok(withdrawn)
 }

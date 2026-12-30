@@ -1089,8 +1089,12 @@ impl EngineSystemBuilder {
         // same way.
         state.workflow_step_handlers = std::sync::Arc::new(self.workflow_step_handlers);
         state.workflow_kind_guards = std::sync::Arc::new(self.workflow_kind_guards);
-        // Y10-T2 — the record write hooks, frozen the same way.
-        state.record_hooks = std::sync::Arc::new(self.record_hooks);
+        // Y10-T2 — the record write hooks, frozen the same way. One is this
+        // builder's own: a consent saved like any other record counts for
+        // every sender (E27), in every deployment.
+        let mut record_hooks = self.record_hooks;
+        record_hooks.push(Arc::new(attome_compliance::consent::RecordedConsents));
+        state.record_hooks = std::sync::Arc::new(record_hooks);
 
         // Loaded here, ahead of the platform-bundle applies below, not in its
         // original later position (next to the audit-signer/security-resolver

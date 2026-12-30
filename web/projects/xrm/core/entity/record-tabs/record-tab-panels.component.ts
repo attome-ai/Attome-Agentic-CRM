@@ -27,7 +27,7 @@ const PANELS: Readonly<Record<RecordTabId, () => Promise<Type<unknown>>>> = {
 };
 
 /** What only reads the record is asked for again each time, since the record may have changed; the rest keeps what was typed. */
-const READ_ANEW: ReadonlySet<string> = new Set(['timeline', 'history', 'approvals', 'sharing', 'fulfilment']);
+const READ_ANEW: ReadonlySet<string> = new Set(['timeline', 'history', 'approvals', 'sharing', 'consent', 'fulfilment']);
 
 /**
  * The panels of the record tabs `recordTabDefs` declares: a form gives its
@@ -44,7 +44,8 @@ const READ_ANEW: ReadonlySet<string> = new Set(['timeline', 'history', 'approval
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [MessageComponent, NgComponentOutlet],
   template: `
-    @for (tab of drawn(); track tab) {
+    @for (one of drawn(); track one.key) {
+      @let tab = one.tab;
       <div class="xf-tab-panel" role="tabpanel" [id]="idPrefix() + '-panel-' + tab" [attr.aria-labelledby]="idPrefix() + '-tab-' + tab"
            [hidden]="activeTab() !== tab" [attr.data-testid]="tab + '-panel'">
         @if (found().get(tab); as panel) {
@@ -70,11 +71,13 @@ export class RecordTabPanelsComponent {
   readonly failed = signal<ReadonlySet<string>>(new Set());
   private readonly opened = signal<ReadonlySet<string>>(new Set());
 
+  /** The panels to draw. Each belongs to one record: what was typed or said on it does not go along to the next one. */
   protected readonly drawn = computed(() => {
-    const active = this.activeTab();
-    if (!this.recordId()) return [];
-    return this.tabs().map(tab => tab.id)
-      .filter(id => id in PANELS && this.opened().has(id) && (id === active || !READ_ANEW.has(id)));
+    const [active, record] = [this.activeTab(), this.recordId()];
+    if (!record) return [];
+    return this.tabs().map(({ id }) => id)
+      .filter(id => id in PANELS && this.opened().has(id) && (id === active || !READ_ANEW.has(id)))
+      .map(tab => ({ tab, key: `${tab}:${record}` }));
   });
 
   constructor() {

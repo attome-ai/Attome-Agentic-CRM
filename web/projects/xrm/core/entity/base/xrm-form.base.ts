@@ -16,7 +16,7 @@ import {
   computeFieldPolicies, fieldErrorsFromApiError, isEmptyFieldValue, reconcileAllowed, ruleExpressions, writeWarnings,
   type FieldLockState, type FieldRuleMessage, type RuleWriteWarning,
 } from '@attome/xrm/core/entity/kit';
-import { featureOfTab, textKind, withGoldenTab, withoutPairs, type XrmFormTabDef } from '@attome/xrm/core/entity/data';
+import { featureOfTab, textKind, withGoldenTab, withoutConsent, withoutPairs, type XrmFormTabDef } from '@attome/xrm/core/entity/data';
 import { EntityRecordResponse, EntityService, type RecordPage, type SavedWithRecord } from '@attome/xrm/core/entity/data';
 import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
 import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
@@ -297,7 +297,7 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
       const feature = featureOfTab(this.entityLogicalName, id);
       return !feature || this.formInjector.get(FeatureFlagsService).isOn(feature);
     });
-    return withGoldenTab(there, this.schema()?.is_master === true, translate);
+    return withGoldenTab(withoutConsent(there, this.schema()?.fields), this.schema()?.is_master === true, translate);
   });
   readonly activeTab = signal('general');
 

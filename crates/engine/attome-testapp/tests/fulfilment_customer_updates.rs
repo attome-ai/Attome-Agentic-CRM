@@ -27,25 +27,7 @@ const PACKS: [&str; 8] = [
 ];
 
 async fn install(app: &TestApp) {
-    for pack in PACKS {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../packs")
-            .join(pack)
-            .join("changesets");
-        let mut files: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.path())
-            .collect();
-        files.sort();
-        for file in &files {
-            let value: serde_json::Value =
-                serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
-            attome_api::changeset::boot::apply_pack_document(&app.state, &value)
-                .await
-                .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-        }
-    }
+    app.install_packs(&PACKS).await;
 }
 
 async fn updates_on(app: &TestApp) {
@@ -109,19 +91,6 @@ async fn order_with_shipment(app: &TestApp, email: &str) -> (Uuid, Uuid, Uuid, U
     (account, contact, order, shipment)
 }
 
-async fn grant(app: &TestApp, contact: Uuid) {
-    sqlx::query(
-        "INSERT INTO audit_consent (purpose_ref, regarding_entity, regarding_id, \
-             subject_reference, status, source, is_active, row_version) \
-         SELECT id, 'contact', $1, $1, 'granted', 'api', true, 0 \
-           FROM audit_consent_purpose WHERE key = 'order_updates'",
-    )
-    .bind(contact.to_string())
-    .execute(app.db())
-    .await
-    .unwrap();
-}
-
 async fn decision(app: &TestApp, shipment: Uuid) -> Option<String> {
     sqlx::query_scalar(
         "SELECT status FROM fulfilment_customer_update WHERE subject_id = $1 AND step = 'shipped'",
@@ -179,7 +148,8 @@ fn updates_with_consent_sent_once() {
         updates_on(&app).await;
         let email = format!("buyer-{}@example.invalid", Uuid::now_v7().simple());
         let (_, contact, _, shipment) = order_with_shipment(&app, &email).await;
-        grant(&app, contact).await;
+        app.consent(("contact", contact), "order_updates", true)
+            .await;
 
         assert!(notify(&app.state, Step::Shipped, shipment).await.unwrap());
         assert!(!notify(&app.state, Step::Shipped, shipment).await.unwrap());

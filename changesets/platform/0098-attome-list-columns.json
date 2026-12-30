@@ -1,8 +1,8 @@
 {
   "author": "attome-platform",
-  "checksum": "sha256:9b9244a29f7f8f84233dec28cdee5a484a09676332a379210f50c4b4ebb4cbf3",
+  "checksum": "sha256:ea74e2aa1d57a15abac72f89a7bcd8b7e475e0fd28193add877c42ef8286fbc3",
   "closed_at": "2026-12-29T00:00:00Z",
-  "description": "The lists of activities, tickets, projects, people, knowledge and dashboards open with the columns people look for, and so do those of the service desk, the web portals and a project's work, which had none; the accounts the platform keeps for itself have a list of their own. The record an activity, a note, a risk or a decision is about is one field with a plain name, found by searching for it. Four rights and two roles say what they are for without internal numbers.",
+  "description": "The lists of activities, tickets, projects, people, knowledge and dashboards open with the columns people look for, and so do those of the service desk, the web portals and a project's work, which had none; the accounts the platform keeps for itself have a list of their own. The record an activity, a note, a risk or a decision is about is one field with a plain name, found by searching for it. Four rights and two roles say what they are for without internal numbers. A consent says when somebody of the staff wrote it down.",
   "format": "attome-changeset/v1",
   "id": "01a1ff00-0000-7f0c-8000-000000000098",
   "layer": "platform",
@@ -1138,6 +1138,34 @@
       "target": {
         "entity": "project_change_request",
         "query": "Active Change Requests"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "display_name": "Source",
+          "field_type": "choice",
+          "is_filterable": true,
+          "is_required": true,
+          "is_sortable": true,
+          "logicalname": "source",
+          "options": {
+            "choices": [
+              "form",
+              "api",
+              "import",
+              "staff"
+            ],
+            "multi": false
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 53,
+      "target": {
+        "entity": "audit_consent",
+        "field": "source"
       }
     }
   ],

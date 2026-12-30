@@ -1,82 +1,54 @@
-//! Consent Management (M24, D-428) — the two workflow endpoints
+//! Consent Management (M24, D-428) — the workflow endpoints
 //! `entity_crud`'s generic `/api/v1/audit_consent[/…]` cannot express on its
-//! own: an explicit withdrawal (always a NEW row, never an UPDATE — D-428)
-//! and an anonymous capture endpoint for public web forms. Ordinary reads,
-//! and an authenticated create of a `granted` row (e.g. an admin recording
-//! consent captured over the phone), already work through the generic
-//! entity API once `consent_seed::seed` registers the entity — nothing here
-//! duplicates that.
+//! own: staff writing down that somebody gave or withdrew consent (always a
+//! NEW row, never an UPDATE — D-428), and an anonymous capture endpoint for
+//! public web forms. Ordinary reads, and an import of consents given
+//! elsewhere, work through the generic entity API once `consent_seed::seed`
+//! registers the entity — nothing here duplicates that.
 //!
-//! `withdraw` is authenticated (D-428: withdrawal is a deliberate,
+//! `grant` and `withdraw` are authenticated (D-428: a deliberate,
 //! attributable act, same posture as every other mutation on this
-//! platform); `capture` is the one genuinely public, anonymous route this
-//! crate mounts — see its own doc comment for the bypass/CSRF/rate-limit
-//! reasoning.
+//! platform). They exist beside the generic create because a consent names
+//! the person by a protected field (`subject_reference`), which somebody who
+//! records consents need not be allowed to write in general, and because the
+//! record and the ledger every sender asks (`crate::consent`) are written in
+//! one transaction. `capture` is the one genuinely public, anonymous route
+//! this crate mounts — see its own doc comment for the bypass/CSRF/rate-limit
+//! reasoning. What a person allows is read in [`crate::consent_status`].
 
-use attome_core::EngineState;
+use attome_core::{EngineState, quote_ident};
 use attome_db::DbPool;
-use attome_security::SecurityContextExt;
-use attome_server::authz::{Authorized, RecordScoped};
-use attome_types::AppError;
-use attome_types::ErrorResponse;
+use attome_server::authz::{Authorized, Privilege, PrivilegeKey};
+use attome_server::security::SecurityContext;
+use attome_types::{AppError, ErrorResponse, FieldError};
 use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 const CONSENT_ENTITY: &str = "audit_consent";
 
-/// E27-T1: mirrors a consent row about a known record into the consent
-/// ledger (`crate::consent`) in the same transaction, so the send gate sees
-/// it. A row that names no record (only a free-text subject) stays in
-/// `audit_consent` alone.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one consent row's fields, passed through unchanged from the two routes"
-)]
-async fn mirror_to_ledger(
-    tx: &mut attome_db::Tx<'_>,
-    consent_id: Uuid,
-    regarding_entity: Option<&str>,
-    regarding_id: Option<&str>,
-    purpose_key: &str,
-    channel: Option<&str>,
-    grant: bool,
-    source: &str,
-    evidence: Option<&str>,
-    actor: Option<Uuid>,
-) -> Result<(), AppError> {
-    let (Some(entity), Some(id)) = (
-        regarding_entity.map(str::trim).filter(|e| !e.is_empty()),
-        regarding_id.and_then(|i| Uuid::parse_str(i.trim()).ok()),
-    ) else {
-        return Ok(());
-    };
-    crate::consent::record(
-        tx,
-        &crate::consent::ConsentChange {
-            subject_entity: entity.to_owned(),
-            subject_id: id,
-            purpose_key: purpose_key.to_owned(),
-            channel: channel
-                .map(str::trim)
-                .filter(|c| !c.is_empty())
-                .unwrap_or("any")
-                .to_owned(),
-            grant,
-            source: source.to_owned(),
-            proof: serde_json::json!({ "audit_consent_id": consent_id, "evidence": evidence }),
-            occurred_at: chrono::Utc::now(),
-            recorded_by: actor,
-        },
-    )
-    .await?;
-    Ok(())
+/// `audit_consent.read`: may see what people consented to.
+#[derive(Debug)]
+pub struct ConsentRead;
+
+impl PrivilegeKey for ConsentRead {
+    const KEY: &'static str = "audit_consent.read";
+}
+
+/// `audit_consent.create`: may write down that somebody gave or withdrew
+/// consent.
+#[derive(Debug)]
+pub struct ConsentCreate;
+
+impl PrivilegeKey for ConsentCreate {
+    const KEY: &'static str = "audit_consent.create";
 }
 
 async fn purpose_id_by_key(db: &DbPool, key: &str) -> Result<Uuid, AppError> {
     sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM audit_consent_purpose WHERE key = $1 AND is_active = true",
+        "SELECT id FROM audit_consent_purpose WHERE key = $1 AND is_active IS NOT FALSE",
     )
     .bind(key)
     .fetch_optional(db)
@@ -103,102 +75,270 @@ struct ConsentRow {
     ledger: Option<crate::double_opt_in::CaptureOutcome>,
 }
 
-// ── Withdraw ─────────────────────────────────────────────────────────────
+// ── Grant and withdraw ───────────────────────────────────────────────────
 
+/// What staff write down about one person and one purpose.
 #[derive(Deserialize, ToSchema)]
-struct WithdrawConsentBody {
+struct RecordConsentBody {
     purpose_key: String,
-    subject_reference: String,
+    /// What the person is known by, usually an email address. May be left
+    /// out when a record is named: the reference last written down for that
+    /// record is taken, else its own email address or phone number.
+    #[serde(default)]
+    subject_reference: Option<String>,
+    /// The type of the record the consent is about (`contact`). Without a
+    /// record the consent is only kept: nothing is sent because of it.
+    #[serde(default)]
     regarding_entity: Option<String>,
-    regarding_id: Option<String>,
+    /// The id of that record.
+    #[serde(default)]
+    regarding_id: Option<Uuid>,
+    /// How this is known: a signed form, a phone call.
+    #[serde(default)]
     evidence: Option<String>,
     /// E27-T1: the channel the consent is for (`any` when absent): `email`,
     /// `sms`, `whatsapp`, `phone` or `ads`.
     #[serde(default)]
     channel: Option<String>,
+    /// When it was given or withdrawn, for one written down later; now when
+    /// absent. Not in the future.
+    #[serde(default)]
+    occurred_at: Option<DateTime<Utc>>,
 }
 
-/// `POST /api/v1/consents/withdraw` — inserts the withdrawal row (D-428:
-/// always append, never update the row that recorded the grant). Does not
-/// require an existing `granted` row to exist first: the caller is
-/// asserting "this subject's consent for this purpose is withdrawn as of
-/// now," which is meaningful evidence to keep even if the platform never
-/// recorded a prior grant (e.g. a subject withdrawing consent that was
-/// captured somewhere the platform doesn't know about).
-///
-/// Policy: no `{entity}` path segment for `RecordScoped<A>` to authorize
-/// against (guidelines §7 / `attome_server::authz`'s own doc comment), so this
-/// is bare `RecordScoped` (declaration only) plus the hand-written
-/// `ctx.require("audit_consent", "create")` — the same shape
-/// `attome-api::bulk::enqueue` uses for a verb the extractor cannot see.
-#[utoipa::path(
-    post,
-    path = "/api/v1/consents/withdraw",
-    tag = "compliance",
-    request_body = WithdrawConsentBody,
-    responses(
-        (status = 201, description = "Success", body = ConsentRow),
-        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
-        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
-        (status = 422, description = "Request failed validation", body = ErrorResponse),
-    ),
-    security(("session_cookie" = []), ("api_key" = [])),
-    extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Security, attome_audit::AuditOperation::Revoke)])))),
-)]
-async fn withdraw_consent(
-    State(state): State<EngineState>,
-    ctx: Authorized<RecordScoped>,
-    Json(body): Json<WithdrawConsentBody>,
-) -> Result<(StatusCode, Json<ConsentRow>), AppError> {
-    ctx.require(CONSENT_ENTITY, "create")?;
+fn refused(field: &str, code: &str, message: &str) -> AppError {
+    AppError::FieldValidation(vec![FieldError {
+        field: field.to_owned(),
+        code: code.to_owned(),
+        message: message.to_owned(),
+    }])
+}
 
-    require_non_empty("subject_reference", &body.subject_reference)?;
+/// The channel a consent is for: `any` unless one is named. Pure.
+fn channel_of(given: Option<&str>) -> Result<&str, AppError> {
+    match given.map(str::trim).filter(|channel| !channel.is_empty()) {
+        None => Ok("any"),
+        Some(channel) if crate::consent::CHANNELS.contains(&channel) => Ok(channel),
+        Some(_) => Err(refused(
+            "channel",
+            "unknown_channel",
+            "channel is any, email, sms, whatsapp, phone or ads",
+        )),
+    }
+}
+
+/// When a consent was given or withdrawn: now unless a day is named. A date
+/// in the future is refused: it would outlast every change until then. Pure.
+fn moment_of(given: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Result<DateTime<Utc>, AppError> {
+    match given {
+        None => Ok(now),
+        Some(at) if at <= now => Ok(at),
+        // A clock a little ahead of the server's is not the future.
+        Some(at) if at <= now + chrono::Duration::minutes(5) => Ok(now),
+        Some(_) => Err(refused(
+            "occurred_at",
+            "in_the_future",
+            "a consent is written down once it was given or withdrawn, not before",
+        )),
+    }
+}
+
+/// A record the caller may read, by its type and id; 404 for any other, also
+/// for a type there is not.
+pub(crate) async fn visible_record(
+    state: &EngineState,
+    ctx: &SecurityContext,
+    entity: &str,
+    id: Uuid,
+) -> Result<(String, Uuid), AppError> {
+    let entity = entity.trim();
+    if !attome_records::entity_crud::referenced_record_visible(state, ctx, entity, id).await? {
+        return Err(AppError::NotFound);
+    }
+    Ok((entity.to_owned(), id))
+}
+
+/// The record a consent is about, when one is named; 404 unless the caller
+/// may read it.
+async fn named_record(
+    state: &EngineState,
+    ctx: &SecurityContext,
+    entity: Option<&str>,
+    id: Option<Uuid>,
+) -> Result<Option<(String, Uuid)>, AppError> {
+    let (entity, id) = match (
+        entity.map(str::trim).filter(|entity| !entity.is_empty()),
+        id,
+    ) {
+        (None, None) => return Ok(None),
+        (Some(entity), Some(id)) => (entity, id),
+        (None, Some(_)) => {
+            return Err(refused(
+                "regarding_entity",
+                "required",
+                "name the type of the record as well as its id",
+            ));
+        }
+        (Some(_), None) => {
+            return Err(refused(
+                "regarding_id",
+                "required",
+                "name the id of the record as well as its type",
+            ));
+        }
+    };
+    visible_record(state, ctx, entity, id).await.map(Some)
+}
+
+/// The fields a record's person is known by, the best one first.
+const KNOWN_BY: [&str; 4] = ["email", "mobile_phone", "mobile", "phone"];
+
+/// What the person behind a record is known by: the reference last written
+/// down for it, else its own email address or phone number, else its id. It
+/// goes into the consent record, where it is protected like every other
+/// reference; the caller, who may not be allowed to read it, is not told.
+async fn reference_of(state: &EngineState, entity: &str, id: Uuid) -> Result<String, AppError> {
+    let db = &state.base.db;
+    let last: Option<String> = sqlx::query_scalar(
+        "SELECT subject_reference FROM audit_consent \
+          WHERE regarding_entity = $1 AND regarding_id = $2 AND subject_reference <> '' \
+          ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(entity)
+    .bind(id.to_string())
+    .fetch_optional(db)
+    .await
+    .map_err(AppError::internal)?;
+    if let Some(last) = last {
+        return Ok(last);
+    }
+    let columns: Vec<String> = {
+        let entities = state.entities.load();
+        let attrs = entities.get(entity).map(|meta| meta.attrs.as_slice());
+        KNOWN_BY
+            .iter()
+            .filter(|name| {
+                attrs.unwrap_or_default().iter().any(|attr| {
+                    attr.logicalname == **name
+                        && attome_records::attr_crypto::mode_for(attr).is_none()
+                })
+            })
+            .map(|name| format!("NULLIF(trim(t.{}::text), '')", quote_ident(name)))
+            .collect()
+    };
+    if columns.is_empty() {
+        return Ok(id.to_string());
+    }
+    let own: Option<Option<String>> = sqlx::query_scalar(&format!(
+        "SELECT COALESCE({}) FROM {} t WHERE t.id = $1",
+        columns.join(", "),
+        quote_ident(entity),
+    ))
+    .bind(id)
+    .fetch_optional(db)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(own.flatten().unwrap_or_else(|| id.to_string()))
+}
+
+/// Writes down that a person gave (`grant`) or withdrew consent: the consent
+/// record with its evidence, what it means for the ledger, and the audit
+/// event, in one transaction.
+async fn record_by_staff(
+    state: &EngineState,
+    ctx: &SecurityContext,
+    body: &RecordConsentBody,
+    grant: bool,
+) -> Result<(StatusCode, Json<ConsentRow>), AppError> {
     require_non_empty("purpose_key", &body.purpose_key)?;
-    let subject_reference = body.subject_reference.trim();
-    let purpose_id = purpose_id_by_key(&state.base.db, body.purpose_key.trim()).await?;
+    let purpose_key = body.purpose_key.trim();
+    let channel = channel_of(body.channel.as_deref())?;
+    let occurred_at = moment_of(body.occurred_at, Utc::now())?;
+    let purpose_id = purpose_id_by_key(&state.base.db, purpose_key).await?;
+    let record = named_record(
+        state,
+        ctx,
+        body.regarding_entity.as_deref(),
+        body.regarding_id,
+    )
+    .await?;
+    let given = body
+        .subject_reference
+        .as_deref()
+        .map(str::trim)
+        .filter(|reference| !reference.is_empty());
+    let subject_reference = match (given, &record) {
+        (Some(given), _) => given.to_owned(),
+        (None, Some((entity, id))) => reference_of(state, entity, *id).await?,
+        (None, None) => {
+            return Err(refused(
+                "subject_reference",
+                "required",
+                "name the person, or the record the consent is about",
+            ));
+        }
+    };
 
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let row: (Uuid, String) = sqlx::query_as(
         "INSERT INTO audit_consent \
              (purpose_ref, regarding_entity, regarding_id, subject_reference, status, \
-              withdrawn_at, source, evidence) \
-         VALUES ($1, $2, $3, $4, 'withdrawn', NOW(), 'api', $5) \
+              granted_at, withdrawn_at, source, evidence, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'staff', $8, $9) \
          RETURNING id, status",
     )
     .bind(purpose_id)
-    .bind(&body.regarding_entity)
-    .bind(&body.regarding_id)
-    .bind(subject_reference)
-    .bind(&body.evidence)
+    .bind(record.as_ref().map(|(entity, _)| entity))
+    .bind(record.as_ref().map(|(_, id)| id.to_string()))
+    .bind(&subject_reference)
+    .bind(if grant { "granted" } else { "withdrawn" })
+    .bind(grant.then_some(occurred_at))
+    .bind((!grant).then_some(occurred_at))
+    .bind(
+        body.evidence
+            .as_deref()
+            .map(str::trim)
+            .filter(|e| !e.is_empty()),
+    )
+    .bind(ctx.user_id)
     .fetch_one(&mut *tx)
     .await
     .map_err(AppError::internal)?;
 
-    mirror_to_ledger(
-        &mut tx,
-        row.0,
-        body.regarding_entity.as_deref(),
-        body.regarding_id.as_deref(),
-        body.purpose_key.trim(),
-        body.channel.as_deref(),
-        false,
-        "api",
-        body.evidence.as_deref(),
-        Some(ctx.user_id),
-    )
-    .await?;
+    if let Some((entity, id)) = record {
+        crate::consent::record(
+            &mut tx,
+            &crate::consent::ConsentChange {
+                subject_entity: entity,
+                subject_id: id,
+                purpose_key: purpose_key.to_owned(),
+                channel: channel.to_owned(),
+                grant,
+                source: "staff".to_owned(),
+                proof: serde_json::json!({ "audit_consent_id": row.0 }),
+                occurred_at,
+                recorded_by: Some(ctx.user_id),
+            },
+        )
+        .await?;
+    }
 
+    let (operation, name) = if grant {
+        (attome_audit::AuditOperation::Grant, "consent.grant")
+    } else {
+        (attome_audit::AuditOperation::Revoke, "consent.withdraw")
+    };
     attome_audit::security::write_security_event(
         &mut tx,
-        &attome_audit::audit_service(&state),
+        &attome_audit::audit_service(state),
         attome_audit::security::SecurityEvent::new(
             attome_audit::security::MandatoryCategory::Security,
-            attome_audit::AuditOperation::Revoke,
+            operation,
             ctx.user_id,
             CONSENT_ENTITY,
             Some(row.0),
         )
-        .named("consent.withdraw"),
+        .named(name),
     )
     .await?;
     tx.commit().await.map_err(AppError::internal)?;
@@ -211,6 +351,63 @@ async fn withdraw_consent(
             ledger: None,
         }),
     ))
+}
+
+/// Record a consent
+///
+/// Writes down that a person agreed to a purpose, on one channel or on all of them, with how that is
+/// known. When it names a contact, lead or account, messages for the purpose may go to them from then
+/// on. Written down later, it counts from the day it was given: a withdrawal since then stands.
+/// Audited.
+#[utoipa::path(
+    post,
+    path = "/api/v1/consents/grant",
+    tag = "compliance",
+    request_body = RecordConsentBody,
+    responses(
+        (status = 201, description = "Written down", body = ConsentRow),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks audit_consent.create", body = ErrorResponse),
+        (status = 404, description = "No such record, or the caller may not read it", body = ErrorResponse),
+        (status = 422, description = "Unknown purpose or channel, nobody named, or a date in the future", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+    extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Security, attome_audit::AuditOperation::Grant)])))),
+)]
+async fn grant_consent(
+    State(state): State<EngineState>,
+    ctx: Authorized<Privilege<ConsentCreate>>,
+    Json(body): Json<RecordConsentBody>,
+) -> Result<(StatusCode, Json<ConsentRow>), AppError> {
+    record_by_staff(&state, &ctx, &body, true).await
+}
+
+/// Withdraw a consent
+///
+/// Writes down that a person no longer agrees to a purpose, on one channel or on all of them. Always a
+/// record of its own: the one that kept the consent stays as it was (D-428). It needs no earlier
+/// consent, since somebody may withdraw what they gave elsewhere. Audited.
+#[utoipa::path(
+    post,
+    path = "/api/v1/consents/withdraw",
+    tag = "compliance",
+    request_body = RecordConsentBody,
+    responses(
+        (status = 201, description = "Written down", body = ConsentRow),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks audit_consent.create", body = ErrorResponse),
+        (status = 404, description = "No such record, or the caller may not read it", body = ErrorResponse),
+        (status = 422, description = "Unknown purpose or channel, nobody named, or a date in the future", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+    extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Security, attome_audit::AuditOperation::Revoke)])))),
+)]
+async fn withdraw_consent(
+    State(state): State<EngineState>,
+    ctx: Authorized<Privilege<ConsentCreate>>,
+    Json(body): Json<RecordConsentBody>,
+) -> Result<(StatusCode, Json<ConsentRow>), AppError> {
+    record_by_staff(&state, &ctx, &body, false).await
 }
 
 // ── Public capture ──────────────────────────────────────────────────────
@@ -296,20 +493,20 @@ async fn capture_consent(
     // E27-T3: a form naming a contact, lead or account puts the grant in
     // the consent ledger, or asks the person to confirm it first where their
     // country requires double opt-in.
-    let regarding_id = body
-        .regarding_id
-        .as_deref()
-        .and_then(|id| Uuid::parse_str(id.trim()).ok());
-    let ledger = match (body.regarding_entity.as_deref(), regarding_id) {
-        (Some(entity), Some(subject_id))
-            if crate::preference_centre::SUBJECTS.contains(&entity) =>
+    let subject = crate::consent::subject_of(
+        body.regarding_entity.as_deref(),
+        body.regarding_id.as_deref(),
+    );
+    let ledger = match subject {
+        Some((entity, subject_id))
+            if crate::preference_centre::SUBJECTS.contains(&entity.as_str()) =>
         {
             Some(
                 crate::double_opt_in::capture_grant(
                     &state,
                     &mut tx,
                     &crate::double_opt_in::CapturedGrant {
-                        subject_entity: entity.to_owned(),
+                        subject_entity: entity,
                         subject_id,
                         purpose_key: body.purpose_key.trim().to_owned(),
                         channel: body.channel.clone().unwrap_or_else(|| "email".to_owned()),
@@ -356,7 +553,9 @@ async fn capture_consent(
 /// this crate.
 pub fn routes() -> Router<EngineState> {
     Router::new()
+        .route("/api/v1/consents/grant", post(grant_consent))
         .route("/api/v1/consents/withdraw", post(withdraw_consent))
+        .merge(crate::consent_status::routes())
         // E26-T1: preference links, under the same authenticated stack.
         .merge(crate::preference_centre::routes())
 }
@@ -380,12 +579,41 @@ pub fn public_routes() -> Router<EngineState> {
 /// are module-private — the crate's `openapi()` merges every fragment back
 /// into one document.
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(withdraw_consent, capture_consent))]
+#[openapi(paths(grant_consent, withdraw_consent, capture_consent))]
 struct ApiDocFragment;
 
 pub fn openapi_fragment() -> utoipa::openapi::OpenApi {
     let mut doc = <ApiDocFragment as utoipa::OpenApi>::openapi();
+    doc.merge(crate::consent_status::openapi_fragment());
     doc.merge(crate::preference_centre::openapi_fragment());
     doc.merge(crate::double_opt_in::openapi_fragment());
     doc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Duration;
+
+    #[test]
+    fn a_consent_is_for_every_channel_unless_one_is_named() {
+        assert_eq!(channel_of(None).ok(), Some("any"));
+        assert_eq!(channel_of(Some("  ")).ok(), Some("any"));
+        assert_eq!(channel_of(Some(" sms ")).ok(), Some("sms"));
+        assert!(channel_of(Some("fax")).is_err());
+    }
+
+    #[test]
+    fn a_consent_is_not_written_down_before_it_was_given() {
+        let now = Utc::now();
+        let last_month = now - Duration::days(30);
+        assert_eq!(moment_of(None, now).ok(), Some(now));
+        assert_eq!(moment_of(Some(last_month), now).ok(), Some(last_month));
+        assert_eq!(
+            moment_of(Some(now + Duration::minutes(1)), now).ok(),
+            Some(now),
+            "a clock a little ahead is not the future"
+        );
+        assert!(moment_of(Some(now + Duration::days(1)), now).is_err());
+    }
 }

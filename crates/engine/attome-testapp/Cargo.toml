@@ -19,6 +19,8 @@ attome-billing.workspace  = true
 attome-integration.workspace = true
 attome-cache.workspace    = true
 attome-callintel.workspace = true
+# E27: its step in erasing a record.
+attome-compliance.workspace = true
 attome-config.workspace   = true
 attome-contract.workspace = true
 # T7-T1: the workflow simulator customer tests run flows through.
@@ -66,7 +68,6 @@ uuid.workspace            = true
 # The plain test client, so a test can point a gateway adapter at a local fake.
 attome-billing = { workspace = true, features = ["test-support"] }
 attome-commission.workspace = true
-attome-compliance.workspace = true
 attome-events.workspace = true
 attome-grc.workspace = true
 attome-model.workspace = true

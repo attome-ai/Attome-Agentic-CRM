@@ -25,6 +25,7 @@ use std::collections::HashMap;
 
 use attome_audit::AuditOperation;
 use attome_core::EngineState;
+use attome_core::consent_rules::allowed_sql;
 use attome_core::quote_ident;
 use attome_server::authz::{Authorized, Privilege};
 use attome_server::security::SecurityContext;
@@ -195,11 +196,10 @@ async fn recipients(
     let sql = format!(
         "SELECT t.id, trim(t.email) FROM {} t \
           WHERE t.id = ANY($1) AND position('@' IN COALESCE(t.email, '')) > 1 {sunset} \
-            AND EXISTS (SELECT 1 FROM consent_current c \
-                 WHERE c.subject_entity = $3 AND c.subject_id = t.id AND c.purpose_key = $2 \
-                   AND c.channel IN ('email', 'any') AND c.status = 'granted') \
+            AND {} \
           ORDER BY t.id LIMIT $4",
         quote_ident(&target),
+        allowed_sql(state, "$3", "t.id", "$2", "'email'"),
     );
     let rows: Vec<(Uuid, String)> = sqlx::query_as(&sql)
         .bind(&people)
@@ -459,17 +459,14 @@ pub async fn sweep(state: &EngineState) -> Result<u32, AppError> {
         } else {
             HashMap::new()
         };
-        let pending: Vec<PendingRow> = sqlx::query_as(
+        let pending: Vec<PendingRow> = sqlx::query_as(&format!(
             "SELECT r.subject_entity, r.subject_id, r.email, r.unsubscribe_token, r.variant, \
-                    r.tracked, \
-                    EXISTS (SELECT 1 FROM consent_current c \
-                      WHERE c.subject_entity = r.subject_entity AND c.subject_id = r.subject_id \
-                        AND c.purpose_key = $2 AND c.channel IN ('email', 'any') \
-                        AND c.status = 'granted') \
+                    r.tracked, {} \
                FROM email_campaign_recipient r \
               WHERE r.send_id = $1 AND r.status = 'pending' \
               ORDER BY r.subject_id LIMIT $3",
-        )
+            allowed_sql(state, "r.subject_entity", "r.subject_id", "$2", "'email'"),
+        ))
         .bind(send_id)
         .bind(&purpose)
         .bind(BATCH)
@@ -537,6 +534,7 @@ pub async fn sweep(state: &EngineState) -> Result<u32, AppError> {
                 && consent
                 && !attome_notification::tracking::opted_out(
                     &mut *db.acquire().await.map_err(AppError::internal)?,
+                    state,
                     &entity,
                     subject_id,
                 )

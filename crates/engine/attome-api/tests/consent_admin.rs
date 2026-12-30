@@ -410,8 +410,7 @@ fn withdraw_appends_a_new_row_and_never_touches_the_grant() {
 
         let subject_reference = format!("subject-{}@example.com", Uuid::now_v7().simple());
 
-        // Grant via the ordinary generic entity create — the withdraw endpoint
-        // is the only bespoke workflow piece; recording a grant is plain CRUD.
+        // Grant via the ordinary generic entity create, as an import does.
         let create_req = Request::builder()
             .method("POST")
             .uri("/api/v1/audit_consent")
@@ -512,16 +511,26 @@ fn dsr_erasure_withdraws_active_consents() {
         let purpose_id = seed_purpose(&db, &purpose_key).await;
         let (_, admin_cookie) = seed_admin(&db).await;
 
+        // The consent names a record too, so the ledger every sender asks
+        // allows messages to it.
         let subject_reference = format!("erasure-subject-{}@example.com", Uuid::now_v7().simple());
-        sqlx::query(
-        "INSERT INTO audit_consent (purpose_ref, subject_reference, status, granted_at, source) \
-         VALUES ($1, $2, 'granted', NOW(), 'api')",
-    )
-    .bind(purpose_id)
-    .bind(&subject_reference)
-    .execute(&db)
-    .await
-    .expect("seed a granted consent");
+        let person = Uuid::now_v7();
+        let consent: Uuid = sqlx::query_scalar(
+            "INSERT INTO audit_consent (purpose_ref, regarding_entity, regarding_id, \
+                 subject_reference, status, granted_at, source) \
+             VALUES ($1, 'contact', $2, $3, 'granted', NOW(), 'api') RETURNING id",
+        )
+        .bind(purpose_id)
+        .bind(person.to_string())
+        .bind(&subject_reference)
+        .fetch_one(&db)
+        .await
+        .expect("seed a granted consent");
+        let mut conn = db.acquire().await.expect("a connection");
+        attome_compliance::consent::follow_record(&mut conn, consent, None)
+            .await
+            .expect("bring it into the ledger");
+        drop(conn);
 
         let app = full_app(system);
 
@@ -576,5 +585,135 @@ fn dsr_erasure_withdraws_active_consents() {
         assert_eq!(rows.len(), 2, "the original grant plus the new withdrawal");
         assert_eq!(rows[0].0, "granted", "the grant row must be untouched");
         assert_eq!(rows[1].0, "withdrawn");
+        let ledger: (String, String) = sqlx::query_as(
+            "SELECT c.status, e.source FROM consent_current c \
+               JOIN consent_event e ON e.id = c.event_id WHERE c.subject_id = $1",
+        )
+        .bind(person)
+        .fetch_one(&db)
+        .await
+        .expect("the ledger's word on the person");
+        assert_eq!(
+            ledger,
+            ("withdrawn".to_owned(), "erasure".to_owned()),
+            "nothing may be sent to the record the consent named"
+        );
+    })
+}
+
+fn staff_request(method: &str, path: &str, cookie: &str, body: Option<Value>) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header("cookie", cookie)
+        .header("content-type", "application/json")
+        .header("origin", "http://localhost:4200")
+        .header("sec-fetch-site", "same-origin")
+        .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+        .unwrap()
+}
+
+/// Somebody who records consents need not be allowed to write the protected
+/// address by hand: the ordinary create refuses it to them, and `grant` is
+/// how they write a consent down.
+#[test]
+fn a_grant_is_written_down_by_somebody_who_may_only_record_consents() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let db = system.state().base.db.clone();
+        let purpose_key = format!("events-{}", Uuid::now_v7());
+        let purpose_id = seed_purpose(&db, &purpose_key).await;
+        let (user, cookie) = seed_consent_user(&db).await;
+        let app = full_app(system);
+        let subject = format!("subject-{}@example.com", Uuid::now_v7().simple());
+
+        let by_hand = serde_json::json!({
+            "purpose_ref": purpose_id.to_string(), "subject_reference": subject,
+            "status": "granted", "source": "api",
+        });
+        let resp = app
+            .clone()
+            .oneshot(staff_request(
+                "POST",
+                "/api/v1/audit_consent",
+                &cookie,
+                Some(by_hand),
+            ))
+            .await
+            .unwrap();
+        assert!(resp.status().is_client_error(), "got {}", resp.status());
+
+        let body = serde_json::json!({
+            "purpose_key": purpose_key, "subject_reference": subject,
+            "evidence": "Signed the form at the stand",
+        });
+        let resp = app
+            .oneshot(staff_request(
+                "POST",
+                "/api/v1/consents/grant",
+                &cookie,
+                Some(body),
+            ))
+            .await
+            .unwrap();
+        let status = resp.status();
+        let created = body_json(resp).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!(created["status"], "granted");
+        let kept: (String, Option<Uuid>, bool) = sqlx::query_as(
+            "SELECT source, created_by, granted_at IS NOT NULL AND withdrawn_at IS NULL \
+               FROM audit_consent WHERE subject_reference = $1",
+        )
+        .bind(&subject)
+        .fetch_one(&db)
+        .await
+        .expect("the consent is kept");
+        assert_eq!(kept, ("staff".to_owned(), Some(user), true));
+    })
+}
+
+/// Neither writing a consent down nor reading what somebody allows is open
+/// to every signed-in user.
+// negative: POST /api/v1/consents/grant
+// negative: POST /api/v1/consents/withdraw
+// negative: GET /api/v1/consents/status
+#[test]
+fn consents_are_closed_to_users_without_the_right() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let db = system.state().base.db.clone();
+        let purpose_key = format!("events-{}", Uuid::now_v7());
+        seed_purpose(&db, &purpose_key).await;
+        let user = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO user_account (id, user_name, email, is_active) \
+             VALUES ($1, $2, $2 || '@test.invalid', true)",
+        )
+        .bind(user)
+        .bind(format!("no-consent-rights-{user}"))
+        .execute(&db)
+        .await
+        .expect("insert a user without rights");
+        let cookie = session_cookie(user);
+        let app = full_app(system);
+        let body = serde_json::json!({
+            "purpose_key": purpose_key, "subject_reference": "someone@example.com",
+        });
+        let status_of = format!(
+            "/api/v1/consents/status?entity=user_account&id={}",
+            Uuid::now_v7()
+        );
+        for (method, path, body) in [
+            ("POST", "/api/v1/consents/grant", Some(body.clone())),
+            ("POST", "/api/v1/consents/withdraw", Some(body)),
+            ("GET", status_of.as_str(), None),
+        ] {
+            let resp = app
+                .clone()
+                .oneshot(staff_request(method, path, &cookie, body))
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{method} {path}");
+        }
     })
 }

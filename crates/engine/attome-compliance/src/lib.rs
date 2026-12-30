@@ -49,6 +49,7 @@ pub mod config_starts;
 pub mod consent;
 pub mod consent_admin;
 pub mod consent_seed;
+pub mod consent_status;
 pub mod double_opt_in;
 pub mod dsr_admin;
 /// One personal data request in full, its files, and closing it by hand.

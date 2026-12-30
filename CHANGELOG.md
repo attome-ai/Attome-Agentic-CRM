@@ -15,6 +15,12 @@ that makes it; the release gate's contract step refuses a release that breaks th
   a draft (422 afterwards), a quote without lines is not sent, and an issued invoice is not deleted. An order that
   came with a `source`, an invoice mirrored from another system and what an import loads keep their amounts.
 - A checkout of the portal shop answers the `total` with VAT, and `commerce.approval_limit` is compared with that.
+- One rule decides whether a person may be contacted, and it reads the consent ledger only (`docs/consent.md`). A
+  consent record without the record it is about no longer opens anything. Consents that signed-in people wrote down
+  before are brought into the ledger by the daily retention job; until it has run, nothing is sent because of them.
+- `POST /api/v1/consents/withdraw`: `regarding_id` is a UUID, it comes together with `regarding_entity`, and a record
+  the caller cannot read answers 404. The answers of the preference page list the five channels and no longer `any`;
+  a change may still name `any`.
 - Pages people work on no longer stand under Administration, and the old addresses are gone. The same
   address without `admin/` now opens `/xrm/service/…` (new request, dispatch, workspace, catalogue, triage,
   queues, on call, handoffs), `/xrm/project/…` (booking, timesheets), `/xrm/resources/capacity`,
@@ -27,6 +33,8 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `/shop/{portal}` and `/community/{portal}`). The project console is part of the project's own page.
 - `/xrm/dashboard/page/editor` and `PageEditorComponent` are gone: a dashboard has one designer,
   `/xrm/dashboard/{id}/design` (`?page=` opens a page).
+- Old addresses that only led on to another page are gone: `/admin/release-reports` with `/{id}`,
+  `/xrm/admin/entities/{id}` and `/xrm/admin/workflow/definitions`.
 - `@attome/xrm` exports that are gone because nothing stood behind them any more or one shared part took
   their place: `ListBase` with the entry `core/generic/base`, `RelationshipGridComponent` with its entry,
   `PolymorphicLookupComponent`, `BulkTagComponent`, `RecordTypePickerComponent`,
@@ -34,10 +42,11 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `@attome/xrm/shell/my-work`), `MetricListComponent`, `MetricScorecardComponent`,
   `TargetSpreadDialogComponent`, `ProjectDetailPageComponent`, `ProjectListComponent`,
   `WorkflowDefinitionListComponent`, `LeadBulkComponent`, `OmniSearchComponent`, `AppMenuComponent`,
-  `ModelTestsPreviewComponent`, `PortalPageComponent`, `PolicyListComponent` (policies have the ordinary list) and
-  `SidebarPreferencesService`. The mention parts
-  moved from `@attome/base` to the new entry `@attome/base/ui`. The pages of the data model and of Develop, with
-  `dataModelEn` and `dataModelAr`, moved from `@attome/xrm/core/admin` to `@attome/xrm/core/admin/entity-metadata`.
+  `ModelTestsPreviewComponent`, `PortalPageComponent`, `PolicyListComponent` (policies have the ordinary list),
+  `ConsentAdminService` with `WithdrawConsentBody` and `ConsentRow`, `SharingPanelService` with its types,
+  `InfoTipComponent`, and `SidebarPreferencesService`. The mention parts moved from `@attome/base` to the new entry `@attome/base/ui`. The
+  pages of the data model and of Develop, with `dataModelEn` and `dataModelAr`, moved from `@attome/xrm/core/admin`
+  to `@attome/xrm/core/admin/entity-metadata`.
 - The people of a data domain are only its governance roles: `steward_ref` and `deputy_ref` are gone from
   `/api/v1/admin/governance/domains`, the domain report no longer has `steward_ref`, `deputy_ref`,
   `open_issues` and `last_review_date`, and a catalogue asset names the `stewards` of its domain. Two
@@ -143,9 +152,20 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Products, quote lines and order lines have a VAT category, and the lines a VAT rate. `GET
   /api/v1/sales/products/{id}/price` answers what a product costs a customer today with its VAT, and `GET
   /api/v1/billing/vat-rates` the rate of each VAT category on a day.
+- The Consent tab says for every purpose what somebody allows, by which way and since when, also when their company
+  has withdrawn, and lists what was said with how it is known. A consent or a withdrawal is written down there, for one
+  way or all of them, also from an earlier day. Records of somebody who cannot be written to or called have no such tab.
+- The Sharing tab says who owns a record and what everybody it is shared with may do, each once, and shares it with a
+  person or a team found in one field. Whoever looks after security asks there what one person may do with the record,
+  and reads why in plain words and in their language.
+- Staff can write down that somebody gave consent: `POST /api/v1/consents/grant`. Until now that took the right to write
+  the protected address by hand. Granting and withdrawing take the day it was said (`occurred_at`), and need no
+  `subject_reference` when they name the record. `GET /api/v1/consents/status` answers what a person allows today, for
+  every purpose and channel, with the changes that led there.
 - The control matrix lists the requirements of one regulation, each with the controls that meet it, and says how many are
   met and which are still open. It was a table with one column per requirement. A control shows the requirements it
-  meets, and a requirement the controls that meet it. Policies have the ordinary list with its search and filters.
+  meets, and a requirement the controls that meet it. Policies have the ordinary list with its search and filters, and
+  one of those that expire in the next 90 days.
 - An account's menu opens its org chart and its statement, a deal's menu its buying committee; no page led to them
   before. A manager and an influence can be set without a mouse and taken back, people with nobody above or below them
   stand in rows, and the committee shows only who is on the deal and who is above them.
@@ -1250,6 +1270,12 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- A form that cannot be saved names every field that is missing or wrong at its top, each a way to the field, marks them
+  all and goes to the first one. Links to other records, dates with a time, long lists of choices, several choices,
+  formatted texts, files and pictures were not marked, and a date with a time did not even say that it was required.
+- Somebody a record was shared with twice stood in the Sharing tab twice, and giving them less than before changed
+  nothing: the old share stayed.
+- What was typed on a record's tab (a note, an activity) went along to the next record that was opened.
 - A list with a sensitive field and an order of its own answered "internal error" ("Payouts with differences",
   "Expiring in 90 Days"), and no app that brings one could be installed on a server with its read-only role
   (commission). Such a list is published and runs when it is a plain list of its own record type, and each reader
@@ -1267,6 +1293,14 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - "AI actions and agents are paused" stood across every page of somebody who never uses them; it shows on the AI
   pages. A QR code can be scanned in the dark look, where it was dark on dark.
 - The org chart left out everybody who reports to a person whose own manager is not shown.
+- Consent was kept in two places that did not know each other. A consent saved on its form, by the API or an import never
+  counted for campaigns and journeys; a withdrawal on the preference page or by STOP did not stop order updates,
+  reminders of a cart, buyer surveys, calls and the assistants. All of them ask one rule now, and everything written
+  down reaches it.
+- An email or SMS campaign still wrote to somebody who had replied STOP, when they had once agreed to every channel.
+- When a company opts out, its contacts are no longer written to; the opt-out was kept and never asked for.
+- Erasing a person ends what the ledger still allowed, also for other records known by the same address.
+- An order update went out by email and text when the customer had agreed to one of them. The two are asked separately.
 - A call list still offered somebody who had withdrawn their consent to sales calls, because they had given it once.
 - An amount that is no number ("10x") was marked in its field and the record was saved with the old amount. Such a
   field now holds up the save and says why.

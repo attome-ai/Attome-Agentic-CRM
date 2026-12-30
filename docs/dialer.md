@@ -49,9 +49,9 @@ number. Only numbers the telephone system owns are used.
 ## Taking a call
 
 1. **Claim** (`POST /api/v1/sales/call-lists/{id}/claim`) gives the caller the next waiting person.
-   Someone marked do-not-call, without an active `sales_calls` consent (when the deployment defines
-   that purpose), or past the attempt limit is skipped, with the reason; someone outside calling
-   hours or past today's limit is snoozed until later. Each skip writes an audit event.
+   Someone marked do-not-call, who does not [allow](consent.md) calls for the purpose `sales_calls` (when
+   the deployment defines it), or past the attempt limit is skipped, with the reason; someone outside
+   calling hours or past today's limit is snoozed until later. Each skip writes an audit event.
 2. **Dial** (`POST /api/v1/sales/call-lists/{id}/dial`) rings the rep's own phone, then the person,
    through the deployment's voice system (J6), and logs the call on the record.
 3. **Voicemail** (`POST /api/v1/sales/call-lists/{id}/voicemail`) drops a recorded message into the

@@ -4,7 +4,7 @@ import { NEVER } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { pageProviders } from '../../../testing/page-providers';
 import { RecordTabPanelsComponent } from '../record-tabs/record-tab-panels.component';
-import { recordTabDefs, RECORD_TAB_IDS, withGoldenTab } from './record-tabs';
+import { recordTabDefs, RECORD_TAB_IDS, withGoldenTab, withoutConsent } from './record-tabs';
 import type { XrmFormTabDef } from '../base/xrm-form.base';
 
 const echo = (key: string) => key;
@@ -45,8 +45,15 @@ describe('recordTabDefs', () => {
     expect(recordTabDefs('activity', echo).map(t => t.id)).not.toContain('activities');
     expect(recordTabDefs('tag_category', echo).map(t => t.id)).not.toContain('tags');
     expect(recordTabDefs('tag_item', echo).map(t => t.id)).not.toContain('tags');
-    expect(recordTabDefs('audit_consent', echo).map(t => t.id)).not.toContain('consent');
-    expect(recordTabDefs('audit_consent_purpose', echo).map(t => t.id)).not.toContain('consent');
+  });
+
+  it('asks for consent only where somebody can be written to or called (E27)', () => {
+    const shown = (fields?: string[]) => withoutConsent(recordTabDefs('contact', echo), fields?.map(name => ({ name }))).map(tab => tab.id);
+    expect(shown(['full_name', 'email'])).toContain('consent');
+    expect(shown(['name', 'phone'])).toContain('consent');
+    expect(shown(['number', 'delivery_phone', 'do_not_email'])).not.toContain('consent');
+    expect(shown(undefined), 'while its fields are not known').not.toContain('consent');
+    expect(shown(['number'])).toEqual(shown(['email']).filter(id => id !== 'consent'));
   });
 
   it('adds the golden record tab to a master entity with record tabs only (L1-T9)', () => {

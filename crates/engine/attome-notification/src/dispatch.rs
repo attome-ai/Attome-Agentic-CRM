@@ -106,9 +106,8 @@ impl std::fmt::Debug for DispatchRequest {
 /// `EngineJob::SendEmail` directly for every `to` address, never
 /// consulting this table, so a bounced or withdrawn address could still be
 /// emailed through compose even though a direct M51 dispatch already
-/// refuses it. `E: PgExecutor` (same bound `consent_gate::has_active_consent`
-/// uses) so a caller can pass either a pool or an open transaction — a
-/// caller building its own email loop wants this check in the same
+/// refuses it. `E: PgExecutor` so a caller can pass either a pool or an open
+/// transaction — a caller building its own email loop wants this check in the same
 /// transaction as its own send decision, the same reason `create_dispatch`
 /// itself runs it inside `tx`.
 pub async fn is_email_suppressed<'e, E>(executor: E, email: &str) -> Result<bool, AppError>
@@ -133,7 +132,8 @@ struct TemplateRow {
     default_channels: Option<String>,
     escalate_after_minutes: Option<i32>,
     escalate_channels: Option<String>,
-    /// M24/D-428 — see `crate::consent_gate`.
+    /// M24/D-428: the email of this template goes only to somebody who
+    /// agreed to this purpose (`attome_core::consent_rules`).
     consent_purpose_key: Option<String>,
     /// B-R5 / D-602 — a mandatory template ignores every user's
     /// notification preferences.
@@ -500,8 +500,8 @@ pub async fn create_dispatch_in_tx(
     let mut channels = req.channels.clone();
     let mut escalate_after_minutes = req.escalate_after_minutes;
     let mut escalate_channels = req.escalate_channels.clone();
-    // M24/D-428 — see `crate::consent_gate`. Only a template can name a
-    // purpose today; a request with no `template_key` has no gate to check.
+    // M24/D-428: only a template can name a purpose its email needs consent
+    // for; a request with no `template_key` has no gate to check.
     let mut consent_purpose_key: Option<String> = None;
     let mut is_mandatory = false;
 
@@ -622,25 +622,17 @@ pub async fn create_dispatch_in_tx(
                     // a restricted person may have stopped.
                     let consent_ok = match &consent_purpose_key {
                         Some(purpose_key) => {
-                            // E27-T2: the E27 ledger decides first; the M24
-                            // row counts only where the ledger knows nothing.
-                            let ledger = attome_core::consent_rules::gate(
+                            // E27-T2: a user of this system belongs to no
+                            // account that could opt out for them.
+                            let consent = attome_core::consent_rules::gate(
                                 tx,
                                 ("user_account", user_id),
                                 None,
                                 purpose_key,
                                 "email",
-                                None,
                             )
                             .await?;
-                            let legacy = crate::consent_gate::has_active_consent(
-                                &mut **tx,
-                                "user_account",
-                                &user_id.to_string(),
-                                purpose_key,
-                            )
-                            .await?;
-                            crate::consent_gate::email_allowed(ledger, legacy)
+                            consent.allowed()
                                 && !attome_core::processing_restriction::record_is_restricted(
                                     &mut **tx,
                                     "user_account",

@@ -1,13 +1,13 @@
 //! E8-T6: whether a journey may message a person now.
 //!
 //! [`check`] reads, in order: consent for the step's purpose on its channel
-//! (`consent_current`, granted for the channel or `any`); for email, the
-//! suppression list; the sunset policy (`marketing_sunset_at`, E6-T9); the
-//! quiet hours and weekend days of `marketing.journey_quiet_hours` in the
-//! deployment's time zone, and the working time (weekends and holidays
-//! included) of the calendar `marketing.journey_calendar_ref` names; and
-//! the weekly cap (`marketing.weekly_message_cap`,
-//! the cap campaigns already honour, 3 by default) over the last seven days
+//! (`attome_core::consent_rules`); for email, the suppression list; the
+//! sunset policy (`marketing_sunset_at`, E6-T9); the quiet hours and weekend
+//! days of `marketing.journey_quiet_hours` in the deployment's time zone,
+//! and the working time (weekends and holidays included) of the calendar
+//! `marketing.journey_calendar_ref` names; and the weekly cap
+//! (`marketing.weekly_message_cap`, the cap campaigns already honour, 3 by
+//! default) over the last seven days
 //! of journey messages, campaign emails and campaign SMS together. The first
 //! that fails decides: [`RuleVerdict::Blocked`], or for quiet hours
 //! [`RuleVerdict::Deferred`] to the first allowed minute. [`verdict`] is the
@@ -144,18 +144,8 @@ pub async fn check(
     at: DateTime<Utc>,
 ) -> Result<RuleVerdict, AppError> {
     let db = &state.base.db;
-    let consent: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM consent_current c \
-          WHERE c.subject_entity = $1 AND c.subject_id = $2 AND c.purpose_key = $3 \
-            AND c.channel IN ($4, 'any') AND c.status = 'granted')",
-    )
-    .bind(entity)
-    .bind(person)
-    .bind(purpose)
-    .bind(channel)
-    .fetch_one(db)
-    .await
-    .map_err(AppError::internal)?;
+    let consent =
+        attome_core::consent_rules::allowed(state, (entity, person), purpose, channel).await?;
     let suppressed = channel == "email"
         && attome_email::suppression::is_suppressed(db, address)
             .await

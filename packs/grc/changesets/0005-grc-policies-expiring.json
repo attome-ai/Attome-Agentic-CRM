@@ -1,0 +1,45 @@
+{
+  "author": "packs",
+  "checksum": "sha256:aff97f6cd99013126a785d5b9fc0e5070a62a9d4bcc92c21579b34878ae5f1a5",
+  "closed_at": "2026-12-30T00:00:00Z",
+  "description": "A list of the policies in force whose last day is less than 90 days away, the first one on top.",
+  "format": "attome-changeset/v1",
+  "id": "01a2c62d-7e80-784d-8f2a-881ccbc66585",
+  "layer": "product",
+  "name": "grc-policies-expiring",
+  "opened_at": "2026-12-30T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "entity": "grc_policy",
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": false,
+          "name": "Policies expiring in 90 days",
+          "required_privilege": "grc_policy.read",
+          "sql": "SELECT id, title, version, owner_id, expiry_date, status FROM grc_policy WHERE is_active = true AND status = 'active' AND expiry_date <= NOW() + INTERVAL '90 days' ORDER BY expiry_date",
+          "table_definition": null
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "grc_policy",
+        "query": "Policies expiring in 90 days"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view",
+      "grc"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "grc",
+  "seq": 5,
+  "title": "Pack: policies that expire soon"
+}

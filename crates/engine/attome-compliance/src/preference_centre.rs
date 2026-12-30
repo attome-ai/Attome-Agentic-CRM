@@ -10,6 +10,7 @@
 //! one transaction with its audit event.
 
 use attome_core::EngineState;
+use attome_core::consent_rules::ConsentState;
 use attome_server::authz::{Authorized, Privilege, area};
 use attome_types::{AppError, ErrorResponse};
 use axum::{
@@ -173,13 +174,15 @@ pub struct Preferences {
     pub purposes: Vec<PurposePreferences>,
 }
 
-/// Each channel's state from the subject's current rows. Pure.
-pub fn channel_states(rows: &[(String, bool)]) -> Vec<ChannelState> {
-    CHANNELS
+/// Each channel's state from the subject's words for one purpose, by the
+/// rule every sender asks: a newer word for all channels counts for each of
+/// them. Pure.
+pub fn channel_states(words: &[ConsentState]) -> Vec<ChannelState> {
+    attome_core::consent_rules::CHANNELS
         .iter()
         .map(|channel| ChannelState {
             channel: (*channel).to_owned(),
-            granted: rows.iter().find(|(c, _)| c == channel).map(|(_, g)| *g),
+            granted: attome_core::consent_rules::newest(words, channel).map(|word| word.granted),
         })
         .collect()
 }
@@ -221,29 +224,14 @@ async fn read_preferences(
     Query(query): Query<PreferenceQuery>,
 ) -> Result<Json<Preferences>, AppError> {
     let (entity, id) = subject_from(&state, &query.token).await?;
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT purpose_key, channel, status FROM consent_current \
-          WHERE subject_entity = $1 AND subject_id = $2",
-    )
-    .bind(&entity)
-    .bind(id)
-    .fetch_all(&state.base.db)
-    .await
-    .map_err(AppError::internal)?;
+    let words = crate::consent_status::words(&state, &entity, id).await?;
     let purposes = consent_purposes(&state.base.db)
         .await?
         .into_iter()
-        .map(|(key, description)| {
-            let mine: Vec<(String, bool)> = rows
-                .iter()
-                .filter(|(p, _, _)| *p == key)
-                .map(|(_, channel, status)| (channel.clone(), status == "granted"))
-                .collect();
-            PurposePreferences {
-                channels: channel_states(&mine),
-                key,
-                description,
-            }
+        .map(|(key, description)| PurposePreferences {
+            channels: channel_states(&crate::consent_status::states_for(&key, &words)),
+            key,
+            description,
         })
         .collect();
     Ok(Json(Preferences { purposes }))
@@ -408,29 +396,39 @@ mod tests {
     }
 
     #[test]
-    fn preference_centre_shows_every_channel() {
-        let states = channel_states(&[("email".to_owned(), true), ("sms".to_owned(), false)]);
-        assert_eq!(states.len(), CHANNELS.len());
-        assert_eq!(
-            states
+    fn preference_centre_shows_what_may_be_sent_on_every_channel() {
+        let now = Utc::now();
+        let word = |channel: &str, granted: bool, days_ago: i64| ConsentState {
+            channel: channel.into(),
+            granted,
+            at: now - chrono::Duration::days(days_ago),
+        };
+        let shown = |words: &[ConsentState]| -> Vec<(String, Option<bool>)> {
+            channel_states(words)
+                .into_iter()
+                .map(|state| (state.channel, state.granted))
+                .collect()
+        };
+        let each = |granted: [Option<bool>; 5]| -> Vec<(String, Option<bool>)> {
+            attome_core::consent_rules::CHANNELS
                 .iter()
-                .find(|s| s.channel == "email")
-                .and_then(|s| s.granted),
-            Some(true)
+                .map(|channel| (*channel).to_owned())
+                .zip(granted)
+                .collect()
+        };
+        assert_eq!(
+            shown(&[word("email", true, 2), word("sms", false, 1)]),
+            each([Some(true), Some(false), None, None, None])
         );
         assert_eq!(
-            states
-                .iter()
-                .find(|s| s.channel == "sms")
-                .and_then(|s| s.granted),
-            Some(false)
+            shown(&[word("any", true, 3), word("sms", false, 1)]),
+            each([Some(true), Some(false), Some(true), Some(true), Some(true)]),
+            "a yes to everything is a yes to each, but for what was refused since"
         );
         assert_eq!(
-            states
-                .iter()
-                .find(|s| s.channel == "whatsapp")
-                .and_then(|s| s.granted),
-            None
+            shown(&[word("email", true, 3), word("any", false, 1)]),
+            each([Some(false); 5]),
+            "a newer no to everything ends an older yes"
         );
     }
 

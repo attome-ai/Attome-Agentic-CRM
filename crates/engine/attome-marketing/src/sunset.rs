@@ -171,12 +171,9 @@ pub async fn run(state: &EngineState) -> Result<SunsetRun, AppError> {
                     AND t.reengagement_sent_at IS NULL \
                     AND COALESCE(t.last_marketing_engagement_at, t.created_at) \
                         < now() - make_interval(months => $1) \
-                    AND position('@' IN COALESCE(t.email, '')) > 1 \
-                    AND EXISTS (SELECT 1 FROM consent_current c \
-                         WHERE c.subject_entity = $2 AND c.subject_id = t.id \
-                           AND c.purpose_key = $3 AND c.channel IN ('email', 'any') \
-                           AND c.status = 'granted') \
-                  ORDER BY t.id LIMIT $4"
+                    AND position('@' IN COALESCE(t.email, '')) > 1 AND {} \
+                  ORDER BY t.id LIMIT $4",
+                attome_core::consent_rules::allowed_sql(state, "$2", "t.id", "$3", "'email'"),
             ))
             .bind(months)
             .bind(entity)

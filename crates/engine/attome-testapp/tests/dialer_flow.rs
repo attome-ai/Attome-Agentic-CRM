@@ -26,28 +26,6 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-async fn install(app: &TestApp) {
-    for pack in ["crm", "sales"] {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../packs")
-            .join(pack)
-            .join("changesets");
-        let mut files: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.path())
-            .collect();
-        files.sort();
-        for file in &files {
-            let value: Value =
-                serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
-            attome_api::changeset::boot::apply_pack_document(&app.state, &value)
-                .await
-                .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-        }
-    }
-}
-
 /// A Wednesday, 10:00 UTC: 13:00 in Riyadh, 06:00 in New York.
 fn now() -> DateTime<Utc> {
     "2026-10-21T10:00:00Z".parse().unwrap()
@@ -83,21 +61,10 @@ async fn consent(app: &TestApp, granted: &[Uuid], withdrawn: Uuid) {
         .await
         .unwrap();
     }
-    // Every sales_calls purpose, so the one a claim reads is covered.
-    let given = granted.iter().map(|person| (*person, "granted"));
-    let changed_mind = [(withdrawn, "granted"), (withdrawn, "withdrawn")];
-    for (person, status) in given.chain(changed_mind) {
-        sqlx::query(
-            "INSERT INTO audit_consent (purpose_ref, regarding_entity, regarding_id, \
-                 subject_reference, status, source, is_active, row_version) \
-             SELECT id, 'lead', $1, $1, $2, 'manual', true, 0 \
-               FROM audit_consent_purpose WHERE key = 'sales_calls' AND is_active IS NOT FALSE",
-        )
-        .bind(person.to_string())
-        .bind(status)
-        .execute(app.db())
-        .await
-        .unwrap();
+    let given = granted.iter().map(|person| (*person, true));
+    let changed_mind = [(withdrawn, true), (withdrawn, false)];
+    for (person, given) in given.chain(changed_mind) {
+        app.consent(("lead", person), "sales_calls", given).await;
     }
 }
 
@@ -134,7 +101,7 @@ struct Flow {
 
 /// Builds the list, sets its rule and claims the first callable member.
 async fn build_and_claim(app: &TestApp) -> Flow {
-    install(app).await;
+    app.install_packs(&["crm", "sales"]).await;
     calling_hours(app).await;
     let no_consent = lead(app, "No consent", "+966500000002").await;
     let withdrawn = lead(app, "Changed their mind", "+966500000003").await;
