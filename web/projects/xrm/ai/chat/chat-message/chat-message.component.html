@@ -1,117 +1,68 @@
-@switch (role()) {
+@switch (message().role) {
   @case ('user') {
-    <div class="msg msg--user">
+    <div class="said">
       <span class="visually-hidden">{{ 'aiChat.message.you' | translate }}</span>
-      <p class="msg__text" dir="auto">{{ message().content }}</p>
+      <p class="words" dir="auto">{{ said().text }}</p>
+      @if (said().about; as about) {
+        <p class="hint" data-testid="said-about">{{ 'aiChat.message.about' | translate }} <xrm-record-name [entity]="about.entity" [id]="about.record_id" link /></p>
+      }
     </div>
   }
   @case ('tool') {
-    @if (answer(); as view) {
-      <attome-ai-answer-view [view]="view" />
-    }
-    <details class="msg msg--tool">
-      <summary>{{ 'aiChat.message.toolResult' | translate }}</summary>
-      <pre class="msg__raw" dir="auto">{{ message().content }}</pre>
+    @if (answer(); as found) { <attome-ai-answer [answer]="found" [calls]="calls()" /> }
+    <details class="more">
+      <summary>{{ (answer() ? 'aiChat.message.asReceived' : 'aiChat.message.received') | translate }}</summary>
+      <pre class="received" dir="auto">{{ message().content }}</pre>
     </details>
   }
   @default {
-    <div class="msg msg--assistant">
+    <div class="card">
       <span class="visually-hidden">{{ 'aiChat.message.assistant' | translate }}</span>
-      @if (message().content) {
-        <p class="msg__text" dir="auto">{{ message().content }}</p>
-      }
+      @if (message().content) { <p class="words" dir="auto">{{ message().content }}</p> }
 
       @if (isTurnFinal()) {
-        @switch (terminalState()) {
-          @case ('max_steps') {
-            <p class="msg__notice" role="status">{{ 'aiChat.terminal.max_steps' | translate }}</p>
-          }
-          @case ('budget_exceeded') {
-            <p class="msg__notice" role="status">{{ 'aiChat.terminal.budget_exceeded' | translate }}</p>
-          }
-          @case ('session_revoked') {
-            <p class="msg__notice" role="status">{{ 'aiChat.terminal.session_revoked' | translate }}</p>
-          }
-          @case ('kill_switch') {
-            <p class="msg__notice" role="status">{{ 'aiChat.terminal.kill_switch' | translate }}</p>
-          }
-          @case ('privilege_revoked') {
-            <p class="msg__notice" role="status">{{ 'aiChat.terminal.privilege_revoked' | translate }}</p>
-          }
-          @case ('invalid_tool_call') {
-            <p class="msg__notice" role="status">{{ 'aiChat.terminal.invalid_tool_call' | translate }}</p>
-          }
-          @case ('model_failure') {
-            <p class="msg__notice" role="status">{{ 'aiChat.terminal.model_failure' | translate }}</p>
-          }
-          @case ('tool_failure') {
-            <p class="msg__notice" role="status">{{ 'aiChat.terminal.tool_failure' | translate }}</p>
-          }
-          @case ('protocol_error') {
-            <p class="msg__notice" role="status">{{ 'aiChat.terminal.protocol_error' | translate }}</p>
-          }
-          @case ('cancelled') {
-            <p class="msg__notice msg__notice--quiet" role="status">{{ 'aiChat.terminal.cancelled' | translate }}</p>
-          }
+        @if (stopped(); as why) {
+          <p class="notice" [attr.data-tone]="why === 'cancelled' ? null : 'warning'" role="status">{{ 'aiChat.terminal.' + why | translate }}</p>
         }
-
-        @switch (grounding()) {
+        @switch (message().grounding) {
           @case ('sourced') {
-            <section class="msg__sources" [attr.aria-label]="'aiChat.grounding.sourced' | translate">
-              <p class="msg__grounding msg__grounding--sourced">
-                <i class="las la-book" aria-hidden="true"></i>
-                {{ 'aiChat.grounding.sourced' | translate }}
-              </p>
-              <ol class="msg__citations">
-                @for (c of citations(); track c.item_id + '|' + headingPath(c)) {
-                  <li class="msg__citation" dir="auto">
-                    <a [routerLink]="citationLink()" [queryParams]="{ id: c.item_id }">{{ c.title }}</a>
-                    @if (c.heading_path.length) {
-                      <span class="msg__heading">{{ headingPath(c) }}</span>
-                    }
-                    @if (c.stale) {
-                      <span class="msg__flag">{{ 'aiChat.citation.stale' | translate }}</span>
-                    }
-                    @if (c.truncated) {
-                      <span class="msg__flag">{{ 'aiChat.citation.truncated' | translate }}</span>
-                    }
+            <section data-testid="message-sources" [attr.aria-label]="'aiChat.grounding.sourced' | translate">
+              <h4>{{ 'aiChat.grounding.sourced' | translate }}</h4>
+              <ol>
+                @for (source of message().citations; track source.item_id + '|' + place(source)) {
+                  <li dir="auto">
+                    <a class="cell-link" [routerLink]="article" [queryParams]="{ id: source.item_id }">{{ source.title }}</a>
+                    @if (source.heading_path.length) {&ngsp;<span class="muted">{{ place(source) }}</span> }
+                    @if (source.stale) {&ngsp;<span class="badge" data-tone="warning">{{ 'aiChat.citation.stale' | translate }}</span> }
+                    @if (source.truncated) {&ngsp;<span class="badge">{{ 'aiChat.citation.truncated' | translate }}</span> }
                   </li>
                 }
               </ol>
             </section>
           }
           @case ('no_sources') {
-            <p class="msg__grounding msg__grounding--ungrounded">
-              <i class="las la-exclamation-circle" aria-hidden="true"></i>
-              {{ 'aiChat.grounding.no_sources' | translate }}
-            </p>
+            <p class="notice" data-tone="warning" role="status"><i class="las la-exclamation-circle" aria-hidden="true"></i><span>{{ 'aiChat.grounding.no_sources' | translate }}</span></p>
           }
         }
 
-        @if (rateable()) {
-          <div class="msg__feedback" role="group" [attr.aria-label]="'aiChat.feedback.label' | translate">
-            <button type="button" class="icon-btn" (click)="cast('up')" [attr.aria-pressed]="vote() === 'up'"
-                    [attr.aria-label]="'aiChat.feedback.up' | translate" [title]="'aiChat.feedback.up' | translate">
-              <i class="las la-thumbs-up" aria-hidden="true"></i>
-            </button>
-            <button type="button" class="icon-btn" (click)="cast('down')" [attr.aria-pressed]="vote() === 'down'"
-                    [attr.aria-label]="'aiChat.feedback.down' | translate" [title]="'aiChat.feedback.down' | translate">
-              <i class="las la-thumbs-down" aria-hidden="true"></i>
-            </button>
-          </div>
-        }
-
-        <p class="msg__meta">
-          @if (message().model_id) {
-            <span>{{ 'aiChat.message.model' | translate }}: {{ message().model_id }}</span>
+        <div class="foot">
+          @if (rateable()) {
+            <div role="group" data-testid="message-rate" [attr.aria-label]="'aiChat.feedback.label' | translate">
+              @for (vote of votes; track vote.id) {
+                <button type="button" class="icon-btn" [attr.data-vote]="vote.id" (click)="cast(vote.id)" [attr.aria-pressed]="message().feedback === vote.id"
+                        [attr.aria-label]="'aiChat.feedback.' + vote.id | translate" [title]="'aiChat.feedback.' + vote.id | translate"><i [class]="vote.icon" aria-hidden="true"></i></button>
+              }
+            </div>
           }
-          @if (message().prompt_version) {
-            <span>{{ 'aiChat.message.promptVersion' | translate }}: {{ message().prompt_version }}</span>
+          @if (made().length) {
+            <details class="more" data-testid="message-made">
+              <summary>{{ 'aiChat.message.made' | translate }}</summary>
+              <dl class="facts">
+                @for (one of made(); track one.id) { <dt>{{ 'aiChat.message.' + one.id | translate }}</dt><dd dir="auto">{{ one.text }}</dd> }
+              </dl>
+            </details>
           }
-          @if (latencyMs() !== undefined) {
-            <span>{{ 'aiChat.message.latency' | translate }}: {{ latencyMs() }} ms</span>
-          }
-        </p>
+        </div>
       }
     </div>
   }

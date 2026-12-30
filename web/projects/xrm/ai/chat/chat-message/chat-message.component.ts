@@ -1,59 +1,73 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { TranslatePipe } from '@attome/base';
+import { LocalFormat, TranslatePipe } from '@attome/base';
 import { entityFormRoute } from '@attome/xrm/core/entity/data';
-import type { CitationView, MessageView, Vote } from '../services/chat.service';
-import { AnswerViewComponent, answerView } from '../copilot-panel/copilot-components';
+import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
+import { answerOf } from '../answer/answer';
+import { AnswerComponent } from '../answer/answer.component';
+import { saidAbout } from '../record-context';
+import type { CitationView, MessageView, ToolCallView, Vote } from '../services/chat.service';
 
-/** The knowledge article a citation's `item_id` names. */
-const KNOWLEDGE_ITEM_FORM = entityFormRoute('knowledge_data_item');
+/** How a turn can end that a person is told about; after `completed` the answer speaks for itself. */
+const ENDS: ReadonlySet<string> = new Set([
+  'max_steps', 'budget_exceeded', 'session_revoked', 'kill_switch', 'privilege_revoked', 'invalid_tool_call',
+  'model_failure', 'tool_failure', 'protocol_error', 'cancelled',
+]);
 
 /**
- * One transcript message.
+ * One message of a conversation.
  *
- * **Model output is untrusted plain text.** `content` is rendered by text
- * interpolation only — never `[innerHTML]`, never parsed. A citation exists
- * only when the server's `citations[]` carries it, which it builds from the
- * turn's executed retrieval (row A-56); `[E1]` typed by a model stays text.
+ * **What the model wrote is not trusted.** It is shown as plain text, never as
+ * markup, and never read for links: a source exists only when the server's
+ * `citations[]` carries it, which it builds from what the turn really looked
+ * up (row A-56). `[E1]` typed by a model stays text.
  */
 @Component({
   selector: 'attome-ai-chat-message',
   standalone: true,
-  imports: [AnswerViewComponent, RouterLink, TranslatePipe],
+  imports: [AnswerComponent, RecordNameComponent, RouterLink, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrls: ['./chat-message.component.css'],
+  styleUrl: './chat-message.component.css',
   templateUrl: './chat-message.component.html',
 })
 export class ChatMessageComponent {
+  private readonly format = inject(LocalFormat);
+
   readonly message = input.required<MessageView>();
-  /** Client-measured wall clock for the turn this message closes, when known. */
+  /** The actions of the message's turn. */
+  readonly calls = input<readonly ToolCallView[]>([]);
+  /** How long the person waited for this answer, when the panel measured it. */
   readonly latencyMs = input<number | undefined>(undefined);
-  /** A thumbs vote on this answer (C10-B). The panel records it. */
+  /** Whether the answer helped (C10-B). The panel records it. */
   readonly voted = output<Vote>();
 
-  readonly role = computed(() => this.message().role);
-  /** A tool result shown as a table, chart or record card (N1-T3); `null` keeps the raw text. */
-  readonly answer = computed(() => (this.message().role === 'tool' ? answerView(this.message().content) : null));
-  /** A turn's final assistant message: the one carrying grounding and provenance. */
-  readonly isTurnFinal = computed(
-    () => this.message().role === 'assistant' && this.message().terminal_state != null,
-  );
-  readonly citations = computed<CitationView[]>(() => this.message().citations ?? []);
-  readonly grounding = computed(() => this.message().grounding ?? null);
-  readonly terminalState = computed(() => this.message().terminal_state ?? null);
-  /** Only an answer that completed is rated: a stopped or failed turn has nothing to judge. */
-  readonly rateable = computed(() => this.terminalState() === 'completed');
-  readonly vote = computed<Vote | null>(() => this.message().feedback ?? null);
+  protected readonly votes = [{ id: 'up', icon: 'las la-thumbs-up' }, { id: 'down', icon: 'las la-thumbs-down' }] as const;
+  /** Where a source is read. */
+  protected readonly article = entityFormRoute('knowledge_data_item');
 
-  cast(vote: Vote): void {
-    if (this.vote() !== vote) this.voted.emit(vote);
+  protected readonly said = computed(() => saidAbout(this.message().content));
+  /** What an action handed back, when it can be drawn (N1-T3). */
+  protected readonly answer = computed(() => (this.message().role === 'tool' ? answerOf(this.message().content) : null));
+  /** The message a turn ends with: it says how it ended, what it rests on and what made it. */
+  readonly isTurnFinal = computed(() => this.message().role === 'assistant' && this.message().terminal_state != null);
+  protected readonly stopped = computed(() => { const end = this.message().terminal_state; return end && ENDS.has(end) ? end : null; });
+  /** Only a finished answer can be judged. */
+  protected readonly rateable = computed(() => this.message().terminal_state === 'completed');
+  protected readonly made = computed(() => {
+    const { model_id, prompt_version } = this.message();
+    const waited = this.latencyMs();
+    return [
+      { id: 'model', text: model_id ?? '' },
+      { id: 'promptVersion', text: prompt_version ?? '' },
+      { id: 'latency', text: waited === undefined ? '' : this.format.number(waited / 1000, { style: 'unit', unit: 'second', maximumFractionDigits: 1 }) },
+    ].filter(({ text }) => text);
+  });
+
+  protected cast(vote: Vote): void {
+    if (this.message().feedback !== vote) this.voted.emit(vote);
   }
 
-  citationLink(): string[] {
-    return KNOWLEDGE_ITEM_FORM;
-  }
-
-  headingPath(c: CitationView): string {
-    return c.heading_path.join(' › ');
+  protected place(source: CitationView): string {
+    return source.heading_path.join(' › ');
   }
 }

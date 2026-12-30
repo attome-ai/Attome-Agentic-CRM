@@ -8,6 +8,7 @@ that makes it; the release gate's contract step refuses a release that breaks th
 ## [Unreleased]
 
 ### Breaking
+- `ChatService.createFlowDraft` of `@attome/xrm/ai/chat` answers `{ flow, version }` instead of the flow's id.
 - The server works out what a line of a quote, an order or an invoice costs. A line saved without a price gets
   the customer's or the price list's (422 `no_price` on `unit_price` when there is none), and `line_total`,
   `tax_amount`, `vat_rate` and `vat_amount` are replaced whatever is sent. The document's totals follow its
@@ -155,6 +156,8 @@ that makes it; the release gate's contract step refuses a release that breaks th
   number of the order, the name of the subscription, or the number of the invoice and its line.
 
 ### Added
+- An answer of the assistant shows the records, lists and sums behind it the way every page does: records as rows that
+  lead to them, one amount for each name as bars, and the technical facts folded away.
 - Products, quote lines and order lines have a VAT category, and the lines a VAT rate. `GET
   /api/v1/sales/products/{id}/price` answers what a product costs a customer today with its VAT, and `GET
   /api/v1/billing/vat-rates` the rate of each VAT category on a day.
@@ -1276,6 +1279,8 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- A question asked beside a record showed a technical line about that record in the chat. It says now which record the
+  question was about.
 - A form that cannot be saved names every field that is missing or wrong at its top, each a way to the field, marks them
   all and goes to the first one. Links to other records, dates with a time, long lists of choices, several choices,
   formatted texts, files and pictures were not marked, and a date with a time did not even say that it was required.

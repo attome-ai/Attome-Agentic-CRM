@@ -11,8 +11,8 @@ to the one that is there already.
 ## Steps
 
 - **Adding one.** Choose a step on the side, or drag it into the drawing. It goes behind the chosen step, into
-  the connection it is dropped on, or behind the dot you pressed last. Only steps that fit there are offered.
-  The steps that your apps bring stand below the others.
+  the connection it is dropped on, or behind the dot you pressed last; after you press a dot, only the steps
+  that fit there are offered. The steps that your apps bring stand below the others.
 - **Setting it up.** Each setting is asked for the way it is meant: a record type and its fields by name, a
   time in minutes, hours or days, a person, a flow or a list from the ones there are. Settings that belong to
   another one appear with it, and go with it.

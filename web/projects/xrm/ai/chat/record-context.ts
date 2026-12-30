@@ -30,3 +30,12 @@ export function recordContextFromUrl(url: string): RecordContext | null {
   if (!id || !UUID.test(id) || !LOGICAL_NAME.test(entity)) return null;
   return { entity, record_id: id.toLowerCase() };
 }
+
+/** The line the server writes before a message that was asked about a record (`chat_view::fold_record_context`). */
+const ABOUT = /^\[record context: entity=([a-z][a-z0-9_]{0,62}) record_id=([0-9a-f-]{36})\]\s*/;
+
+/** What somebody wrote, and the record it was about. Pure. */
+export function saidAbout(content: string): { text: string; about: RecordContext | null } {
+  const [line, entity, record_id] = ABOUT.exec(content) ?? [];
+  return line ? { text: content.slice(line.length), about: { entity, record_id } } : { text: content, about: null };
+}

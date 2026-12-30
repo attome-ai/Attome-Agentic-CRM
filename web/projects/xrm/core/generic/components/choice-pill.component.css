@@ -1,26 +1,5 @@
-:host { display: inline-flex; max-width: 100%; }
-.xf-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  max-width: 100%;
-  padding: 0.2rem 0.65rem;
-  border-radius: var(--radius-round);
-  border: 1px solid var(--pill-border, var(--color-border));
-  background: var(--pill-bg, transparent);
-  color: var(--color-text-primary);
-  font-size: var(--text-label);
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.xf-pill i { font-size: 0.9em; flex: none; color: var(--pill-mark, currentColor); }
-.xf-pill-dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  flex: none;
-  border-radius: 50%;
-  background: var(--pill-mark, currentColor);
-}
+:host { display: inline-flex; max-inline-size: 100%; }
+.chip { max-inline-size: 100%; }
+.chip > i { color: var(--mark, currentColor); }
+.word { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.dot { flex: none; inline-size: .5rem; block-size: .5rem; border-radius: 50%; background: var(--mark, currentColor); }

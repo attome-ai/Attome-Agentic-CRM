@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { recordContextFromUrl } from './record-context';
+import { recordContextFromUrl, saidAbout } from './record-context';
 
 const ID = '01900000-0000-7000-8000-0000000000a1';
 
@@ -31,5 +33,22 @@ describe('recordContextFromUrl', () => {
     ]) {
       expect(recordContextFromUrl(url), url).toBeNull();
     }
+  });
+});
+
+describe('saidAbout', () => {
+  it('parts what somebody wrote from the record it was about', () => {
+    expect(saidAbout(`[record context: entity=contact record_id=${ID}]\n\nwho is this?`)).toEqual({
+      text: 'who is this?', about: { entity: 'contact', record_id: ID },
+    });
+    for (const plain of ['who is this?', '[record context: something else]', `Look: [record context: entity=contact record_id=${ID}]`]) {
+      expect(saidAbout(plain)).toEqual({ text: plain, about: null });
+    }
+  });
+
+  it('knows the line the way the server writes it', () => {
+    const server = readFileSync(resolve(process.cwd(), '../crates/engine/attome-ai/src/chat_view.rs'), 'utf-8');
+    expect(server).toContain('RECORD_CONTEXT_PREFIX: &str = "[record context: entity=";');
+    expect(server).toContain('"{RECORD_CONTEXT_PREFIX}{} record_id={}]\\n\\n{text}"');
   });
 });

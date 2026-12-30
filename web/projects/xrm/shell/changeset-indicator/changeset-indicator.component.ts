@@ -15,8 +15,6 @@ const LAYER_KEYS: Record<string, string> = {
   customer: 'changesets.layer.customer',
 };
 
-let nextId = 0;
-
 /**
  * Solution 7 (D-785) — the header's "open changeset" indicator: which open
  * changeset metadata edits record into, with a picker that sets
@@ -33,15 +31,18 @@ let nextId = 0;
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslatePipe],
-  styleUrls: ['./changeset-indicator.component.css'],
+  styles: `
+    :host { display: contents; }
+    .indicator { display: inline-flex; align-items: center; gap: .375rem; min-inline-size: 0; color: var(--color-text-secondary); font-size: var(--text-label); }
+    .indicator > span { white-space: nowrap; }
+    select { min-inline-size: 0; max-inline-size: 16rem; text-overflow: ellipsis; }
+  `,
   templateUrl: './changeset-indicator.component.html',
 })
 export class ChangesetIndicatorComponent {
   private readonly access     = inject(AccessService);
   private readonly destroyRef = inject(DestroyRef);
   readonly ctx = inject(ChangesetContextService);
-
-  readonly selectId = `xrm-changeset-pick-${nextId++}`;
 
   readonly visible = computed(() => {
     const status = this.ctx.status();

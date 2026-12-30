@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatService } from '../services/chat.service';
 import { CHAT_EVENT_SOURCE } from '../services/chat-stream';
 import type { EventSourceLike } from '../services/chat-stream';
+import { openInTest } from '../../../testing/page';
+import { pageProviders } from '../../../testing/page-providers';
 import { CopilotPanelComponent } from './copilot-panel.component';
 
 /** A stand-in `EventSource` the test drives by hand. */
@@ -266,5 +268,84 @@ describe('CopilotPanelComponent', () => {
     panel.draft.set('hi');
     panel.send();
     expect(panel.errorKey()).toBe('aiChat.error.notAllowed');
+  });
+});
+
+/** The panel as a person sees it. */
+describe('the assistant on the screen', () => {
+  const answered = (part: object) => ({ id: 'm2', role: 'assistant', content: 'Done.', turn_id: 't1', terminal_state: 'completed', citations: [], ...part });
+
+  async function open(url: string, answers: Record<string, unknown> = {}) {
+    localStorage.clear();
+    const page = (items: unknown[]) => of({ items, total: items.length, page: 1, page_size: 100 });
+    const chat = {
+      listAgents: vi.fn(() => of([{ id: 'agent-1', name: 'Helper' }])),
+      start: vi.fn(() => of(CONV)),
+      send: vi.fn(() => of({ turn_id: 't1', terminal_state: 'completed' })),
+      messages: vi.fn(() => page([{ id: 'm1', role: 'user', content: 'go', turn_id: 't1', citations: [] }, answered({})])),
+      toolCalls: vi.fn(() => page([])),
+      createFlowDraft: vi.fn(() => of({ flow: 'f1', version: 'v1' })),
+      streamUrl: () => '/stream',
+      end: vi.fn(() => of(undefined)),
+      ...answers,
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        ...pageProviders({}),
+        { provide: ChatService, useValue: chat },
+        { provide: SpeechService, useValue: { available: () => false } },
+        { provide: CHAT_EVENT_SOURCE, useValue: () => new FakeSource() },
+      ],
+    });
+    vi.spyOn(TestBed.inject(Router), 'url', 'get').mockReturnValue(url);
+    return { chat, page: await openInTest(CopilotPanelComponent) };
+  }
+
+  it('offers something to ask, about the record when one is open, and asks it', async () => {
+    const { chat, page } = await open(`/xrm/entity/contact/form?id=${RECORD}`);
+    expect([...page.page.querySelectorAll('[data-idea]')].map(one => one.getAttribute('data-idea'))).toEqual(['summary', 'next', 'how']);
+    expect(page.text('.checkbox-row')).toBe(`aiChat.context.share name of ${RECORD}`);
+    // One assistant is not a choice; what it may do is folded.
+    expect(page.has('[data-testid="copilot-agent"]')).toBe(false);
+    expect(page.text('[data-testid="copilot-limits"] summary')).toBe('aiChat.panel.limits aiChat.ceiling.reversible');
+    await page.press('[data-idea="summary"]');
+    expect(chat.send).toHaveBeenCalledWith('conv-1', 'aiChat.try.summary', { entity: 'contact', record_id: RECORD });
+    expect(page.has('[data-idea]')).toBe(false);
+    expect(page.text('attome-ai-chat-message .words')).toBe('go');
+  });
+
+  it('asks which assistant when there are several, and says so when there is none', async () => {
+    const { page } = await open('/xrm/home', { listAgents: () => of([{ id: 'a', name: 'Sales helper' }, { id: 'b', name: 'Service helper' }]) });
+    expect([...page.page.querySelectorAll('[data-idea]')].map(one => one.getAttribute('data-idea'))).toEqual(['today', 'quiet', 'how']);
+    await page.press('[data-idea="today"]');
+    expect(page.find<HTMLTextAreaElement>('textarea').value).toBe('aiChat.try.today');
+    await page.type('[data-testid="copilot-agent"]', 'b', 'change');
+    expect(page.find<HTMLButtonElement>('[data-testid="copilot-send"]').disabled).toBe(false);
+
+    TestBed.resetTestingModule();
+    const none = await open('/xrm/home', { listAgents: () => of([]) });
+    expect(none.page.text('base-message')).toContain('aiChat.panel.noAgents');
+    expect(none.page.has('[data-idea]')).toBe(false);
+  });
+
+  it('says what the assistant did, and what is still open', async () => {
+    const call = (tool_call_id: string, action_id: string, status: string) => ({ tool_call_id, action_id, status, turn_id: 't1', arguments: {}, arguments_hash: 'h' });
+    const { page } = await open('/xrm/home', {
+      toolCalls: () => of({ items: [call('a', 'record.get', 'executed'), call('b', 'record.delete', 'approval_pending')], total: 2, page: 1, page_size: 100 }),
+    });
+    await page.press('[data-idea="today"]');
+    const steps = [...page.page.querySelectorAll('[data-testid="copilot-steps"] .chip')];
+    expect(steps.map(one => one.getAttribute('data-tone'))).toEqual([null, 'info']);
+    expect(steps[0].textContent).not.toContain('aiChat.step');
+    expect(steps[1].textContent).toContain('aiChat.step.approval_pending');
+    expect(page.text('.log > .notice')).toContain('aiChat.approval.pending');
+  });
+
+  it('saves a request as a flow and leads to it', async () => {
+    const { chat, page } = await open('/xrm/home');
+    await page.press('[data-idea="today"]');
+    await page.press('[data-testid="copilot-repeat"]');
+    expect(chat.createFlowDraft).toHaveBeenCalledWith('agent-1', 'go');
+    expect(page.find('[data-testid="copilot-flow"] a').getAttribute('href')).toBe('/xrm/admin/workflow/definitions/f1/versions/v1');
   });
 });

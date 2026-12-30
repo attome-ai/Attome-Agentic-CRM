@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map, switchMap } from 'rxjs';
 import { ATTOME_CONFIG, SdkService } from '@attome/base';
 import type { ApiComponents } from '@attome/base';
-import { flowDraft } from '../copilot-panel/copilot-components';
+import { flowDraft } from './flow-draft';
 
 type Schemas = ApiComponents['schemas'];
 
@@ -188,11 +188,11 @@ export class ChatService {
   }
 
   /**
-   * "Do this every time" (N1-T3): saves the request as an unpublished
-   * workflow draft that runs the same agent on the same task. Returns the
-   * new definition's id; a person schedules and publishes it.
+   * "Do this every time" (N1-T3): saves the request as an unpublished flow
+   * that runs the same agent on the same task, for a person to schedule and
+   * publish in the designer.
    */
-  createFlowDraft(agentDefinitionId: string, task: string): Observable<string> {
+  createFlowDraft(agentDefinitionId: string, task: string): Observable<{ flow: string; version: string }> {
     const draft = flowDraft(agentDefinitionId, task, new Date());
     return this.sdk.post<Schemas['DefinitionDetail']>(
       '/api/v1/workflow/definitions',
@@ -203,13 +203,13 @@ export class ChatService {
     )
       .pipe(
         switchMap((definition) =>
-          this.sdk.post<unknown>(
+          this.sdk.post<Schemas['VersionDetail']>(
             `/api/v1/workflow/definitions/${encodeURIComponent(definition.id)}/versions`,
             { body: {
               graph: draft.graph,
             } },
           )
-            .pipe(map(() => definition.id)),
+            .pipe(map(version => ({ flow: definition.id, version: version.id }))),
         ),
       );
   }

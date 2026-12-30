@@ -1,15 +1,17 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender,
   computed, inject, output, signal, viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { NavigationEnd, Router } from '@angular/router';
+import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { Observable, filter, map, of, switchMap } from 'rxjs';
 import { LangService, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import { SpeechService } from '@attome/base/native';
-import { actionWords } from '@attome/xrm/core/shipped-names';
+import { MessageComponent, type Tone } from '@attome/base/ui';
+import { RecordNameComponent, actionWords } from '@attome/xrm/core/shipped-names';
 import { ChatMessageComponent } from '../chat-message/chat-message.component';
 import { ConfirmCardComponent } from '../confirm-card/confirm-card.component';
 import type { ConfirmCardResult } from '../confirm-card/confirm-card.component';
@@ -23,6 +25,10 @@ import type { StreamDelta, StreamEvent } from '../services/chat-stream';
 
 type DockMode = 'docked' | 'floating';
 const DOCK_KEY = 'xrm.ai.copilot.dock';
+/** The colour of a step that did not simply run. */
+const STEP_TONES: Readonly<Record<string, Tone>> = {
+  proposed: 'info', approval_pending: 'info', executing: 'info', rejected: 'warning', expired: 'warning', invalidated: 'warning',
+};
 
 /**
  * The copilot panel (C7, C11 B4): one conversation with an `ai_agent`, over
@@ -49,9 +55,9 @@ const DOCK_KEY = 'xrm.ai.copilot.dock';
 @Component({
   selector: 'attome-ai-copilot-panel',
   standalone: true,
-  imports: [FormsModule, TranslatePipe, ChatMessageComponent, ConfirmCardComponent],
+  imports: [ChatMessageComponent, ConfirmCardComponent, FormsModule, MessageComponent, NgTemplateOutlet, RecordNameComponent, RouterLink, TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrls: ['./copilot-panel.component.css'],
+  styleUrl: './copilot-panel.component.css',
   templateUrl: './copilot-panel.component.html',
   host: {
     '[class.copilot--docked]': "dock() === 'docked'",
@@ -67,6 +73,8 @@ export class CopilotPanelComponent implements OnInit {
   private readonly speech = inject(SpeechService);
   private readonly lang = inject(LangService);
   protected readonly actionWords = actionWords;
+  protected readonly ceilings: readonly RiskCeiling[] = ['read', 'reversible', 'consequential'];
+  protected readonly modes: readonly ChatMode[] = ['', 'develop', 'run'];
 
   readonly closed = output<void>();
   private readonly composer = viewChild<ElementRef<HTMLTextAreaElement>>('composer');
@@ -110,6 +118,8 @@ export class CopilotPanelComponent implements OnInit {
   );
   /** Navigation state only — see `recordContextFromUrl`. */
   readonly context = computed(() => recordContextFromUrl(this.url()));
+  /** What somebody could ask first (`aiChat.try.*`): on a record, about it. */
+  protected readonly ideas = computed(() => (this.context() && this.shareContext() ? ['summary', 'next', 'how'] : ['today', 'quiet', 'how']));
 
   readonly proposals = computed(() => this.toolCalls().filter((c) => c.status === 'proposed'));
   readonly awaitingApproval = computed(() =>
@@ -200,6 +210,8 @@ export class CopilotPanelComponent implements OnInit {
     return request && request.content.trim() ? request.content : null;
   });
   readonly flowSaving = signal(false);
+  /** The flow just made from a request, to be opened. */
+  readonly flow = signal<{ flow: string; version: string } | null>(null);
 
   /** Saves the newest request as a workflow draft (N1-T3). */
   repeatAsFlow(): void {
@@ -208,15 +220,24 @@ export class CopilotPanelComponent implements OnInit {
     if (!task || !agent || this.flowSaving()) return;
     this.flowSaving.set(true);
     this.chat.createFlowDraft(agent, task).subscribe({
-      next: () => {
+      next: made => {
         this.flowSaving.set(false);
-        this.notice.set('aiChat.flow.created');
+        this.flow.set(made);
       },
       error: (e: ApiError) => {
         this.flowSaving.set(false);
         this.errorText.set(this.lang.errorText(e));
       },
     });
+  }
+
+  /** Asks one of the questions that are offered at the start. */
+  protected tryOut(idea: string): void {
+    this.ask(this.lang.translate(`aiChat.try.${idea}`));
+  }
+
+  protected stepTone(status: string): Tone | null {
+    return STEP_TONES[status] ?? null;
   }
 
   isTurnFinal(message: MessageView): boolean {
@@ -457,6 +478,7 @@ export class CopilotPanelComponent implements OnInit {
     this.errorKey.set(null);
     this.errorText.set(null);
     this.notice.set(null);
+    this.flow.set(null);
   }
 
   private showError(err: ApiError): void {

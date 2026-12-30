@@ -6,24 +6,17 @@ export interface ChoicePillStyle {
 }
 
 /**
- * Renders a single `choice` field value as plain text unless an admin has
- * configured a color and/or icon for it (`ChoiceOptions.choice_styles`), in
- * which case it renders as a colored chip — so every existing choice field
- * with no configured styles keeps today's plain-text grid cell unchanged.
+ * One value of a choice field: plain text, or a chip when its builder gave
+ * the value a colour or an icon (`ChoiceOptions.choice_styles`). A dot stands
+ * in for a missing icon, so the colour is never the only sign.
  *
  *   <xrm-choice-pill value="Outbound" [style]="{ color: '#22c55e', icon: 'las la-arrow-up' }" />
- *
- * Three cases, one markup shape:
- * - no color, no icon  -> plain text (unchanged default)
- * - icon, no color     -> neutral bordered chip with the icon (e.g. Channel)
- * - color (± icon)     -> tinted chip; a dot stands in for a missing icon
- *                         (e.g. Status/Direction)
  */
 @Component({
   selector: 'xrm-choice-pill',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrls: ['./choice-pill.component.css'],
+  styleUrl: './choice-pill.component.css',
   templateUrl: './choice-pill.component.html',
 })
 export class ChoicePillComponent {
@@ -32,13 +25,8 @@ export class ChoicePillComponent {
   readonly label = input<string | null>(null);
   readonly style = input<ChoicePillStyle | null | undefined>(null);
 
-  protected pillBg(): string | null {
+  protected tint(): string | null {
     const color = this.style()?.color;
     return color ? `color-mix(in srgb, ${color} 16%, transparent)` : null;
-  }
-
-  protected pillBorder(): string | null {
-    const color = this.style()?.color;
-    return color ? `color-mix(in srgb, ${color} 45%, transparent)` : null;
   }
 }

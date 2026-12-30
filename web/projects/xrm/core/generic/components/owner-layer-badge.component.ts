@@ -48,18 +48,18 @@ export function isLockedLayer(changesets: ChangesetContextService, layer: string
  *
  * `compact` (list rows) shows the layer and a lock; the refusal reason is the
  * tooltip and screen-reader text. `full` (editor headers) also prints it.
- * Colour is never the only signal: the layer is text, the lock is an icon.
  */
 @Component({
   selector: 'xrm-owner-layer-badge',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslatePipe],
-  styleUrls: ['./owner-layer-badge.component.css'],
+  styles: ':host { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .375rem .5rem; max-inline-size: 100%; } .hint { margin: 0; }',
   templateUrl: './owner-layer-badge.component.html',
 })
 export class OwnerLayerBadgeComponent {
   private readonly changesets = inject(ChangesetContextService);
+  private readonly lang = inject(LangService);
 
   /** The row's `owner_layer`; nothing renders for an absent or unknown value. */
   readonly layer = input<string | null | undefined>(null);
@@ -80,6 +80,5 @@ export class OwnerLayerBadgeComponent {
     return owner !== null && owner !== this.editing();
   });
 
-  readonly ownerKey   = computed(() => { const o = this.owner(); return o ? LAYER_KEYS[o] : ''; });
-  readonly editingKey = computed(() => LAYER_KEYS[this.editing()]);
+  protected readonly names = computed(() => ({ owner: layerName(this.lang, this.owner()), editing: layerName(this.lang, this.editing()) }));
 }

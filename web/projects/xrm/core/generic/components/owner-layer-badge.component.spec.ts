@@ -37,24 +37,23 @@ describe('OwnerLayerBadgeComponent', () => {
 
   it('shows the layer, unlocked, when it matches the default project editing layer', () => {
     const el: HTMLElement = mount('project').nativeElement;
-    expect(el.querySelector('.xrm-owner-layer')?.textContent).toContain('changesets.layer.project');
-    expect(el.querySelector('.is-locked')).toBeNull();
+    expect(el.querySelector('[data-testid="owner-layer"]')?.textContent).toContain('changesets.layer.project');
+    expect(el.querySelector('[data-locked]')).toBeNull();
     expect(el.querySelector('.la-lock')).toBeNull();
   });
 
   it('locks a platform row while editing the project layer, explaining the refusal', () => {
     const el: HTMLElement = mount('platform').nativeElement;
-    const badge = el.querySelector('.xrm-owner-layer')!;
-    expect(badge.classList).toContain('is-locked');
+    const badge = el.querySelector('[data-testid="owner-layer"]')!;
+    expect(badge.hasAttribute('data-locked')).toBe(true);
     expect(el.querySelector('.la-lock')?.getAttribute('aria-hidden')).toBe('true');
     expect(badge.getAttribute('title')).toContain('changesets.lockedNote');
     // Compact: the reason is screen-reader text, not a printed note.
-    expect(el.querySelector('[role="note"]')).toBeNull();
-    expect(el.querySelector(':scope > .visually-hidden')?.textContent).toContain('changesets.lockedNote');
+    expect(el.querySelector('[role="note"].visually-hidden')?.textContent).toContain('changesets.lockedNote');
   });
 
   it('prints the reason as a note in the full variant', () => {
-    const note = mount('platform', 'full').nativeElement.querySelector('[role="note"]');
+    const note = mount('platform', 'full').nativeElement.querySelector('[role="note"]:not(.visually-hidden)');
     expect(note?.textContent).toContain('changesets.lockedNote');
     expect(note?.textContent).toContain('changesets.layer.platform');
     expect(note?.textContent).toContain('changesets.layer.project');
@@ -63,14 +62,14 @@ describe('OwnerLayerBadgeComponent', () => {
   it("follows the effective changeset's layer", () => {
     editingLayer.set('platform');
     const fixture = mount('platform');
-    expect(fixture.nativeElement.querySelector('.is-locked')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-locked]')).toBeNull();
     editingLayer.set('product');
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.is-locked')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-locked]')).not.toBeNull();
   });
 
   it('an explicit editingLayer input wins over the changeset context', () => {
     editingLayer.set('project');
-    expect(mount('platform', 'compact', 'platform').nativeElement.querySelector('.is-locked')).toBeNull();
+    expect(mount('platform', 'compact', 'platform').nativeElement.querySelector('[data-locked]')).toBeNull();
   });
 });

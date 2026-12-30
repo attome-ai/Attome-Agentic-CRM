@@ -1,161 +1,128 @@
 <section class="copilot" role="complementary" [attr.aria-label]="'aiChat.panel.title' | translate">
-  <header class="copilot__header">
-    <h2 class="copilot__title">
-      <i class="las la-robot" aria-hidden="true"></i>
-      {{ 'aiChat.panel.title' | translate }}
-    </h2>
-    <div class="copilot__tools">
-      <button type="button" class="icon-btn" (click)="newConversation()"
-              [attr.aria-label]="'aiChat.panel.newConversation' | translate"
-              [title]="'aiChat.panel.newConversation' | translate">
-        <i class="las la-plus" aria-hidden="true"></i>
-      </button>
-      <button type="button" class="icon-btn" (click)="toggleDock()"
-              [attr.aria-pressed]="dock() === 'docked'"
-              [attr.aria-label]="'aiChat.panel.dock' | translate"
-              [title]="'aiChat.panel.dock' | translate">
-        <i class="las la-columns" aria-hidden="true"></i>
-      </button>
-      <button type="button" class="icon-btn" (click)="close()"
-              [attr.aria-label]="'aiChat.panel.close' | translate"
-              [title]="'aiChat.panel.close' | translate">
-        <i class="las la-times" aria-hidden="true"></i>
-      </button>
-    </div>
+  <header>
+    <h2><i class="las la-robot" aria-hidden="true"></i>{{ 'aiChat.panel.title' | translate }}</h2>
+    <button type="button" class="icon-btn" data-testid="copilot-new" (click)="newConversation()"
+            [attr.aria-label]="'aiChat.panel.newConversation' | translate" [title]="'aiChat.panel.newConversation' | translate"><i class="las la-plus" aria-hidden="true"></i></button>
+    <button type="button" class="icon-btn" data-testid="copilot-dock" (click)="toggleDock()" [attr.aria-pressed]="dock() === 'docked'"
+            [attr.aria-label]="'aiChat.panel.dock' | translate" [title]="'aiChat.panel.dock' | translate"><i class="las la-columns" aria-hidden="true"></i></button>
+    <button type="button" class="icon-btn" data-testid="copilot-close" (click)="close()"
+            [attr.aria-label]="'aiChat.panel.close' | translate" [title]="'aiChat.panel.close' | translate"><i class="las la-times" aria-hidden="true"></i></button>
   </header>
 
-  @if (!conversation()) {
-    <div class="copilot__setup">
-      <label class="field">
-        <span>{{ 'aiChat.panel.agent' | translate }}</span>
-        <select [ngModel]="selectedAgentId()" (ngModelChange)="selectedAgentId.set($event)"
-                [disabled]="!agentsLoaded() || agents().length === 0">
-          <option value="" disabled>{{ 'aiChat.panel.chooseAgent' | translate }}</option>
-          @for (agent of agents(); track agent.id) {
-            <option [value]="agent.id">{{ agent.name }}</option>
-          }
-        </select>
-      </label>
-      <label class="field">
-        <span>{{ 'aiChat.panel.ceiling' | translate }}</span>
-        <select [ngModel]="riskCeiling()" (ngModelChange)="riskCeiling.set($event)">
-          <option value="read">{{ 'aiChat.ceiling.read' | translate }}</option>
-          <option value="reversible">{{ 'aiChat.ceiling.reversible' | translate }}</option>
-          <option value="consequential">{{ 'aiChat.ceiling.consequential' | translate }}</option>
-        </select>
-      </label>
-      <label class="field">
-        <span>{{ 'aiChat.panel.mode' | translate }}</span>
-        <select [ngModel]="mode()" (ngModelChange)="mode.set($event)">
-          <option value="">{{ 'aiChat.mode.any' | translate }}</option>
-          <option value="develop">{{ 'aiChat.mode.develop' | translate }}</option>
-          <option value="run">{{ 'aiChat.mode.run' | translate }}</option>
-        </select>
-      </label>
-      @if (agentsLoaded() && agents().length === 0) {
-        <p class="copilot__hint">{{ 'aiChat.panel.noAgents' | translate }}</p>
+  @if (!conversation() && agents().length) {
+    <div class="setup field-stack">
+      @if (agents().length > 1) {
+        <label class="field">
+          <span>{{ 'aiChat.panel.agent' | translate }}</span>
+          <select data-testid="copilot-agent" [ngModel]="selectedAgentId()" (ngModelChange)="selectedAgentId.set($event)">
+            <option value="" disabled>{{ 'aiChat.panel.chooseAgent' | translate }}</option>
+            @for (agent of agents(); track agent.id) { <option [value]="agent.id">{{ agent.name }}</option> }
+          </select>
+        </label>
       }
+      <details class="more" data-testid="copilot-limits">
+        <summary>{{ 'aiChat.panel.limits' | translate: { what: ('aiChat.ceiling.' + riskCeiling() | translate) } }}</summary>
+        <div class="field-stack">
+          <label class="field">
+            <span>{{ 'aiChat.panel.ceiling' | translate }}</span>
+            <select data-testid="copilot-ceiling" [ngModel]="riskCeiling()" (ngModelChange)="riskCeiling.set($event)">
+              @for (level of ceilings; track level) { <option [value]="level">{{ 'aiChat.ceiling.' + level | translate }}</option> }
+            </select>
+          </label>
+          <label class="field">
+            <span>{{ 'aiChat.panel.mode' | translate }}</span>
+            <select data-testid="copilot-mode" [ngModel]="mode()" (ngModelChange)="mode.set($event)">
+              @for (one of modes; track one) { <option [value]="one">{{ 'aiChat.mode.' + (one || 'any') | translate }}</option> }
+            </select>
+          </label>
+        </div>
+      </details>
     </div>
   }
 
-  <div class="copilot__log" role="log" aria-live="polite" [attr.aria-busy]="busy()">
-    @if (messages().length === 0 && !busy()) {
-      <p class="copilot__hint">{{ 'aiChat.panel.empty' | translate }}</p>
+  <div class="log" role="log" aria-live="polite" [attr.aria-busy]="busy()">
+    @if (!messages().length && !busy()) {
+      @if (agentsLoaded() && !agents().length) {
+        <base-message kind="empty" icon="las la-robot" [heading]="'aiChat.panel.noAgents' | translate" [text]="'aiChat.panel.noAgentsHint' | translate" />
+      } @else {
+        <p class="hint">{{ 'aiChat.panel.empty' | translate }}</p>
+        <div class="btn-row" data-testid="copilot-ideas">
+          @for (idea of ideas(); track idea) {
+            <button type="button" class="btn btn-sm" [attr.data-idea]="idea" (click)="tryOut(idea)">{{ 'aiChat.try.' + idea | translate }}</button>
+          }
+        </div>
+      }
     }
     @for (m of messages(); track m.id) {
-      @if (isTurnFinal(m) && callsByTurn().get(m.turn_id); as calls) {
-        <ul class="copilot__steps" [attr.aria-label]="'aiChat.steps.label' | translate">
-          @for (call of calls; track call.tool_call_id) {
-            <li class="step" [attr.data-status]="call.status">
-              {{ actionWords(call.action_id) }}
-              <span class="step__status">{{ 'aiChat.step.' + call.status | translate }}</span>
-            </li>
-          }
-        </ul>
-      }
+      @if (isTurnFinal(m) && callsByTurn().get(m.turn_id); as calls) { <ng-container [ngTemplateOutlet]="steps" [ngTemplateOutletContext]="{ $implicit: calls }" /> }
       @if (isShown(m)) {
-        <attome-ai-chat-message [message]="m" [latencyMs]="latencyFor(m)" (voted)="onVote(m, $event)" />
+        <attome-ai-chat-message [message]="m" [calls]="callsByTurn().get(m.turn_id) ?? []" [latencyMs]="latencyFor(m)" (voted)="onVote(m, $event)" />
       }
     }
 
     @for (call of awaitingApproval(); track call.tool_call_id) {
-      <p class="notice" role="status">
-        <i class="las la-user-check" aria-hidden="true"></i>
-        {{ 'aiChat.approval.pending' | translate }} {{ actionWords(call.action_id) }}
-      </p>
+      <p class="notice" role="status"><i class="las la-user-check" aria-hidden="true"></i><span>{{ 'aiChat.approval.pending' | translate: { action: actionWords(call.action_id) } }}</span></p>
     }
-
     @for (call of proposals(); track call.tool_call_id) {
-      <attome-ai-confirm-card [conversationId]="conversation()!.conversation.id" [toolCall]="call"
-                           (resolved)="onCardResolved($event)" />
+      <attome-ai-confirm-card [conversationId]="conversation()!.conversation.id" [toolCall]="call" (resolved)="onCardResolved($event)" />
     }
-
-    @if (runningCalls().length) {
-      <ul class="copilot__steps copilot__steps--live" [attr.aria-label]="'aiChat.steps.label' | translate">
-        @for (call of runningCalls(); track call.tool_call_id) {
-          <li class="step" [attr.data-status]="call.status">
-            {{ actionWords(call.action_id) }}
-            <span class="step__status">{{ 'aiChat.step.' + call.status | translate }}</span>
-          </li>
-        }
-      </ul>
-    }
+    @if (runningCalls().length) { <ng-container [ngTemplateOutlet]="steps" [ngTemplateOutletContext]="{ $implicit: runningCalls() }" /> }
 
     @if (streamingText(); as text) {
-      <!-- Provisional: replaced by the answer. Hidden from assistive tech so it
-           is not read out piece by piece; the answer is announced once. -->
-      <div class="copilot__streaming" aria-hidden="true">
-        <p class="copilot__streaming-text" dir="auto">{{ text }}</p>
-      </div>
+      <!-- Not the answer yet, and replaced by it: a screen reader hears the answer once, not this piece by piece. -->
+      <p class="forming" aria-hidden="true" dir="auto">{{ text }}</p>
       <span class="visually-hidden" role="status">{{ 'aiChat.panel.answering' | translate }}</span>
     } @else if (busy()) {
-      <p class="copilot__hint" role="status">{{ 'aiChat.panel.thinking' | translate }}</p>
+      <p class="hint" role="status"><i class="las la-circle-notch spin" aria-hidden="true"></i> {{ 'aiChat.panel.thinking' | translate }}</p>
     }
     @if (repeatableTask()) {
-      <button type="button" class="btn copilot__repeat" (click)="repeatAsFlow()" [disabled]="flowSaving()">
-        {{ 'aiChat.flow.repeat' | translate }}
+      <button type="button" class="btn btn-sm repeat" data-testid="copilot-repeat" (click)="repeatAsFlow()" [disabled]="flowSaving()">
+        <i class="las la-redo" aria-hidden="true"></i>{{ 'aiChat.flow.repeat' | translate }}
       </button>
     }
   </div>
 
-  @if (notice(); as key) {
-    <p class="notice copilot__notice" role="status">{{ key | translate }}</p>
+  @if (notice(); as key) { <p class="notice" data-tone="good" role="status">{{ key | translate }}</p> }
+  @if (flow(); as made) {
+    <p class="notice" data-tone="good" role="status" data-testid="copilot-flow">
+      <span>{{ 'aiChat.flow.created' | translate }}</span>
+      <a class="btn-link" [routerLink]="['/xrm/admin/workflow/definitions', made.flow, 'versions', made.version]">{{ 'aiChat.flow.open' | translate }}</a>
+    </p>
   }
-  @if (errorKey(); as key) {
-    <p class="notice copilot__notice" data-tone="danger" role="alert">{{ key | translate }}</p>
-  }
-  @if (errorText(); as text) {
-    <p class="notice copilot__notice" data-tone="danger" role="alert">{{ text }}</p>
-  }
+  @if (errorKey(); as key) { <p class="notice" data-tone="danger" role="alert">{{ key | translate }}</p> }
+  @if (errorText(); as text) { <p class="notice" data-tone="danger" role="alert">{{ text }}</p> }
 
-  <footer class="copilot__composer">
-    @if (context(); as ctx) {
-      <label class="copilot__context">
-        <input type="checkbox" [ngModel]="shareContext()" (ngModelChange)="shareContext.set($event)" />
-        <span>{{ 'aiChat.context.share' | translate }}</span>
+  <footer>
+    @if (context(); as open) {
+      <label class="checkbox-row">
+        <input type="checkbox" data-testid="copilot-context" [ngModel]="shareContext()" (ngModelChange)="shareContext.set($event)" />
+        <span>{{ 'aiChat.context.share' | translate }} <xrm-record-name [entity]="open.entity" [id]="open.record_id" /></span>
       </label>
     }
-    <label class="visually-hidden" for="copilot-composer">{{ 'aiChat.panel.message' | translate }}</label>
-    <textarea #composer id="copilot-composer" rows="2" [ngModel]="draft()" (ngModelChange)="draft.set($event)"
-              (keydown)="onComposerKeydown($event)" [placeholder]="'aiChat.panel.placeholder' | translate"
-              [disabled]="busy()"></textarea>
+    <textarea #composer id="copilot-composer" rows="2" [ngModel]="draft()" (ngModelChange)="draft.set($event)" (keydown)="onComposerKeydown($event)"
+              [attr.aria-label]="'aiChat.panel.message' | translate" [placeholder]="'aiChat.panel.placeholder' | translate" [disabled]="busy()"></textarea>
     @if (canSpeak) {
       <button type="button" class="icon-btn" data-testid="copilot-speak" [class.on]="listening()" [disabled]="busy()" (click)="speak()"
-              [attr.aria-label]="'aiChat.launcher.speak' | translate" [title]="'aiChat.launcher.speak' | translate">
-        <i class="las la-microphone" aria-hidden="true"></i>
-      </button>
+              [attr.aria-label]="'aiChat.launcher.speak' | translate" [title]="'aiChat.launcher.speak' | translate"><i class="las la-microphone" aria-hidden="true"></i></button>
     }
     @if (busy()) {
-      <button type="button" class="btn" (click)="stop()" [disabled]="!runningTurnId()"
-              [attr.aria-disabled]="stopping() ? 'true' : null">
-        <i class="las la-stop-circle" aria-hidden="true"></i>
-        {{ (stopping() ? 'aiChat.panel.stopping' : 'aiChat.panel.stop') | translate }}
+      <button type="button" class="btn" data-testid="copilot-stop" (click)="stop()" [disabled]="!runningTurnId()" [attr.aria-disabled]="stopping() ? 'true' : null">
+        <i class="las la-stop-circle" aria-hidden="true"></i>{{ (stopping() ? 'aiChat.panel.stopping' : 'aiChat.panel.stop') | translate }}
       </button>
     } @else {
-      <button type="button" class="btn-primary" (click)="send()" [disabled]="!canSend()">
-        <i class="las la-paper-plane" aria-hidden="true"></i>
-        {{ 'aiChat.panel.send' | translate }}
+      <button type="button" class="btn-primary" data-testid="copilot-send" (click)="send()" [disabled]="!canSend()">
+        <i class="las la-paper-plane" aria-hidden="true"></i>{{ 'aiChat.panel.send' | translate }}
       </button>
     }
   </footer>
 </section>
+
+<ng-template #steps let-calls>
+  <ul class="chip-list" data-testid="copilot-steps" [attr.aria-label]="'aiChat.steps.label' | translate">
+    @for (call of $any(calls); track call.tool_call_id) {
+      <li class="chip" [attr.data-status]="call.status" [attr.data-tone]="stepTone(call.status)">
+        {{ actionWords(call.action_id) }}@if (call.status !== 'executed') {<span>· {{ 'aiChat.step.' + call.status | translate }}</span>}
+      </li>
+    }
+  </ul>
+</ng-template>

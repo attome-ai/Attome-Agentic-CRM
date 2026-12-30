@@ -52,12 +52,12 @@ describe('ChangesetIndicatorComponent', () => {
     const locked: ApiError = { status: 403, kind: 'authoring_locked', message: '' };
     const { api, el } = mount({ admin: true, list: () => throwError(() => locked) });
     expect(api.get).toHaveBeenCalledWith('/api/v1/admin/changesets', { status: 'open', page: '1', page_size: '100' });
-    expect(el.querySelector('.cs-indicator')).toBeNull();
+    expect(el.querySelector('[data-testid="changeset-indicator"]')).toBeNull();
   });
 
   it('says so when nothing is open', () => {
     const { el } = mount({ admin: true, list: page([]) });
-    expect(el.querySelector('.cs-indicator')?.textContent).toContain('changesets.indicator.noneOpen');
+    expect(el.querySelector('[data-testid="changeset-indicator"]')?.textContent).toContain('changesets.indicator.noneOpen');
     expect(el.querySelector('select')).toBeNull();
   });
 
@@ -67,8 +67,7 @@ describe('ChangesetIndicatorComponent', () => {
       list: page([changeset('a', 'platform', 'someone-else', 'Platform work'), changeset('b', 'project', 'me', 'My work')]),
     });
     const select = el.querySelector('select')!;
-    const label = el.querySelector(`label[for="${select.id}"]`);
-    expect(label?.textContent).toContain('changesets.indicator.pick');
+    expect(select.getAttribute('aria-label')).toBe('changesets.indicator.pick');
     const options = Array.from(select.options).map(o => o.textContent?.trim());
     expect(options[0]).toContain('changesets.indicator.yours');
     expect(options[0]).toContain('My work');
