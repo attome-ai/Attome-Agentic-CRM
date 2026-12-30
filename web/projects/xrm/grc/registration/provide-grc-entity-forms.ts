@@ -1,6 +1,5 @@
 import { EntityRouteRegistry } from '@attome/xrm/core/entity';
 import { ControlMatrixComponent } from '../control-matrix/control-matrix.component';
-import { PolicyListComponent } from '../policy-list/policy-list.component';
 import { assessmentActions, findingActions } from './grc.actions';
 import { GrcRegulationFormComponent } from '../forms/grc-regulation-form/grc-regulation-form.component';
 import { GrcRequirementFormComponent } from '../forms/grc-requirement-form/grc-requirement-form.component';
@@ -18,13 +17,9 @@ import { GrcRegulatoryChangeFormComponent } from '../forms/grc-regulatory-change
 import { GrcRegulatoryChangeLinkFormComponent } from '../forms/grc-regulatory-change-link-form/grc-regulatory-change-link-form.component';
 
 /**
- * M20-grc.md Phase 1 checklist's Angular entry. `grc_control_requirement`
- * and `grc_policy` get bespoke list views (a coverage matrix and a
- * status/expiry-aware register) the generic grid can't express, and
- * `grc_assessment`/`grc_finding` get lifecycle selection actions on
- * top of their hand-coded forms. Every other `grc_*` entity now also has
- * a hand-coded form component (the platform-wide move away from the generic
- * metadata-driven renderer for built-in xrm/base entities) registered below.
+ * The forms of the compliance app. The links between controls and
+ * requirements have a list page of their own (which requirement is met by
+ * what), and an assessment and a finding have actions for the chosen rows.
  *
  * Called from `EntityRouteRegistry.ensureLoaded`'s lazy `import()` — see
  * that class's doc comment for why. The loader that reaches this function
@@ -34,7 +29,7 @@ export function registerGrcEntityForms(registry: EntityRouteRegistry): void {
   registry.register('grc_control_requirement', {
     listComponent: ControlMatrixComponent, formComponent: GrcControlRequirementFormComponent,
   });
-  registry.register('grc_policy', { listComponent: PolicyListComponent, formComponent: GrcPolicyFormComponent });
+  registry.register('grc_policy', { formComponent: GrcPolicyFormComponent });
   registry.register('grc_assessment', {
     selectionActions: assessmentActions(), formComponent: GrcAssessmentFormComponent,
   });

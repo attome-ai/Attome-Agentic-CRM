@@ -34,7 +34,8 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `@attome/xrm/shell/my-work`), `MetricListComponent`, `MetricScorecardComponent`,
   `TargetSpreadDialogComponent`, `ProjectDetailPageComponent`, `ProjectListComponent`,
   `WorkflowDefinitionListComponent`, `LeadBulkComponent`, `OmniSearchComponent`, `AppMenuComponent`,
-  `ModelTestsPreviewComponent`, `PortalPageComponent` and `SidebarPreferencesService`. The mention parts
+  `ModelTestsPreviewComponent`, `PortalPageComponent`, `PolicyListComponent` (policies have the ordinary list) and
+  `SidebarPreferencesService`. The mention parts
   moved from `@attome/base` to the new entry `@attome/base/ui`. The pages of the data model and of Develop, with
   `dataModelEn` and `dataModelAr`, moved from `@attome/xrm/core/admin` to `@attome/xrm/core/admin/entity-metadata`.
 - The people of a data domain are only its governance roles: `steward_ref` and `deputy_ref` are gone from
@@ -142,6 +143,9 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Products, quote lines and order lines have a VAT category, and the lines a VAT rate. `GET
   /api/v1/sales/products/{id}/price` answers what a product costs a customer today with its VAT, and `GET
   /api/v1/billing/vat-rates` the rate of each VAT category on a day.
+- The control matrix lists the requirements of one regulation, each with the controls that meet it, and says how many are
+  met and which are still open. It was a table with one column per requirement. A control shows the requirements it
+  meets, and a requirement the controls that meet it. Policies have the ordinary list with its search and filters.
 - An account's menu opens its org chart and its statement, a deal's menu its buying committee; no page led to them
   before. A manager and an influence can be set without a mouse and taken back, people with nobody above or below them
   stand in rows, and the committee shows only who is on the deal and who is above them.

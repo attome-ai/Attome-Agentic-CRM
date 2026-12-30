@@ -1,5 +1,12 @@
 <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="grc-control">
   <ng-template xrmTab="details">
     <xrm-form-section [form]="this" heading="xrmForm.tabs.details" [names]="['name', 'control_type', 'owner_id', 'frequency', 'implementation_kind', 'evidence_source', 'status']" />
+    @if (id(); as control) {
+      <section class="card" data-testid="linked-control">
+        <div class="section-header"><h2>{{ 'grc.met' | translate }}</h2></div>
+        <xrm-joined-records through="grc_control_requirement" own="control_id" [recordId]="control" other="requirement_id" entity="grc_requirement"
+                            [addLabel]="'grc.addMet' | translate" [emptyText]="'grc.metNone' | translate" />
+      </section>
+    }
   </ng-template>
 </xrm-base-form>

@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
+import { TranslatePipe } from '@attome/base';
 import {
   FormSectionComponent, XrmBaseFormComponent, EngineFormBase, XrmTabDirective, recordTabDefs,
 } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
+import { JoinedRecordsComponent } from '@attome/xrm/core/entity/tabs';
 
 /**
  * The form of a `grc_control` record.
@@ -12,7 +14,7 @@ import type { XrmFormTabDef } from '@attome/xrm/core/entity';
   selector:   'attome-grc-control-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, XrmBaseFormComponent, XrmTabDirective, FormSectionComponent],
+  imports: [FormSectionComponent, JoinedRecordsComponent, ReactiveFormsModule, TranslatePipe, XrmBaseFormComponent, XrmTabDirective],
   templateUrl: './grc-control-form.component.html',
 })
 export class GrcControlFormComponent extends EngineFormBase {
