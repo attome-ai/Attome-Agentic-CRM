@@ -939,7 +939,7 @@
               "string",
               "null"
             ],
-            "description": "Why it was rejected: `forbidden`, `not_found`, `invalid`,\n`depends_on_failed`, …"
+            "description": "Why it was rejected: `forbidden`, `not_found`, `invalid`,\n`unavailable` (it can be tried again as it is), `depends_on_failed`, …"
           },
           "id": {
             "type": "string",

@@ -1426,14 +1426,17 @@ async fn restore_node_restores_record() {
     };
     assert!(!is_active(state.base.db.clone()).await);
 
-    for run in 0..2 {
+    // The last one starts with what a change of a record hands on.
+    let changed = json!({"entity_logicalname": "wf_restore_test_entity", "record_id": record_id, "operation": "update"});
+    let starts = [json!({"id": record_id}), json!({"id": record_id}), changed];
+    for (run, start) in starts.into_iter().enumerate() {
         let instance_id = attome_workflow::instance_admin::start_instance_internal(
             &state,
             restore_version,
             None,
             Some(user_id),
             None,
-            json!({"id": record_id}),
+            start,
         )
         .await
         .expect("start restore instance");

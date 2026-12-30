@@ -85,6 +85,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReaderOf"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Cancelled",
@@ -226,6 +236,98 @@
         "x-privilege": "public",
         "x-rate-class": "consent_capture",
         "x-risk": "medium"
+      }
+    },
+    "/api/v1/booking/manage/{token}/times": {
+      "get": {
+        "tags": [
+          "sales"
+        ],
+        "summary": "The times a booking can move to",
+        "description": "The free times of the person the booking is with; the page itself lists everyone's.",
+        "operationId": "get_booking_times",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The signed manage link token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "From (UTC); not before the page's notice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "To (UTC); not past the page's horizon, at most 31 days after `from`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Free times",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreeTimes"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Altered or expired link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The booking is cancelled or started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-cache": "no-store",
+        "x-idempotent": "natural",
+        "x-module": "sales",
+        "x-privilege": "public",
+        "x-rate-class": "portal_status",
+        "x-risk": "low"
       }
     },
     "/api/v1/booking/{slug}": {
@@ -3057,6 +3159,130 @@
         "x-rate-class": "api",
         "x-risk": "low"
       },
+      "put": {
+        "tags": [
+          "sales"
+        ],
+        "summary": "Set all lines of a deal",
+        "description": "Writes the deal's lines as they are sent, in that order, with its price list and the discount on\nthe whole deal; a line that is not sent is removed. All of it is written or nothing, with the\ndeal's totals, amount and split amounts. Needs the deal's `If-Match` row version and update\nrights on it. Audited.",
+        "operationId": "put_sales_lines",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The opportunity",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The opportunity's row_version, quoted",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalesLinesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The lines are written and the deal repriced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesLinesChanged"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller may not update this opportunity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such opportunity, or a line that is not one of its lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale row_version, or the deal is being changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "If-Match missing, a bad value, or product_not_on_price_list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-audit": {
+          "events": [
+            {
+              "category": "business_event",
+              "operation": "update"
+            }
+          ],
+          "policy": "entity_policy"
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "sales",
+        "x-privilege": "authenticated",
+        "x-rate-class": "api",
+        "x-risk": "medium"
+      },
       "post": {
         "tags": [
           "sales"
@@ -4810,7 +5036,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Words in the product's English or Arabic name.",
+            "description": "Part of the product's English or Arabic name, or of its SKU.",
             "required": false,
             "schema": {
               "type": "string"
@@ -4823,6 +5049,16 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "product",
+            "in": "query",
+            "description": "Only this product: what it costs on the price list.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -4890,6 +5126,122 @@
           },
           "404": {
             "description": "No such price list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-cache": "private-revalidate",
+        "x-idempotent": "natural",
+        "x-module": "sales",
+        "x-privilege": "authenticated",
+        "x-rate-class": "api",
+        "x-risk": "low"
+      }
+    },
+    "/api/v1/sales/products/{id}/price": {
+      "get": {
+        "tags": [
+          "sales"
+        ],
+        "summary": "Price a product for a customer",
+        "description": "The unit price a quote or order line for this product would get today: the customer's own price,\nelse the active price list's in the currency, with its quantity steps; and the VAT it is sold under.\nNeeds to read products, and the account when one is named.",
+        "operationId": "get_sales_product_price",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The product",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "description": "The customer: their own price comes before the price list's.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "description": "ISO 4217, three letters.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "description": "Default 1.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The price, or none on any list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductPrice"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller may not read products",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such product or account the caller may read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The currency or the quantity is not readable",
             "content": {
               "application/json": {
                 "schema": {
@@ -5231,7 +5583,7 @@
           "sales"
         ],
         "summary": "Prices a quote's lines.",
-        "description": "Prices every line through the account's prices and the active price\nlist in the quote's currency (with quantity breaks), then writes the\nquote's totals. A product without a price refuses the whole reprice.\nSend the quote's `row_version` in `If-Match`.",
+        "description": "Prices every line of a draft quote again through the account's prices and\nthe active price list in the quote's currency (with quantity breaks), and\nwrites the lines' amounts and the quote's totals. A product without a price\nrefuses the whole reprice. Send the quote's `row_version` in `If-Match`.",
         "operationId": "post_sales_quote_reprice",
         "parameters": [
           {
@@ -5306,7 +5658,7 @@
             }
           },
           "422": {
-            "description": "A product has no price, or If-Match is missing",
+            "description": "The quote is no draft, a product has no price, or If-Match is missing",
             "content": {
               "application/json": {
                 "schema": {
@@ -5432,7 +5784,7 @@
             }
           },
           "422": {
-            "description": "The policy names no active approval process, or If-Match is missing",
+            "description": "The quote has no lines, the policy names no active approval process, or If-Match is missing",
             "content": {
               "application/json": {
                 "schema": {
@@ -5888,45 +6240,52 @@
   "components": {
     "schemas": {
       "BookRequest": {
-        "type": "object",
-        "description": "A booking.",
-        "required": [
-          "start",
-          "name",
-          "email"
-        ],
-        "properties": {
-          "captcha_token": {
-            "type": [
-              "string",
-              "null"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReaderOf"
+          },
+          {
+            "type": "object",
+            "required": [
+              "start",
+              "name",
+              "email"
             ],
-            "description": "The challenge answer, when the deployment uses one."
-          },
-          "email": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "notes": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "phone": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "start": {
-            "type": "string",
-            "format": "date-time",
-            "description": "One of the listed slot starts."
+            "properties": {
+              "captcha_token": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The challenge answer, when the deployment uses one."
+              },
+              "email": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "start": {
+                "type": "string",
+                "format": "date-time",
+                "description": "One of the listed slot starts."
+              }
+            }
           }
-        }
+        ],
+        "description": "A booking."
       },
       "Booked": {
         "type": "object",
@@ -6494,6 +6853,33 @@
           }
         }
       },
+      "FreeTimes": {
+        "type": "object",
+        "description": "Times that can be booked, and how far they reach.",
+        "required": [
+          "slots",
+          "complete_until",
+          "bookable_until"
+        ],
+        "properties": {
+          "bookable_until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The page takes no meeting that ends after this."
+          },
+          "complete_until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Every free time before this one is in `slots`; ask with `from` at it\nfor those after it."
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            }
+          }
+        }
+      },
       "Gap": {
         "type": "object",
         "description": "One coverage gap.",
@@ -6658,6 +7044,14 @@
           },
           "opportunity": {
             "type": "object"
+          },
+          "undoable": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The lead's conversion, while the caller can still undo it."
           }
         }
       },
@@ -7326,56 +7720,104 @@
           }
         }
       },
-      "PublicBookingPage": {
+      "ProductPrice": {
         "type": "object",
-        "description": "A booking page as the public sees it.",
+        "description": "What a product costs a customer today, for a line as it is typed.",
         "required": [
-          "name",
-          "duration_minutes",
-          "slots"
+          "product_id",
+          "currency",
+          "quantity",
+          "vat_category"
         ],
         "properties": {
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "duration_minutes": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "location": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Where an in-person meeting is, or the number a phone meeting uses."
-          },
-          "meeting_type": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "D20-T3: `video`, `phone` or `in_person`; none when the page does not say."
-          },
-          "name": {
+          "currency": {
             "type": "string"
           },
-          "slots": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Slot"
-            }
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
           },
-          "video_provider": {
+          "quantity": {
+            "type": "string",
+            "description": "The quantity it is for: a price list may have steps."
+          },
+          "source": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The video service of a video meeting."
+            "description": "Where it comes from: `account`, `contract` or `price_list`."
+          },
+          "unit_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For one, a decimal in text; absent when no price list has it."
+          },
+          "vat_category": {
+            "type": "string",
+            "description": "The VAT category the product is sold under."
+          },
+          "vat_rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its percent today, a decimal in text; absent while no rate is known."
           }
         }
+      },
+      "PublicBookingPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FreeTimes"
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "duration_minutes"
+            ],
+            "properties": {
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration_minutes": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Where an in-person meeting is, or the number a phone meeting uses."
+              },
+              "meeting_type": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "D20-T3: `video`, `phone` or `in_person`; none when the page does not say."
+              },
+              "name": {
+                "type": "string"
+              },
+              "video_provider": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The video service of a video meeting."
+              }
+            }
+          }
+        ],
+        "description": "A booking page as the public sees it."
       },
       "QuoteDecision": {
         "type": "object",
@@ -7422,6 +7864,13 @@
               "string",
               "null"
             ]
+          },
+          "product_ar": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The product's Arabic name, when it has one."
           },
           "quantity": {
             "type": [
@@ -7697,6 +8146,26 @@
           }
         }
       },
+      "ReaderOf": {
+        "type": "object",
+        "description": "How the visitor reads times, for the email about their meeting.",
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language they read the page in, `en` or `ar`."
+          },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their time zone (`Asia/Riyadh`); UTC when it is missing or unknown."
+          }
+        }
+      },
       "RealignPreview": {
         "type": "object",
         "description": "A preview.",
@@ -7743,17 +8212,24 @@
         }
       },
       "RescheduleRequest": {
-        "type": "object",
-        "description": "A new time.",
-        "required": [
-          "start"
-        ],
-        "properties": {
-          "start": {
-            "type": "string",
-            "format": "date-time"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReaderOf"
+          },
+          {
+            "type": "object",
+            "required": [
+              "start"
+            ],
+            "properties": {
+              "start": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
           }
-        }
+        ],
+        "description": "A new time."
       },
       "RuleFailure": {
         "type": "object",
@@ -8443,6 +8919,107 @@
               "null"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "SalesLineRow": {
+        "type": "object",
+        "description": "One of the deal's lines.",
+        "required": [
+          "product_ref"
+        ],
+        "properties": {
+          "discount_amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decimal text, off the price of one, after the percent."
+          },
+          "discount_percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decimal text, 0 to 100."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The line it is; a new one without it."
+          },
+          "line_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`one_time` (default) or `recurring`."
+          },
+          "product_ref": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decimal text; 1 when absent."
+          },
+          "recurrence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`monthly` or `yearly`, for a recurring line."
+          },
+          "sales_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decimal text; the list price counts when absent."
+          },
+          "term_months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SalesLinesBody": {
+        "type": "object",
+        "description": "All lines of a deal.",
+        "required": [
+          "lines"
+        ],
+        "properties": {
+          "deal_discount_percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The discount on the whole deal: decimal text, 0 to 100; none when absent."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalesLineRow"
+            },
+            "description": "The deal's lines from now on, in this order; up to 500."
+          },
+          "price_list_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The price list new lines take their prices from; the deal's own when absent."
           }
         }
       },

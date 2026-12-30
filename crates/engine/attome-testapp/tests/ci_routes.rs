@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use attome_testapp::{TestApp, seed_user};
 use axum::http::{Method, StatusCode};
+use serde_json::json;
 use uuid::Uuid;
 
 /// A call (activity) owned by `owner` with a done analysis; returns
@@ -129,6 +130,63 @@ fn call_page_hides_talk_patterns_from_peers() {
             body["talk"].is_null(),
             "a peer sees no talk patterns: {body}"
         );
+    });
+}
+
+// feature: D22
+#[test]
+fn the_page_shows_its_comments_and_the_words_of_its_questions() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let (activity, analysis) = analysed_call(&app, app.admin.id).await;
+        let scorecard = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO call_scorecard (id, name, questions, is_active, row_version) \
+             VALUES ($1, 'Discovery', 'greeted: Did they greet?', true, 0)",
+        )
+        .bind(scorecard)
+        .execute(app.db())
+        .await
+        .unwrap();
+        for key in ["greeted", "retired_question"] {
+            sqlx::query(
+                "INSERT INTO call_scorecard_answer (id, analysis_ref, scorecard_ref, question_key, \
+                     proposed_value, is_active, row_version) \
+                 VALUES ($1, $2, $3, $4, 'yes', true, 0)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(analysis)
+            .bind(scorecard)
+            .bind(key)
+            .execute(app.db())
+            .await
+            .unwrap();
+        }
+        let path = format!("/api/v1/callintel/calls/{activity}");
+        let (status, body) = app
+            .request(
+                Method::POST,
+                &format!("{path}/comments"),
+                Some(json!({ "at_ms": 65_000, "body": "A good opening" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let (status, page) = app.request(Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["comments"][0]["body"], "A good opening", "{page}");
+        assert_eq!(page["comments"][0]["at_ms"], 65_000.0, "{page}");
+        assert_eq!(page["comments"][0]["author"], app.admin.id.to_string());
+        assert_eq!(
+            page["scorecard"][0]["question"], "Did they greet?",
+            "{page}"
+        );
+        // The scorecard was changed since: the key is all there is.
+        assert!(page["scorecard"][1]["question"].is_null(), "{page}");
+        // Nobody confirms the answers about their own call.
+        assert_eq!(page["may_confirm"], false, "{page}");
     });
 }
 

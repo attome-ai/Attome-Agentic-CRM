@@ -28,6 +28,7 @@ const HISTORY: i64 = 50;
 pub struct StatusQuery {
     /// The type of the record (`contact`).
     pub entity: String,
+    /// The id of the record.
     pub id: Uuid,
 }
 

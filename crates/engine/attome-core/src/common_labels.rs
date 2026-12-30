@@ -919,7 +919,7 @@ const ARABIC: &[(&str, &str)] = &[
     ("Work Queue", "قائمة العمل"),
     ("Work Queue Member", "عضو قائمة العمل"),
     ("Work Request", "طلب العمل"),
-    ("Workflow", "سير العمل"),
+    ("Workflow", "مسار العمل"),
     ("Written Off", "المشطوب"),
 ];
 
@@ -1394,7 +1394,7 @@ const ARABIC_CHOICES: &[(&str, &str)] = &[
     ("role", "دور"),
     ("round_robin", "بالتناوب"),
     ("row", "صف"),
-    ("run_workflow", "تشغيل سير عمل"),
+    ("run_workflow", "تشغيل مسار عمل"),
     ("sadad", "سداد"),
     ("salla", "سلة"),
     ("sankey_diagram", "مخطط التدفق"),
@@ -1529,7 +1529,7 @@ const ARABIC_CHOICES: &[(&str, &str)] = &[
     ("work", "عمل"),
     ("work_order", "أمر عمل"),
     ("work_queue_board", "لوحة قائمة العمل"),
-    ("workflow", "سير عمل"),
+    ("workflow", "مسار عمل"),
     ("written_off", "مشطوبة"),
     ("wrong_item", "صنف خاطئ"),
     ("xlsx", "Excel"),

@@ -3966,7 +3966,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Omitting the field keeps the current filter; providing one (`[]` for\n\"match nothing\" or a non-empty list) replaces it wholesale. Phase 1\nhas no way to PATCH a filter back to NULL (\"match everything\") short\nof deleting and recreating the subscription — a narrower surface than\ndouble-`Option` JSON semantics would give, deliberately: serde's\ndefault `Option<Option<T>>` handling cannot distinguish an absent key\nfrom an explicit `null` without a custom deserializer this crate\ndoesn't carry, and a silently-wrong distinction here is worse than a\nmissing feature."
+            "description": "The record types it is narrowed to: omitting the field keeps them, a\nlist replaces them, an empty one takes the narrowing away."
           },
           "filter_event_names": {
             "type": [
@@ -3976,7 +3976,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Same replace-wholesale-or-omit convention as the two filters above —\nsee this struct's doc comment. Migration `0441`."
+            "description": "As the two above. Migration `0441`."
           },
           "filter_operations": {
             "type": [

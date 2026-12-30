@@ -850,7 +850,7 @@ async fn related_targets(
 /// `require_record_access` short-circuits for a Global-tier caller without
 /// looking at the row, so a missing or soft-deleted record must be refused
 /// here, the way a record read's own fetch refuses it.
-pub(super) async fn require_live_record(
+pub async fn require_live_record(
     state: &EngineState,
     entity_name: &str,
     is_append_only: bool,
@@ -1457,7 +1457,7 @@ const CHILD_SOURCES: &[ChildSource] = &[
     ChildSource {
         kind: TimelineEntryKind::Communication,
         entity: "communication",
-        detail_columns: &["subject", "channel", "direction", "status"],
+        detail_columns: &["subject", "channel", "direction", "status", "from_address"],
         text_columns: &["subject"],
         time_column: Some("sent_at"),
         link_table: Some("communication_link"),

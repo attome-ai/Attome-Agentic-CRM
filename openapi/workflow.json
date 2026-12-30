@@ -1622,7 +1622,7 @@
           "workflow"
         ],
         "summary": "List workflow runs",
-        "description": "Runs newest first, optionally only one status or only the runs about one record, one-based pages.\nAutomation administrators only.",
+        "description": "Runs newest first, each with its flow, the record it started on and why it failed; optionally only\none status, one flow or the runs about one record; one-based pages. Automation administrators only.",
         "operationId": "list_instances",
         "parameters": [
           {
@@ -1632,6 +1632,16 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "definition_id",
+            "in": "query",
+            "description": "Only runs of this flow.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -3684,6 +3694,8 @@
           "id",
           "definition_id",
           "definition_version_id",
+          "flow",
+          "version_number",
           "status",
           "started_at",
           "context",
@@ -3716,6 +3728,17 @@
             "type": "string",
             "format": "uuid"
           },
+          "entity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The record type of the record the run started on."
+          },
+          "flow": {
+            "type": "string",
+            "description": "The flow's name."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -3726,6 +3749,14 @@
             "items": {
               "$ref": "#/components/schemas/NodeRunSummary"
             }
+          },
+          "record_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The record the run started on."
           },
           "row_version": {
             "type": "integer",
@@ -3744,6 +3775,10 @@
           },
           "status": {
             "type": "string"
+          },
+          "version_number": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -4126,7 +4161,10 @@
               "type": "object",
               "required": [
                 "id",
+                "definition_id",
                 "definition_version_id",
+                "flow",
+                "version_number",
                 "status",
                 "started_at"
               ],
@@ -4145,13 +4183,43 @@
                   ],
                   "format": "uuid"
                 },
+                "definition_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
                 "definition_version_id": {
                   "type": "string",
                   "format": "uuid"
                 },
+                "entity": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The record type of the record the run started on."
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Why a failed run stopped, credentials masked."
+                },
+                "flow": {
+                  "type": "string",
+                  "description": "The flow's name."
+                },
                 "id": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "record_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "The record the run started on."
                 },
                 "started_at": {
                   "type": "string",
@@ -4159,6 +4227,10 @@
                 },
                 "status": {
                   "type": "string"
+                },
+                "version_number": {
+                  "type": "integer",
+                  "format": "int32"
                 }
               }
             }

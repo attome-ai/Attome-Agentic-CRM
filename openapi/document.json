@@ -667,7 +667,7 @@
           "document"
         ],
         "summary": "Open a signing link",
-        "description": "What the signer is asked to sign. No session; the link's signed token is the credential.",
+        "description": "What the signer is asked to sign, each document with a 15-minute download link. No session; the\nlink's signed token is the credential.",
         "operationId": "get_esign_signer_view",
         "parameters": [
           {
@@ -1627,6 +1627,32 @@
           }
         }
       },
+      "SignerDocument": {
+        "type": "object",
+        "description": "A document as its signer reads it.",
+        "required": [
+          "document_id",
+          "name",
+          "sha256",
+          "download_url"
+        ],
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "download_url": {
+            "type": "string",
+            "description": "The file that was sent, to read before signing; valid for 15 minutes."
+          },
+          "name": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        }
+      },
       "SignerView": {
         "type": "object",
         "description": "What a signer sees.",
@@ -1642,7 +1668,7 @@
           "documents": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/EnvelopeDocument"
+              "$ref": "#/components/schemas/SignerDocument"
             }
           },
           "envelope_status": {

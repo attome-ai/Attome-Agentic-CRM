@@ -5,12 +5,15 @@
 //! record, its thread and any knowledge it read; this action only files the
 //! result, like `article.draft`. The communication is created with status
 //! `draft` and direction `outbound`; nothing is sent, and no argument can
-//! make it anything but a draft. Sending is a separate, human step.
+//! make it anything but a draft. Sending is a separate, human step: the
+//! record's Communications tab opens the draft in its email form, and the
+//! compose and reply routes take the draft away when the email goes out.
 //!
 //! The caller needs create on `communication` and read on the record it is
 //! filed against (the engine's own create path checks lookups and field
-//! rules). `Reversible`: a draft nobody sent is easy to delete; for an agent
-//! it degrades to a person's confirmation like every other write.
+//! rules). `Reversible`: a draft nobody sent is discarded on the record
+//! (`DELETE /api/v1/{entity}/{id}/communications/{draft}`); for an agent it
+//! degrades to a person's confirmation like every other write.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -29,7 +32,7 @@ pub const EMAIL_DRAFT: &str = "email.draft";
 /// The communication entity a draft is filed in.
 pub const COMMUNICATION_ENTITY: &str = "communication";
 /// The only status this action writes.
-pub const DRAFT_STATUS: &str = "draft";
+pub const DRAFT_STATUS: &str = attome_notification::communication::DRAFT_STATUS;
 /// Longest subject.
 pub const MAX_SUBJECT_CHARS: usize = 300;
 /// Longest body.

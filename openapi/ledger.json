@@ -594,6 +594,84 @@
         "x-risk": "medium"
       }
     },
+    "/api/v1/ledger/revrec/changes/{id}": {
+      "get": {
+        "tags": [
+          "ledger"
+        ],
+        "summary": "Read a contract change",
+        "description": "The amounts of every planned line before and after a contract change, as its preview has them, and\nwhether it was applied or discarded since.",
+        "operationId": "revrec_change_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The change",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangePreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks contract_change.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such change the caller may see, or revenue recognition is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-cache": "private-revalidate",
+        "x-idempotent": "natural",
+        "x-module": "ledger",
+        "x-privilege": "authenticated",
+        "x-rate-class": "api",
+        "x-risk": "low"
+      }
+    },
     "/api/v1/ledger/revrec/changes/{id}/apply": {
       "post": {
         "tags": [

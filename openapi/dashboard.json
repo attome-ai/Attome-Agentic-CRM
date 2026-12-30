@@ -1935,8 +1935,8 @@
         "tags": [
           "dashboard"
         ],
-        "summary": "Start revising a published dashboard",
-        "description": "Returns the published working copy to draft for editing; viewers keep seeing the published\nversion. Dashboard editors only. Audited.",
+        "summary": "Start revising a dashboard",
+        "description": "Returns an approved or published working copy to draft for editing; viewers keep seeing the\npublished version. Dashboard editors only. Audited.",
         "operationId": "start_revision",
         "parameters": [
           {
@@ -2002,7 +2002,7 @@
             }
           },
           "409": {
-            "description": "Not published, or row_version is stale",
+            "description": "Neither approved nor published, or row_version is stale",
             "content": {
               "application/json": {
                 "schema": {
@@ -2564,6 +2564,109 @@
             }
           ],
           "policy": "entity_policy"
+        },
+        "x-cache": "no-store",
+        "x-idempotent": "key",
+        "x-module": "dashboard",
+        "x-privilege": "authenticated",
+        "x-rate-class": "api",
+        "x-risk": "medium"
+      }
+    },
+    "/api/v1/attome-dashboard/{id}/widgets/preview": {
+      "post": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Preview a widget",
+        "description": "Runs a widget that is not saved yet over the records the caller may see and returns its values,\nfor whoever designs the dashboard. Writes nothing. Dashboard editors only.",
+        "operationId": "preview_widget",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The dashboard being designed",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WidgetPreviewInputs"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the widget would show",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WidgetDataResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks the required privilege",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such dashboard, or the caller may not change it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Settings that could not be saved either, an unknown filter or a malformed value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-audit-exempt": {
+          "note": "Executes the widget definition in the request over the caller's record scope and writes nothing.",
+          "reason": "read_only",
+          "via": null
         },
         "x-cache": "no-store",
         "x-idempotent": "key",
@@ -5644,7 +5747,7 @@
               "null"
             ],
             "format": "date",
-            "description": "Defaults to the metric's current period (today's day/week/month/\nquarter/year boundary, UTC)."
+            "description": "Any day of the period; the current period when left out."
           }
         }
       },
@@ -8131,6 +8234,29 @@
         },
         "additionalProperties": false
       },
+      "PreviewFilter": {
+        "type": "object",
+        "description": "A dashboard filter as its designer has it, saved or not.",
+        "required": [
+          "name",
+          "parameter_type"
+        ],
+        "properties": {
+          "default_value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "parameter_type": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "Provenance": {
         "type": "object",
         "required": [
@@ -10252,6 +10378,59 @@
           "preview": {
             "type": "boolean",
             "description": "Execute the editor's draft instead of the published version. Needs\nrecord Update on the dashboard; without it the dashboard reads as\nmissing (404)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "WidgetPreviewInputs": {
+        "type": "object",
+        "description": "A widget as its designer has it, saved or not.",
+        "required": [
+          "widget_type"
+        ],
+        "properties": {
+          "config": {
+            "type": "object",
+            "description": "Its settings, held to the same rules as a saved widget's."
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewFilter"
+            },
+            "description": "The filters of its page, the ones that are not saved yet included."
+          },
+          "parameters": {
+            "type": "object",
+            "description": "Values for those filters, by name, as the data routes take them.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "query_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page's IANA time zone; without one the caller's own counts."
+          },
+          "view_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "widget_type": {
+            "type": "string"
           }
         },
         "additionalProperties": false

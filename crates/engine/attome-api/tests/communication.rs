@@ -668,3 +668,178 @@ fn scheduled_compose_is_signed_and_waits_for_send_at() {
         );
     })
 }
+
+/// One request by the holder of `cookie`: the status and the answer's JSON.
+async fn ask(
+    app: &axum::Router,
+    cookie: &str,
+    method: &str,
+    path: String,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("cookie", cookie)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let answer = app.clone().oneshot(request).await.expect("an answer");
+    let status = answer.status();
+    let bytes = axum::body::to_bytes(answer.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    (status, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+
+/// A message the way a mailbox, a phone or the assistant leaves it on a
+/// person's own record; `state` is its direction and its status.
+async fn kept(
+    db: &attome_db::DbPool,
+    record_id: Uuid,
+    channel: &str,
+    state: (&str, &str),
+    from: Option<&str>,
+    answers: Option<Uuid>,
+) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO communication (entity_name, record_id, channel, direction, status, subject, \
+                                    body, from_address, to_addresses, in_reply_to) \
+         VALUES ('user_account', $1, $2, $3, $4, 'Question', 'When?', $5, 'help@us.test', $6) \
+         RETURNING id",
+    )
+    .bind(record_id.to_string())
+    .bind(channel)
+    .bind(state.0)
+    .bind(state.1)
+    .bind(from)
+    .bind(answers)
+    .fetch_one(db)
+    .await
+    .expect("a message on the record")
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct Sent {
+    to_addresses: Option<String>,
+    subject: Option<String>,
+    in_reply_to: Option<Uuid>,
+    thread_id: Option<Uuid>,
+}
+
+async fn sent(db: &attome_db::DbPool, answer: &serde_json::Value) -> Sent {
+    let id: Uuid = answer["id"].as_str().expect("id").parse().expect("uuid");
+    sqlx::query_as(
+        "SELECT to_addresses, subject, in_reply_to, thread_id FROM communication WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
+    .expect("the message that was sent")
+}
+
+/// An answer to a received email reaches whoever wrote it, never our own
+/// mailbox; when nobody knows who that was, the person has to say so. A text
+/// is not stored as if this route had sent it.
+#[test]
+fn an_answer_goes_to_whoever_wrote() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let (me, cookie) = seed_admin(&system).await;
+        let db = system.state().base.db.clone();
+        let app = full_app(system);
+        let reply = |id: Uuid| format!("/api/v1/user_account/{me}/communications/{id}/reply");
+        let received = ("inbound", "logged");
+
+        let known = kept(&db, me, "email", received, Some("sara@customer.test"), None).await;
+        let body = serde_json::json!({ "body": "Tomorrow" });
+        let (status, answer) = ask(&app, &cookie, "POST", reply(known), body.clone()).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        let row = sent(&db, &answer).await;
+        assert_eq!(row.to_addresses.as_deref(), Some("sara@customer.test"));
+        assert_eq!(row.subject.as_deref(), Some("Re: Question"));
+        assert_eq!((row.in_reply_to, row.thread_id), (Some(known), Some(known)));
+
+        let unknown = kept(&db, me, "email", received, None, None).await;
+        let (status, answer) = ask(&app, &cookie, "POST", reply(unknown), body.clone()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        let said = serde_json::json!({
+            "body": "Tomorrow", "to": ["boss@customer.test"], "subject": "The date",
+        });
+        let (status, answer) = ask(&app, &cookie, "POST", reply(unknown), said).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        let row = sent(&db, &answer).await;
+        assert_eq!(row.to_addresses.as_deref(), Some("boss@customer.test"));
+        assert_eq!(row.subject.as_deref(), Some("The date"));
+
+        let text = kept(&db, me, "sms", received, Some("+966500000000"), None).await;
+        let before = communication_count(&db, "user_account", me).await;
+        let (status, answer) = ask(&app, &cookie, "POST", reply(text), body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(communication_count(&db, "user_account", me).await, before);
+    })
+}
+
+/// A draft goes out once, in the thread of the message it answers, and is
+/// gone then; one that nobody wants is discarded. A message that was sent
+/// is neither, and nobody without a right to the record touches a draft.
+#[test]
+fn a_draft_is_sent_once_or_discarded() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let (me, cookie) = seed_admin(&system).await;
+        let stranger = session_cookie(seed_plain_user(&system).await);
+        let db = system.state().base.db.clone();
+        let app = full_app(system);
+        let messages = format!("/api/v1/user_account/{me}/communications");
+        let still_there = |id: Uuid| {
+            let db = db.clone();
+            async move {
+                let there: bool = sqlx::query_scalar(
+                    "SELECT is_active IS NOT FALSE FROM communication WHERE id = $1",
+                )
+                .bind(id)
+                .fetch_one(&db)
+                .await
+                .expect("the message");
+                there
+            }
+        };
+        let drafted = ("outbound", "draft");
+        let question = kept(&db, me, "email", ("inbound", "logged"), None, None).await;
+
+        let draft = kept(&db, me, "email", drafted, None, Some(question)).await;
+        let mail = serde_json::json!({
+            "channel": "email", "to": ["sara@customer.test"], "subject": "Re: Question",
+            "body": "Tomorrow", "draft": draft,
+        });
+        let (status, answer) = ask(&app, &cookie, "POST", messages.clone(), mail.clone()).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        let row = sent(&db, &answer).await;
+        assert_eq!(
+            (row.in_reply_to, row.thread_id),
+            (Some(question), Some(question))
+        );
+        assert!(!still_there(draft).await);
+
+        let before = communication_count(&db, "user_account", me).await;
+        let (status, answer) = ask(&app, &cookie, "POST", messages.clone(), mail).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(communication_count(&db, "user_account", me).await, before);
+
+        let unwanted = kept(&db, me, "email", drafted, None, None).await;
+        let discard = |id: Uuid| format!("{messages}/{id}");
+        let none = serde_json::Value::Null;
+        let (status, _) = ask(&app, &stranger, "DELETE", discard(unwanted), none.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(still_there(unwanted).await);
+        let (status, answer) = ask(&app, &cookie, "DELETE", discard(unwanted), none.clone()).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+        assert!(!still_there(unwanted).await);
+        for id in [unwanted, question] {
+            let (status, answer) = ask(&app, &cookie, "DELETE", discard(id), none.clone()).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        }
+        assert!(still_there(question).await);
+    })
+}

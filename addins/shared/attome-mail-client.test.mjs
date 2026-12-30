@@ -80,7 +80,7 @@ test('the sender is looked up by email, and their open work by account', () => {
 
 test('an email is logged as a communication on the record', () => {
   const request = m.logEmail('contact', 'c1', {
-    subject: 'Quote', body: 'x'.repeat(25000), to: ['a@b.sa', 'c@d.sa'],
+    subject: 'Quote', body: 'x'.repeat(25000), from: 'sara@x.sa', to: ['a@b.sa', 'c@d.sa'],
     sentAt: '2026-10-30T10:00:00Z', messageId: '<m1@mail>',
   });
   assert.equal(request.path, '/api/v1/communication');
@@ -88,6 +88,7 @@ test('an email is logged as a communication on the record', () => {
   assert.equal(request.json.entity_name, 'contact');
   assert.equal(request.json.record_id, 'c1');
   assert.equal(request.json.body.length, 20000);
+  assert.equal(request.json.from_address, 'sara@x.sa');
   assert.equal(request.json.to_addresses, 'a@b.sa, c@d.sa');
   assert.equal(request.json.message_id, '<m1@mail>');
 });

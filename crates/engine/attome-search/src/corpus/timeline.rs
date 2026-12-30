@@ -57,10 +57,12 @@ pub const NOT_OF_TIMELINE: &str =
     "c.source_entity NOT IN ('note', 'note_reply', 'communication', 'activity')";
 
 /// The text fields of an item that are for the platform and not for a reader:
-/// what it hangs off, who it went to, what it answers, and lists kept as text.
-const TECHNICAL: [&str; 15] = [
+/// what it hangs off, whom it came from and went to, what it answers, and
+/// lists kept as text.
+const TECHNICAL: [&str; 16] = [
     "attachments",
     "entity_name",
+    "from_address",
     "meeting_id",
     "meeting_url",
     "message_id",

@@ -329,6 +329,50 @@ fn issue_numbers_locks_and_posts() {
 
 // feature: F4
 #[test]
+fn a_new_invoice_without_a_status_is_filled_in() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        for pack in PACKS {
+            install(&app, pack).await;
+        }
+        // The lock on issued invoices leaves one alone that has no status
+        // yet: its buyer and terms go in, and change until it is issued.
+        let account = buyer(&app).await;
+        let (status, made) = app
+            .request(
+                Method::POST,
+                "/api/v1/invoice",
+                Some(
+                    json!({ "account_ref": account, "currency": "SAR", "payment_terms_days": 30 }),
+                ),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let id = made["id"].as_str().expect("id");
+        let version = format!("\"{}\"", made["row_version"]);
+        let (status, changed) = app
+            .request_with(
+                Method::PATCH,
+                &format!("/api/v1/invoice/{id}"),
+                &[("if-match", version.as_str())],
+                Some(json!({ "payment_terms_days": 60 })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        let terms = text(
+            &app,
+            "SELECT payment_terms_days::int::text FROM invoice WHERE id = $1",
+            id.parse().expect("uuid"),
+        )
+        .await;
+        assert_eq!(terms, "60");
+    });
+}
+
+// feature: F4
+#[test]
 fn concurrent_issues_never_share_a_number() {
     attome_testkit::run_shared(async {
         let Some(app) = TestApp::start().await else {

@@ -773,6 +773,16 @@ pub async fn full_read_estimate(
     Ok(Some((cost, rows)))
 }
 
+/// What PostgreSQL names last when it refuses something: "permission denied
+/// for table refresh_token".
+fn refused_name(message: &str) -> &str {
+    message
+        .rsplit(' ')
+        .next()
+        .unwrap_or_default()
+        .trim_matches('"')
+}
+
 async fn lint_and_plan(
     db_readonly: &DbPool,
     sql_query: &str,
@@ -782,19 +792,21 @@ async fn lint_and_plan(
         .fetch_one(db_readonly)
         .await
         .map_err(|e| {
-            // 42501: the read-only role is not granted sensitive fields.
+            // 42501: the read-only role is granted neither the platform's own
+            // tables nor sensitive fields.
             let denied = e
                 .as_database_error()
-                .and_then(|d| d.code())
-                .is_some_and(|code| code == "42501");
-            AppError::Validation(if denied {
-                "sql_query reads a sensitive field or a protected table, which a stored SQL \
-                 query may do only as a plain list of its own entity's fields, without \
-                 functions and other names; leave that field out, or declare the query as a \
-                 QuerySpec, which checks each reader's right to the field"
-                    .into()
-            } else {
-                format!("sql_query failed to plan: {e}")
+                .filter(|d| d.code().is_some_and(|code| code == "42501"));
+            AppError::Validation(match denied {
+                Some(refused) => format!(
+                    "sql_query may not use {}: it is a protected table, or the query reads a \
+                     sensitive field of it. A stored SQL query reads such a field only as a \
+                     plain list of its own entity's fields, without functions and other names; \
+                     leave the field out, or declare the query as a QuerySpec, which checks \
+                     each reader's right to it",
+                    refused_name(refused.message())
+                ),
+                None => format!("sql_query failed to plan: {e}"),
             })
         })?;
 
@@ -2856,6 +2868,17 @@ mod tests {
         reject_unsafe_single_entity_join,
     };
     use uuid::Uuid;
+
+    #[test]
+    fn a_refusal_names_the_relation() {
+        for (message, name) in [
+            ("permission denied for table refresh_token", "refresh_token"),
+            ("permission denied for view \"Odd\"", "Odd"),
+            ("", ""),
+        ] {
+            assert_eq!(super::refused_name(message), name);
+        }
+    }
 
     #[test]
     fn normalize_table_definition_rewrites_camel_case_keys_to_snake_case() {

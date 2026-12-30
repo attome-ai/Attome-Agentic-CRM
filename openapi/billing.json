@@ -924,7 +924,7 @@
             }
           },
           "409": {
-            "description": "Not issued, already fully credited, or the series is being issued",
+            "description": "Not issued, or the series is being issued",
             "content": {
               "application/json": {
                 "schema": {
@@ -934,7 +934,7 @@
             }
           },
           "422": {
-            "description": "No reason",
+            "description": "No reason, or everything is credited already",
             "content": {
               "application/json": {
                 "schema": {
@@ -1072,7 +1072,7 @@
           "billing"
         ],
         "summary": "Credit an issued invoice",
-        "description": "A draft credit note copying chosen lines of the issued invoice with a negative quantity, with a\nreason; a line is never credited beyond what earlier credit notes left. An issued invoice itself\nnever changes. Needs the billing credit privilege. Audited.",
+        "description": "A draft credit note copying chosen lines of the issued invoice, or everything still uncredited\nwhen none is chosen, with a negative quantity and a reason; a line is never credited beyond what\nearlier credit notes left. An issued invoice itself never changes. Needs the billing credit privilege. Audited.",
         "operationId": "post_credit_note",
         "parameters": [
           {
@@ -1189,7 +1189,7 @@
           "billing"
         ],
         "summary": "Charge more on an issued invoice",
-        "description": "A draft debit note with new positive lines for a charge the invoice missed, with a reason. Needs\nthe billing credit privilege. Audited.",
+        "description": "A draft debit note with new positive lines for a charge the invoice missed, with a reason.\nWithout lines the draft is empty and waits for them. Needs the billing credit privilege. Audited.",
         "operationId": "post_debit_note",
         "parameters": [
           {
@@ -1265,7 +1265,7 @@
             }
           },
           "422": {
-            "description": "No reason, no lines, or a line without a positive quantity",
+            "description": "No reason, or a line without a positive quantity",
             "content": {
               "application/json": {
                 "schema": {
@@ -3211,6 +3211,64 @@
         "x-risk": "medium"
       }
     },
+    "/api/v1/billing/vat-rates": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "List the VAT rates of a day",
+        "description": "The percent each VAT category carries where this deployment sells, for working out a line as it is\ntyped. A category without a known rate is left out. Any signed-in user.",
+        "operationId": "get_vat_rates",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "description": "Default today.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rates of the day",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VatRates"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "x-cache": "private-revalidate",
+        "x-idempotent": "natural",
+        "x-module": "billing",
+        "x-privilege": "authenticated",
+        "x-rate-class": "api",
+        "x-risk": "low"
+      }
+    },
     "/api/v1/einvoice/devices": {
       "get": {
         "tags": [
@@ -3483,7 +3541,7 @@
           "billing"
         ],
         "summary": "Open a payment link",
-        "description": "The hosted payment page's view of a link. No session; the token is the credential.",
+        "description": "The hosted payment page's view of a link: what there is to pay, or, for 30 days after it was used,\nthat it was paid. No session; the token is the credential.",
         "operationId": "get_pay",
         "parameters": [
           {
@@ -3498,7 +3556,7 @@
         ],
         "responses": {
           "200": {
-            "description": "What the payer is asked to pay",
+            "description": "What the payer is asked to pay, or paid",
             "content": {
               "application/json": {
                 "schema": {
@@ -3508,7 +3566,7 @@
             }
           },
           "404": {
-            "description": "No live link (unknown, wrong, expired, used or cancelled)",
+            "description": "No such link (unknown, wrong, expired, cancelled, or paid long ago)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4150,7 +4208,6 @@
       "CreditNoteRequest": {
         "type": "object",
         "required": [
-          "lines",
           "reason"
         ],
         "properties": {
@@ -4158,7 +4215,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CreditLine"
-            }
+            },
+            "description": "The lines to credit; without any, everything still uncredited."
           },
           "reason": {
             "type": "string"
@@ -4231,7 +4289,6 @@
       "DebitNoteRequest": {
         "type": "object",
         "required": [
-          "lines",
           "reason"
         ],
         "properties": {
@@ -4239,7 +4296,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DebitLine"
-            }
+            },
+            "description": "The charges; without any, the draft is empty and waits for them."
           },
           "reason": {
             "type": "string"
@@ -4778,7 +4836,8 @@
         "required": [
           "link_id",
           "url",
-          "expires_at"
+          "expires_at",
+          "payable"
         ],
         "properties": {
           "expires_at": {
@@ -4788,6 +4847,10 @@
           "link_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "payable": {
+            "type": "boolean",
+            "description": "Whether a payment provider is set up. Until one is, nobody can pay\nwith the link."
           },
           "url": {
             "type": "string",
@@ -5453,6 +5516,7 @@
         "type": "object",
         "description": "What the payment page shows.",
         "required": [
+          "status",
           "amount",
           "currency",
           "locale",
@@ -5461,7 +5525,7 @@
         "properties": {
           "amount": {
             "type": "string",
-            "description": "Decimal, as text."
+            "description": "What there is to pay, or what was paid. Decimal, as text."
           },
           "currency": {
             "type": "string"
@@ -5485,6 +5549,10 @@
               "string",
               "null"
             ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`open` while the link takes a payment, `paid` for 30 days after it did."
           }
         }
       },
@@ -5670,6 +5738,14 @@
           "description": {
             "type": "string"
           },
+          "discount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Off the line, an amount (default none)."
+          },
           "period_from": {
             "type": [
               "string",
@@ -5704,7 +5780,7 @@
               "string",
               "null"
             ],
-            "description": "`standard` (default), `reduced`, `zero_rated`, `exempt` or\n`out_of_scope`."
+            "description": "`standard`, `reduced`, `zero_rated`, `exempt` or `out_of_scope`; by\ndefault the product's own, else `standard`."
           }
         }
       },
@@ -5879,6 +5955,50 @@
           "subscription_line_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "VatRate": {
+        "type": "object",
+        "description": "One category's rate.",
+        "required": [
+          "category",
+          "percent"
+        ],
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "`standard`, `reduced`, `zero_rated`, `exempt` or `out_of_scope`."
+          },
+          "percent": {
+            "type": "string",
+            "description": "Percent, a decimal in text (`15`)."
+          }
+        }
+      },
+      "VatRates": {
+        "type": "object",
+        "description": "What VAT a line carries on a day, by its category.",
+        "required": [
+          "country",
+          "day",
+          "rates"
+        ],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "Where the deployment sells: ISO 3166-1, two letters."
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "rates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VatRate"
+            },
+            "description": "The categories with a known rate that day."
           }
         }
       },

@@ -7984,6 +7984,15 @@ async fn drive(fx: &Fx, key: &str) -> Option<(Request<Body>, Option<StatusCode>)
             t,
             Some(json!({"name": uniq("domain")})),
         ),
+        "DELETE /api/v1/admin/governance/domains/{id}" => {
+            let domain = governance_domain_fixture(fx).await;
+            request(
+                "DELETE",
+                &format!("/api/v1/admin/governance/domains/{}", id_of(&domain)),
+                t,
+                None,
+            )
+        }
         // L3-T2: governance roles, policies, exceptions, certifications.
         "PUT /api/v1/admin/governance/domains/{id}/roles" => {
             let domain = governance_domain_fixture(fx).await;

@@ -301,7 +301,7 @@ pub async fn add_comment(
 }
 
 /// A comment as read.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct CallComment {
     pub id: Uuid,
     pub at_ms: Option<f64>,

@@ -1526,6 +1526,18 @@
             "type": "number",
             "format": "double"
           },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "product_name_ar": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "product_ref": {
             "type": [
               "string",

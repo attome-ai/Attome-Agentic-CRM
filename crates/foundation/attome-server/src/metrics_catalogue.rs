@@ -1169,14 +1169,14 @@ pub const CATALOGUE: &[MetricInfo] = &[
         kind: "counter",
         unit: "runs",
         en: "Workflow runs not started because a chain of workflows reached its depth limit.",
-        ar: "تشغيلات سير العمل التي لم تبدأ لأن سلسلة سير العمل بلغت حدها الأقصى من العمق.",
+        ar: "تشغيلات مسارات العمل التي لم تبدأ لأن سلسلة المسارات بلغت حدها الأقصى من العمق.",
     },
     MetricInfo {
         name: "workflow_trigger_dead_letters_total",
         kind: "counter",
         unit: "triggers",
         en: "Workflow triggers given up after every retry.",
-        ar: "مشغلات سير العمل الملغاة بعد استنفاد المحاولات.",
+        ar: "مشغلات مسارات العمل الملغاة بعد استنفاد المحاولات.",
     },
 ];
 

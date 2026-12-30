@@ -8,6 +8,7 @@
 //!   again, and the key is destroyed;
 //! - an entry the database already erased is left alone;
 //! - a live key with no ledger entry is not touched;
+//! - a purge empties the record again, which the backup brought back in use;
 //! - a second replay finds nothing to do.
 //!
 //! Runs against attome-testkit's migrated throwaway database (`DATABASE_URL`)
@@ -193,6 +194,78 @@ async fn an_erasure_after_the_recovery_point_is_applied_again() {
             keys_destroyed: 0
         },
         "a second boot finds nothing to apply"
+    );
+
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// A purge the backup undid: the record is in use again, with what it held.
+/// The replay empties it once more and takes it off every list.
+#[tokio::test]
+async fn a_purge_after_the_recovery_point_empties_the_record_again() {
+    let dir = std::env::temp_dir().join(format!("attome-purge-replay-{}", Uuid::now_v7()));
+    let Some(state) = test_state(&dir.to_string_lossy()).await else {
+        eprintln!("SKIP: set DATABASE_URL (and TEST_REDIS_HOST/TEST_REDIS_PORT) to run");
+        return;
+    };
+    let db = state.base.db.clone();
+    let entity = attome_testkit::unique_logicalname("purge_replay");
+    let entity_id =
+        attome_metadata::provision::ensure_entity(&db, &entity, "Purge replay", None, false)
+            .await
+            .expect("ensure_entity");
+    attome_metadata::provision::ensure_attribute(
+        &db, entity_id, "ssn", "SSN", "text", false, true, false, false, None, None,
+    )
+    .await
+    .expect("ensure_attribute");
+    let registry = attome_core::build_registry(&db).await.expect("registry");
+    state.entities.swap(registry);
+
+    let purged = seed_key(&db, true).await;
+    let kept = seed_key(&db, true).await;
+    for record_id in [purged, kept] {
+        sqlx::query(&format!(
+            "INSERT INTO \"{entity}\" (id, ssn, is_active) VALUES ($1, 'secret-ssn', true)"
+        ))
+        .bind(record_id)
+        .execute(&db)
+        .await
+        .expect("a record of the restored copy");
+    }
+    erasure_ledger::record(
+        &state.base.storage,
+        &LedgerEntry {
+            kind: ErasureKind::Purge,
+            entity: entity.clone(),
+            record_id: purged,
+        },
+    )
+    .await
+    .expect("write ledger entry");
+
+    let report = replay(&state).await.expect("replay the ledger");
+    assert_eq!(
+        report,
+        ReplayReport {
+            entries: 1,
+            replayed: 1,
+            keys_destroyed: 1
+        }
+    );
+    let rows: Vec<(Uuid, Option<String>, bool)> = sqlx::query_as(&format!(
+        "SELECT id, ssn, is_active FROM \"{entity}\" ORDER BY id"
+    ))
+    .fetch_all(&db)
+    .await
+    .expect("both records");
+    assert_eq!(
+        rows,
+        [
+            (purged, None, false),
+            (kept, Some("secret-ssn".to_owned()), true)
+        ],
+        "only the purged record is emptied and leaves the lists"
     );
 
     let _ = tokio::fs::remove_dir_all(&dir).await;

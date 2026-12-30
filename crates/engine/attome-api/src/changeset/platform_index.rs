@@ -584,6 +584,11 @@ pub const PLATFORM_CHANGESETS: &[PlatformChangeset] = &[
         name: "attome-list-columns",
         json: include_str!("../../../../../changesets/platform/0098-attome-list-columns.json"),
     },
+    PlatformChangeset {
+        file: "0099-attome-message-sender.json",
+        name: "attome-message-sender",
+        json: include_str!("../../../../../changesets/platform/0099-attome-message-sender.json"),
+    },
 ];
 
 #[cfg(test)]

@@ -109,6 +109,10 @@ pub const DOCS: &[(&str, &str)] = &[
         include_str!("../../../../../docs/config-reference.md"),
     ),
     (
+        "docs/consent.md",
+        include_str!("../../../../../docs/consent.md"),
+    ),
+    (
         "docs/dashboard-drill.md",
         include_str!("../../../../../docs/dashboard-drill.md"),
     ),
@@ -179,12 +183,20 @@ pub const DOCS: &[(&str, &str)] = &[
     ),
     ("docs/jobs.md", include_str!("../../../../../docs/jobs.md")),
     (
+        "docs/legal-holds.md",
+        include_str!("../../../../../docs/legal-holds.md"),
+    ),
+    (
         "docs/limits.md",
         include_str!("../../../../../docs/limits.md"),
     ),
     (
         "docs/lineage.md",
         include_str!("../../../../../docs/lineage.md"),
+    ),
+    (
+        "docs/marketing-forms.md",
+        include_str!("../../../../../docs/marketing-forms.md"),
     ),
     (
         "docs/marketing-profiles.md",
@@ -219,6 +231,10 @@ pub const DOCS: &[(&str, &str)] = &[
         include_str!("../../../../../docs/money.md"),
     ),
     (
+        "docs/moving-from-another-system.md",
+        include_str!("../../../../../docs/moving-from-another-system.md"),
+    ),
+    (
         "docs/odata.md",
         include_str!("../../../../../docs/odata.md"),
     ),
@@ -247,12 +263,20 @@ pub const DOCS: &[(&str, &str)] = &[
         include_str!("../../../../../docs/partners.md"),
     ),
     (
+        "docs/personal-data-requests.md",
+        include_str!("../../../../../docs/personal-data-requests.md"),
+    ),
+    (
         "docs/polymorphic-lookups.md",
         include_str!("../../../../../docs/polymorphic-lookups.md"),
     ),
     (
         "docs/procurement.md",
         include_str!("../../../../../docs/procurement.md"),
+    ),
+    (
+        "docs/promotion.md",
+        include_str!("../../../../../docs/promotion.md"),
     ),
     (
         "docs/record-timeline.md",

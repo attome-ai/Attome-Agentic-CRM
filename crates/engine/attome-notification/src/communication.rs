@@ -13,9 +13,11 @@ use attome_core::EngineState;
 use attome_core::jobs::EngineJob;
 use attome_email::EmailMessage;
 use attome_records::entity_crud::{field_changes_from_obj, grant_creator_share, resolve_entity};
-use attome_records::entity_mutation::{MutationMode, create_one};
+use attome_records::entity_mutation::{
+    DeleteKind, DeleteOrigin, MutationMode, create_one, delete_one,
+};
 use attome_records::mutation_ring::{
-    GrantInvalidation, MutationActor, MutationAudit, MutationRing, MutationSideEffects,
+    MutationActor, MutationAudit, MutationRing, MutationSideEffects, StagedMutation,
 };
 use attome_types::AppError;
 use chrono::{DateTime, Duration, Utc};
@@ -23,6 +25,10 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use utoipa::ToSchema;
 use uuid::Uuid;
+
+/// The status of an email that was only written ahead (the assistant's
+/// `email.draft`): it has gone to nobody, until a person sends it.
+pub const DRAFT_STATUS: &str = "draft";
 
 #[derive(Serialize, ToSchema)]
 pub struct CommunicationResponse {
@@ -52,6 +58,9 @@ pub struct SendOptions {
     /// J1-T2: files sent with an email (the record's own files, read by the
     /// caller before the transaction), carried in each recipient's job.
     pub attachments: Vec<attome_email::EmailAttachment>,
+    /// The draft on the same record this message was written from. It is
+    /// taken away in the same transaction, so a draft goes out once.
+    pub draft: Option<Uuid>,
 }
 
 /// How far ahead an email may be scheduled.
@@ -78,6 +87,105 @@ pub fn validate_send_at(
             "send_at is at most {MAX_SEND_AHEAD_DAYS} days ahead"
         )));
     }
+    Ok(())
+}
+
+/// Takes the draft `id` on the record `about` away in `tx`, and writes that
+/// down as its deletion. Whoever sends or discards it second is told so.
+#[allow(clippy::too_many_arguments)]
+async fn take_draft(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    state: &EngineState,
+    ctx: &attome_server::security::SecurityContext,
+    actor: &MutationActor,
+    (entity_id, entity_name, attrs): (Uuid, &str, &[attome_core::AttrInfo]),
+    id: Uuid,
+    about: (&str, Uuid),
+    why: &str,
+) -> Result<StagedMutation, AppError> {
+    let there: Option<Uuid> = sqlx::query_scalar(
+        r#"SELECT id FROM "communication"
+            WHERE id = $1 AND status = $2 AND entity_name = $3 AND record_id = $4
+              AND is_active IS NOT FALSE
+              FOR UPDATE"#,
+    )
+    .bind(id)
+    .bind(DRAFT_STATUS)
+    .bind(about.0)
+    .bind(about.1.to_string())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    if there.is_none() {
+        return Err(AppError::in_words(
+            "This draft is no longer there: it was sent or discarded.",
+            "لم تعد هذه المسودة موجودة: أُرسلت أو أُزيلت.",
+        ));
+    }
+    let dependents = state.entities.load().dependents_of(entity_id);
+    let gone = delete_one(
+        tx,
+        state,
+        entity_name,
+        &dependents,
+        id,
+        actor.acting_user_id,
+        None,
+        &DeleteOrigin::new(DeleteKind::Request).reason(Some(why)),
+    )
+    .await?;
+    let mut audit = MutationAudit::new();
+    audit.event_comment = Some(why.to_owned());
+    let audit_header_id = MutationRing::new(state)
+        .stage(
+            tx,
+            ctx,
+            entity_id,
+            entity_name,
+            attrs,
+            actor,
+            AuditOperation::SoftDelete,
+            MutationSideEffects::default(),
+            audit,
+            &gone,
+        )
+        .await?;
+    Ok(StagedMutation {
+        entity_name: entity_name.to_owned(),
+        result: gone,
+        audit_header_id,
+        grant_by_row: false,
+    })
+}
+
+/// Throws the draft `id` on a record away. The caller has checked that the
+/// person may change the record.
+pub async fn discard_draft(
+    state: &EngineState,
+    ctx: &attome_server::security::SecurityContext,
+    acting_user_id: Uuid,
+    entity_name: &str,
+    record_id: Uuid,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let (comm_entity_id, comm_entity_name, comm_attrs, _) =
+        resolve_entity(state, "communication").await?;
+    let actor = MutationActor::fetch(state, acting_user_id).await;
+    let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    let gone = take_draft(
+        &mut tx,
+        state,
+        ctx,
+        &actor,
+        (comm_entity_id, &comm_entity_name, &comm_attrs),
+        id,
+        (entity_name, record_id),
+        "The draft was discarded.",
+    )
+    .await?;
+    MutationRing::new(state)
+        .commit_many(tx, ctx, vec![gone], "discard a draft")
+        .await?;
     Ok(())
 }
 
@@ -343,6 +451,13 @@ pub async fn write_communication_with(
             Value::String(to_addresses.join(", ")),
         );
     }
+    // A text or a chat message has one address at the other end: a received
+    // one came from there, and an answer goes there.
+    if direction == "inbound"
+        && let Some(from) = to_addresses.first()
+    {
+        obj.insert("from_address".into(), Value::String(from.clone()));
+    }
     if !recipient_user_ids.is_empty() {
         let ids: Vec<String> = recipient_user_ids.iter().map(Uuid::to_string).collect();
         obj.insert(
@@ -371,6 +486,22 @@ pub async fn write_communication_with(
     // of them to `actor.org_ref`.
     let org_ref = actor.org_ref;
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
+    let mut staged = Vec::new();
+    if let Some(draft) = options.draft {
+        staged.push(
+            take_draft(
+                &mut tx,
+                state,
+                ctx,
+                &actor,
+                (comm_entity_id, &comm_entity_name, &comm_attrs),
+                draft,
+                (entity_name, record_id),
+                "The draft was sent.",
+            )
+            .await?,
+        );
+    }
 
     let mutation = create_one(
         &mut tx,
@@ -401,15 +532,13 @@ pub async fn write_communication_with(
             .map_err(AppError::internal)?;
     }
 
-    // C-10: the creator-share grant and the audit write are now the ring's
-    // job (`MutationRing::commit_mutation`, called once at the very end of
-    // this function, after the delivery-status/job-enqueue work below —
-    // reordered from directly-after-insert so the ring's own `commit` is the
-    // one commit this whole write makes, same "one transaction, one commit"
-    // shape every other mutation call site now has). `changed_fields` still
-    // has to be computed here, against `obj`/`None` exactly as before, since
-    // the ring has no way to know what a caller's own request body looked
-    // like.
+    // C-10: the creator-share grant and the audit write are the ring's job
+    // (`MutationRing::stage`, called at the very end of this function, after
+    // the delivery-status/job-enqueue work below, and committed together
+    // with the draft that was taken away: one transaction, one commit).
+    // `changed_fields` still has to be computed here, against `obj`/`None`,
+    // since the ring has no way to know what a caller's own request body
+    // looked like.
     let mut audit = MutationAudit::new();
     audit.changed_fields = field_changes_from_obj(&mut tx, state, &comm_attrs, &obj, None).await;
 
@@ -589,13 +718,10 @@ pub async fn write_communication_with(
         .await?;
     }
 
-    // Captured before `mutation` moves into the ring call below — `&row`
-    // would otherwise borrow `mutation` for the same call that also moves
-    // it (E0505).
-    let row = mutation.new_row.clone();
-    MutationRing::new(state)
-        .commit_mutation(
-            tx,
+    let ring = MutationRing::new(state);
+    let audit_header_id = ring
+        .stage(
+            &mut tx,
             ctx,
             comm_entity_id,
             &comm_entity_name,
@@ -606,11 +732,17 @@ pub async fn write_communication_with(
                 grant_creator_share: true,
                 mirror_file_fields: false,
             },
-            GrantInvalidation::ByRow(row.as_ref()),
             audit,
-            "compose communication",
-            mutation,
+            &mutation,
         )
+        .await?;
+    staged.push(StagedMutation {
+        entity_name: comm_entity_name.clone(),
+        result: mutation,
+        audit_header_id,
+        grant_by_row: true,
+    });
+    ring.commit_many(tx, ctx, staged, "compose communication")
         .await?;
 
     Ok(CommunicationResponse {

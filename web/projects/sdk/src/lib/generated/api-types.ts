@@ -3020,8 +3020,8 @@ export interface paths {
         /**
          * List content pages
          * @description The pages of one space that are not deleted: the root pages, or the children of one page, or the
-         *     pages whose name contains the search text anywhere in the tree; one-based pages. Content
-         *     administrators only.
+         *     pages whose name contains the search text anywhere in the tree, or with `whole` all of them;
+         *     one-based pages. Content administrators only.
          */
         get: operations["list_content_pages"];
         put?: never;
@@ -4171,8 +4171,8 @@ export interface paths {
         /**
          * List duplicate pairs
          * @description `GET /api/v1/admin/data/duplicates` — `system.admin` only. The steward
-         *     queue's list view — filter `status=open` for candidates awaiting a
-         *     decision (the default a UI should request).
+         *     queue's list view, the most alike first — filter `status=open` for
+         *     candidates awaiting a decision (the default a UI should request).
          */
         get: operations["list_candidates"];
         put?: never;
@@ -4579,8 +4579,7 @@ export interface paths {
          * @description `GET /api/v1/admin/data/quality/issues` — `metadata.read` (L2-T4): an
          *     administrator sees every issue; anyone else the issues of entities they
          *     may read, without the records they may not read, and a total that counts
-         *     only those (L2-T10). A UI requests `status=open` for the steward queue
-         *     view.
+         *     only those (L2-T10). Newest first.
          */
         get: operations["list_issues"];
         put?: never;
@@ -4606,37 +4605,12 @@ export interface paths {
         head?: never;
         /**
          * Update a quality issue
-         * @description `PATCH /api/v1/admin/data/quality/issues/{id}`: the issue's owner (or an
-         *     administrator) moves it through its statuses; accepting needs a reason.
+         * @description `PATCH /api/v1/admin/data/quality/issues/{id}`: the issue's owner, whoever
+         *     looks after the entity's data domain, or an administrator of the data model
+         *     moves it through its statuses; accepting needs a reason. The change is in
+         *     the history of the record the issue is about.
          */
         patch: operations["quality_issue_update"];
-        trace?: never;
-    };
-    "/api/v1/admin/data/quality/issues/{id}/resolve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Resolve a quality issue
-         * @description `POST /api/v1/admin/data/quality/issues/{id}/resolve` — `system.admin`
-         *     only. Marks one issue resolved once a steward has fixed (or accepted) the
-         *     underlying record — the sweep never reopens a resolved issue on its own
-         *     (see migration `0387`'s comment: the upsert's conflict target covers
-         *     every status, not just `open`), so this is the only way a resolved issue
-         *     re-enters the `open` state is a fresh sweep tick re-detecting the same
-         *     (entity, period, dimension, record, field) combination in a *later*
-         *     period, a new row rather than a mutation of this one.
-         */
-        post: operations["resolve_issue"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/data/quality/rules": {
@@ -4766,8 +4740,8 @@ export interface paths {
         /**
          * Set a quality target
          * @description `PUT /api/v1/admin/data/quality/targets/{entity}` — `system.admin` only.
-         *     Sets the entity's weights, threshold, timeliness, record scoring and
-         *     issue due days; an absent field keeps its value (or default).
+         *     Replaces the entity's target: its weights, threshold, timeliness, record
+         *     scoring and issue due days. What is left out has its default.
          */
         put: operations["quality_target_put"];
         post?: never;
@@ -5181,8 +5155,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List data subject requests
-         * @description Access, erasure and portability requests with their status. Compliance administrators only.
+         * List personal data requests
+         * @description The open ones first, the one due soonest on top; then the closed ones, newest first. Compliance
+         *     administrators only.
          */
         get: operations["list_requests"];
         put?: never;
@@ -5192,6 +5167,70 @@ export interface paths {
          *     Compliance administrators only. Audited.
          */
         post: operations["create_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/dsr/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a personal data request
+         * @description The request; while it is open, every field that holds the person's reference with the records
+         *     found there; once it is answered, what was done. Compliance administrators only.
+         */
+        get: operations["get_request"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/dsr/requests/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a personal data request
+         * @description For a request that no route of its own answers: a correction made through the ordinary record
+         *     routes, an objection, a person nothing is held about. Records what was done, or turns the
+         *     request down with the reason. Compliance administrators only. Audited.
+         */
+        post: operations["close_dsr_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/dsr/requests/{id}/files/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download one file of a person's data
+         * @description A copy an answered access or portability request made: one record on each line, as JSON. The
+         *     download is on record. Compliance administrators only.
+         */
+        get: operations["download_dsr_file"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5230,7 +5269,10 @@ export interface paths {
         put?: never;
         /**
          * Fulfil an erasure request
-         * @description Erases the subject's data in the scopes given and completes the request. When
+         * @description Empties every record the scopes find, in use or in the recycle bin, and takes it off all lists;
+         *     its change history, archived values and copies go with it. The person's consents are withdrawn
+         *     and what the assistant remembered about them is deleted. A record under a legal hold blocks the
+         *     whole request (`status: blocked`), which can be sent again once the hold is released. When
          *     `approval.required_actions` gates it, this submits an approval request instead (202,
          *     `approval_pending`). Compliance administrators only. Audited.
          */
@@ -5278,28 +5320,6 @@ export interface paths {
          *     restriction and in the audit trail.
          */
         post: operations["lift"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/dsr/requests/{id}/rectify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Closes a rectification request (R1-T1).
-         * @description The corrections are made through the ordinary record API first; this
-         *     records the outcome on the request — `fulfilled` with what was corrected,
-         *     or `rejected` with the reason the data was found accurate.
-         */
-        post: operations["rectify"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5489,8 +5509,8 @@ export interface paths {
         /**
          * Label translation workbench
          * @description A20-T3: every entity, attribute and choice label with its translation in
-         *     `locale` and where it stands (untranslated, stale, draft, reviewed),
-         *     optionally only one status.
+         *     `locale` and where it stands (untranslated, stale, draft, reviewed, or
+         *     built in), optionally only one status.
          */
         get: operations["label_workbench"];
         put?: never;
@@ -6761,14 +6781,14 @@ export interface paths {
          * Get an asset's certification
          * @description Who certified the asset and when, and `stale` when its definition (an entity's columns and
          *     active attributes) has changed since. Anyone holding a role in the asset's domain, or
-         *     `system.admin`.
+         *     a compliance administrator.
          */
         get: operations["governance_get_certification"];
         put?: never;
         /**
          * Certifies an asset against its current definition.
-         * @description An entity: its domain's owner or steward, or `system.admin` (for an
-         *     entity in no domain, `system.admin` only). Certifying again replaces the
+         * @description An entity: its domain's owner or steward, or a compliance administrator (for an
+         *     entity in no domain, a compliance administrator only). Certifying again replaces the
          *     earlier certification.
          */
         post: operations["governance_certify"];
@@ -6788,7 +6808,7 @@ export interface paths {
         /**
          * Accountability coverage and gaps
          * @description L3-T6: live entities in no domain, domains with no owner, personal attributes whose domain has no
-         *     policy, policies nothing enforces, and stewards with inbox items overdue by more than two days.
+         *     policy, policies nothing enforces, and stewards with overdue inbox items.
          *     Each list holds at most 500 rows (`truncated` says when one was cut). Compliance administrators.
          */
         get: operations["get_governance_coverage"];
@@ -6809,15 +6829,16 @@ export interface paths {
         };
         /**
          * List data domains
-         * @description The data domains of the accountability register, with each one's steward and deputy, one-based
-         *     pages. Compliance administrators only.
+         * @description The data domains of the accountability register, with each one's owners, stewards and number of
+         *     entities, one-based pages. Compliance administrators only.
          */
         get: operations["list_domains"];
         put?: never;
         /**
          * Create a data domain
-         * @description A named data domain with an optional description, steward and deputy (each an active user).
-         *     Compliance administrators only. Audited.
+         * @description A named data domain with an optional description and the domain it is a sub-domain of; a name
+         *     another domain has is refused with 409. Its people are its governance roles. Compliance
+         *     administrators only. Audited.
          */
         post: operations["create_domain"];
         delete?: never;
@@ -6835,20 +6856,27 @@ export interface paths {
         };
         /**
          * Get a data domain
-         * @description One domain: its name, description, steward, deputy and `row_version`. Compliance administrators
-         *     only.
+         * @description One domain: its name, description, parent, owners, stewards and `row_version`. Compliance
+         *     administrators only.
          */
         get: operations["get_domain"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete a data domain
+         * @description Deletes a domain nothing belongs to any more: one that still holds entities, sub-domains or
+         *     policies is refused with 409. Its role assignments go with it. A changeset carries no deletion, so
+         *     another environment keeps its own. Compliance administrators only. Audited.
+         */
+        delete: operations["delete_domain"];
         options?: never;
         head?: never;
         /**
          * Change a data domain
-         * @description Changes the fields given (name, description, steward, deputy) when `row_version` is the stored
-         *     one; an empty description clears it, and a steward or deputy can be replaced but not cleared.
-         *     Compliance administrators only. Audited.
+         * @description Changes the fields given (name, description, parent) when `row_version` is the stored one (else
+         *     409 `version_conflict`); an empty description clears it, and a `null` parent makes it a domain of
+         *     its own. A domain cannot sit under itself or one of its own sub-domains, nor take the name of
+         *     another. Compliance administrators only. Audited.
          */
         patch: operations["update_domain"];
         trace?: never;
@@ -6927,8 +6955,8 @@ export interface paths {
         };
         /**
          * Read a data domain's accountability report
-         * @description The domain's steward and deputy, its entities and their data classification, the legal holds on
-         *     them and the data subject requests that touched them. Compliance administrators only.
+         * @description The domain's entities and their data classification, the legal holds on them and the data subject
+         *     requests that touched them. Compliance administrators only.
          */
         get: operations["get_report"];
         put?: never;
@@ -6949,12 +6977,12 @@ export interface paths {
         /**
          * List a domain's governance roles
          * @description Who holds which governance role in the domain (owner, steward, deputy, custodian, consumer). Anyone
-         *     holding a role in the domain, or `system.admin`.
+         *     holding a role in the domain, or a compliance administrator.
          */
         get: operations["governance_list_roles"];
         /**
          * Gives a person a governance role in a domain.
-         * @description The domain's owner or steward, or `system.admin`. Giving a role the
+         * @description The domain's owner or steward, or a compliance administrator. Giving a role the
          *     person already holds changes nothing.
          */
         put: operations["governance_put_role"];
@@ -6962,7 +6990,7 @@ export interface paths {
         /**
          * Take a governance role away
          * @description The person named in the query no longer holds that role in the domain. The domain's owner or
-         *     steward, or `system.admin`. Audited.
+         *     steward, or a compliance administrator. Audited.
          */
         delete: operations["governance_delete_role"];
         options?: never;
@@ -7024,14 +7052,14 @@ export interface paths {
         /**
          * Lists governance policies.
          * @description With `domain`, that domain's (the caller holds a role in it, or is
-         *     `system.admin`); without, every domain the caller holds a role in (every
-         *     domain for `system.admin`).
+         *     a compliance administrator); without, every domain the caller holds a role in (every
+         *     domain for a compliance administrator).
          */
         get: operations["governance_list_policies"];
         put?: never;
         /**
          * Writes a governance policy.
-         * @description The domain's owner or steward, or `system.admin`.
+         * @description The domain's owner or steward, or a compliance administrator.
          */
         post: operations["governance_create_policy"];
         delete?: never;
@@ -7050,7 +7078,7 @@ export interface paths {
         /**
          * Get a governance policy
          * @description One policy: its English and Arabic name and text, its version and its enforcement links. Anyone
-         *     holding a role in its domain, or `system.admin`; anyone else gets 404.
+         *     holding a role in its domain, or a compliance administrator; anyone else gets 404.
          */
         get: operations["governance_get_policy"];
         put?: never;
@@ -7064,7 +7092,7 @@ export interface paths {
         head?: never;
         /**
          * Edits a governance policy, raising its version.
-         * @description The domain's owner or steward, or `system.admin`. Send the policy's
+         * @description The domain's owner or steward, or a compliance administrator. Send the policy's
          *     `row_version`.
          */
         patch: operations["governance_update_policy"];
@@ -7080,13 +7108,13 @@ export interface paths {
         /**
          * List a policy's exceptions
          * @description The exceptions asked for on the policy, with their status (requested, approved, rejected,
-         *     expired) and who asked. Anyone holding a role in its domain, or `system.admin`.
+         *     expired) and who asked. Anyone holding a role in its domain, or a compliance administrator.
          */
         get: operations["governance_list_exceptions"];
         put?: never;
         /**
          * Asks for an exception to a policy.
-         * @description Anyone with a governance role in the policy's domain, or `system.admin`.
+         * @description Anyone with a governance role in the policy's domain, or a compliance administrator.
          *     The exception is stored as `requested` and goes to the domain's owners
          *     and stewards for approval (the requester excluded).
          */
@@ -7165,6 +7193,28 @@ export interface paths {
          *     Administrators only.
          */
         delete: operations["delete_ui_text_override"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the imports of every record type
+         * @description Newest first; an administrator's are every one, anyone else's their own.
+         *     What a move from another system brings in is listed with that move
+         *     (`GET /api/v1/admin/migration-projects/{id}/waves`), not here.
+         */
+        get: operations["list_all_imports"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -7690,14 +7740,15 @@ export interface paths {
         };
         /**
          * List legal holds
-         * @description The legal holds placed on records, active and released. Compliance administrators only.
+         * @description The legal holds in force, or those released, the newest first. Compliance administrators only.
          */
         get: operations["list_holds"];
         put?: never;
         /**
          * Place a legal hold
-         * @description Holds one record of a known entity, so retention leaves it alone; the record need not exist yet.
-         *     Compliance administrators only. Audited.
+         * @description Holds one record of a known entity, or every record of it, so that nothing deletes, purges or
+         *     erases it; the record need not exist yet. The people named in `user_ids` are told by email in the
+         *     same step. Compliance administrators only. Audited.
          */
         post: operations["place_hold"];
         delete?: never;
@@ -7743,8 +7794,9 @@ export interface paths {
         put?: never;
         /**
          * Release a legal hold
-         * @description Releases the hold; releasing one already released changes nothing and still answers 200.
-         *     Compliance administrators only. Audited.
+         * @description Releases the hold and tells its people by email that they need not keep anything for it any more.
+         *     Releasing one already released changes nothing and still answers 200. Compliance administrators
+         *     only. Audited.
          */
         post: operations["release_hold"];
         delete?: never;
@@ -7860,9 +7912,9 @@ export interface paths {
          *     L5-T3: every definition downstream of the change in the lineage graph
          *     (direct uses at depth 1, then what uses those), and the ones it would
          *     break: a deleted or retyped attribute read, derived from or written by a
-         *     definition no field hook adjusts (dashboards, metrics, model
-         *     definitions). Deleting or retyping the field is refused with the same
-         *     list. Items the caller may not see are counted in `hidden`.
+         *     definition no field hook adjusts (dashboards, metrics). Deleting or
+         *     retyping the field is refused with the same list. A form or a view that
+         *     shows the attribute is among the affected, and leaves it out by itself.
          */
         get: operations["lineage_impact"];
         put?: never;
@@ -9013,8 +9065,9 @@ export interface paths {
          * Start a migration wave
          * @description Queues the project's next wave: a full load first, then catch-ups of
          *     what changed at the source since the previous wave began; `cut_over`
-         *     marks the last. Refused while a wave is queued or running. Administrators
-         *     only. Audited.
+         *     marks the last. Refused while a wave is queued, running or still being
+         *     written, or while the model mapping has a problem. Administrators only.
+         *     Audited.
          */
         post: operations["start_wave"];
         delete?: never;
@@ -9032,9 +9085,10 @@ export interface paths {
         };
         /**
          * Compare a wave with its source
-         * @description Per target entity: rows sent, refused, created and updated, created
-         *     records still live, and for a sample of applied rows the fields whose
-         *     stored value differs from what the source sent. Administrators only.
+         * @description Per target entity: rows sent, refused (and the imports that refused
+         *     them), created and updated, created records still live, and for a sample
+         *     of applied rows the fields whose stored value differs from what the
+         *     source sent. Administrators only.
          */
         get: operations["compare_wave"];
         put?: never;
@@ -9155,6 +9209,27 @@ export interface paths {
          * @description Roll back a migration run. Administrators only.
          */
         post: operations["rollback_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/migration-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the systems a migration can read
+         * @description The integration systems whose `config.migration` names a source, by name.
+         *     Administrators only.
+         */
+        get: operations["list_sources"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9770,8 +9845,9 @@ export interface paths {
         };
         /**
          * Query a metric
-         * @description U4-T4: a metric's values over time from the built-in metrics store
-         *     (U4-T1), averaged per `step`. Administrators only.
+         * @description U4-T4: a metric over time from the built-in metrics store (U4-T1), one
+         *     value per `step`: for a counter how much it rose, for a histogram the
+         *     average of what it recorded, for a gauge its value. Administrators only.
          */
         get: operations["metric_query"];
         put?: never;
@@ -13731,8 +13807,9 @@ export interface paths {
          *     ledger path as `attome init --pack`; a second run changes nothing), then
          *     stores the deployment defaults: `core.country`, `core.locale`
          *     (`{language}-{country}`), `core.time_zone` and `core.calendar` (the given
-         *     one, else the country's). Each setting write is audited. A person's own
-         *     choices still win over these defaults.
+         *     one, else the country's), and for a country that is new here also
+         *     `core.base_currency` and `core.default_country`. Each setting write is
+         *     audited. A person's own choices still win over these defaults.
          */
         post: operations["post_region_setup"];
         delete?: never;
@@ -13876,7 +13953,9 @@ export interface paths {
         head?: never;
         /**
          * Change a state model
-         * @description Changes the fields given. Recorded in the open changeset. Automation administrators only. Audited.
+         * @description Replaces everything that can be changed: send all of it, for what is left out is emptied (its
+         *     locked states and reasons too). Recorded in the open changeset. Automation administrators only.
+         *     Audited.
          */
         patch: operations["update_state_model"];
         trace?: never;
@@ -13922,7 +14001,9 @@ export interface paths {
         head?: never;
         /**
          * Change a transition
-         * @description Changes the fields given. Recorded in the open changeset. Automation administrators only. Audited.
+         * @description Replaces everything that can be changed: send all of it, for what is left out is emptied (its
+         *     approval and automatic condition too); only `from_state` and `to_state` may be left out. Recorded
+         *     in the open changeset. Automation administrators only. Audited.
          */
         patch: operations["update_transition"];
         trace?: never;
@@ -14143,6 +14224,27 @@ export interface paths {
          *     foreign object is refused. Replaces the draft's asset of that kind.
          */
         post: operations["upload_theme_asset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/themes/{id}/assets/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One file of a theme version
+         * @description B13-T4: a version's logo, icon, font or guidelines as uploaded, so a draft
+         *     can be seen before it is published. Served inert like the published ones.
+         */
+        get: operations["get_theme_asset"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -15938,7 +16040,9 @@ export interface paths {
         };
         /**
          * My apps
-         * @description My apps. Any signed-in user.
+         * @description The apps this person may use: the published menus made in the app
+         *     designer, then the `app` records that narrow the whole menu. Any signed-in
+         *     user.
          */
         get: operations["list_available_apps"];
         put?: never;
@@ -16342,9 +16446,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start revising a published dashboard
-         * @description Returns the published working copy to draft for editing; viewers keep seeing the published
-         *     version. Dashboard editors only. Audited.
+         * Start revising a dashboard
+         * @description Returns an approved or published working copy to draft for editing; viewers keep seeing the
+         *     published version. Dashboard editors only. Audited.
          */
         post: operations["start_revision"];
         delete?: never;
@@ -16451,6 +16555,27 @@ export interface paths {
          *     is published. Dashboard editors only. Audited.
          */
         post: operations["restore_version"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attome-dashboard/{id}/widgets/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a widget
+         * @description Runs a widget that is not saved yet over the records the caller may see and returns its values,
+         *     for whoever designs the dashboard. Writes nothing. Dashboard editors only.
+         */
+        post: operations["preview_widget"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17294,7 +17419,7 @@ export interface paths {
          *     this is a top-level browser navigation from the IdP, not a fetch/XHR call,
          *     so a redirect (not JSON) is the only response an IdP's redirect can
          *     consume. Bypass-listed, same reasoning as `/refresh`.
-         * @description P2.8 step 5: any failure also redirects (to `{frontend_url}/login?oidc_error=1`)
+         * @description P2.8 step 5: any failure also redirects (to `{frontend_url}/xrm/login?oidc_error=1`)
          *     rather than returning the raw `AppError` JSON body — a JSON blob mid IdP-redirect
          *     isn't actionable for a browser user, and the `AppError` detail (e.g. exactly which
          *     claim/state check failed) isn't for the client anyway (see §6). The real reason is
@@ -18194,9 +18319,9 @@ export interface paths {
         put?: never;
         /**
          * Credit an issued invoice
-         * @description A draft credit note copying chosen lines of the issued invoice with a negative quantity, with a
-         *     reason; a line is never credited beyond what earlier credit notes left. An issued invoice itself
-         *     never changes. Needs the billing credit privilege. Audited.
+         * @description A draft credit note copying chosen lines of the issued invoice, or everything still uncredited
+         *     when none is chosen, with a negative quantity and a reason; a line is never credited beyond what
+         *     earlier credit notes left. An issued invoice itself never changes. Needs the billing credit privilege. Audited.
          */
         post: operations["post_credit_note"];
         delete?: never;
@@ -18216,8 +18341,8 @@ export interface paths {
         put?: never;
         /**
          * Charge more on an issued invoice
-         * @description A draft debit note with new positive lines for a charge the invoice missed, with a reason. Needs
-         *     the billing credit privilege. Audited.
+         * @description A draft debit note with new positive lines for a charge the invoice missed, with a reason.
+         *     Without lines the draft is empty and waits for them. Needs the billing credit privilege. Audited.
          */
         post: operations["post_debit_note"];
         delete?: never;
@@ -18630,6 +18755,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing/vat-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the VAT rates of a day
+         * @description The percent each VAT category carries where this deployment sells, for working out a line as it is
+         *     typed. A category without a known rate is left out. Any signed-in user.
+         */
+        get: operations["get_vat_rates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bin/operations/{operation_id}/restore": {
         parameters: {
             query?: never;
@@ -18732,6 +18878,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/booking/manage/{token}/times": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The times a booking can move to
+         * @description The free times of the person the booking is with; the page itself lists everyone's.
+         */
+        get: operations["get_booking_times"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/booking/{slug}": {
         parameters: {
             query?: never;
@@ -18815,6 +18981,28 @@ export interface paths {
          *     the current published versions.
          */
         get: operations["public_branding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who works to a calendar
+         * @description The people (`user`) and teams this calendar is assigned to. Everybody
+         *     without an assignment of their own or of their team works to the default
+         *     calendar. Administrators only.
+         */
+        get: operations["list_calendar_assignments"];
         put?: never;
         post?: never;
         delete?: never;
@@ -18961,8 +19149,8 @@ export interface paths {
         };
         /**
          * A call's analysis
-         * @description D22-T8: the latest analysis of a call with its findings and scorecard answers; talk patterns only
-         *     for the call's owner and their managers.
+         * @description D22-T8: the latest analysis of a call with its findings, scorecard answers and comments; talk
+         *     patterns and other people's comments only for the call's owner and their managers.
          */
         get: operations["call_page"];
         put?: never;
@@ -19075,6 +19263,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalog/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Requests for access
+         * @description The requests for access the caller may decide, the ones that wait first:
+         *     all of them for an administrator of the compliance area, else those for
+         *     the assets of the data domains the caller owns, stewards or deputises.
+         */
+        get: operations["catalog_list_access_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/access-requests/{id}/decide": {
         parameters: {
             query?: never;
@@ -19086,12 +19296,36 @@ export interface paths {
         put?: never;
         /**
          * Decide an access request
-         * @description The asset's owner (an administrator, or the steward or deputy of its data
-         *     domain) grants a role or refuses. A grant takes the same path as the
-         *     admin role assignment: step-up, the grant ceiling and the approval gate,
-         *     so a gated grant waits for a second administrator.
+         * @description An administrator of the compliance area, or an owner, steward or deputy of
+         *     the asset's data domain, grants a role or refuses; the person who asked is
+         *     told. A grant takes the same path as the admin role assignment: step-up,
+         *     the grant ceiling and the approval gate, so a gated grant waits for a
+         *     second administrator.
          */
         post: operations["catalog_decide_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/access-requests/{id}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Roles for an access request
+         * @description The roles the caller can answer a request with, the smallest first: each
+         *     gives the access asked for, carries nothing beyond the caller's own
+         *     privileges, and is one the person who asked does not hold yet. The whole
+         *     list, at most 200.
+         */
+        get: operations["catalog_list_access_roles"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -19109,7 +19343,7 @@ export interface paths {
          * Search the catalogue
          * @description The assets the caller may see (entities and attributes they may read,
          *     and every other kind), best match first, with counts by kind, domain and
-         *     label. Needs `metadata.read`.
+         *     label. Needs `metadata.read` or the compliance area.
          */
         get: operations["catalog_search_assets"];
         put?: never;
@@ -19129,9 +19363,11 @@ export interface paths {
         };
         /**
          * One asset's page
-         * @description The asset with its domain, label, glossary terms, quality, profile,
-         *     lineage, usage, certification and history; a fact whose feature this
-         *     deployment lacks is null. Needs `metadata.read` and sight of the asset.
+         * @description The asset with its domain, attributes, glossary terms, quality, profile,
+         *     usage, certification, history and what uses it, named in the reader's
+         *     language. A fact that does not go with its kind, or whose feature this
+         *     deployment lacks, is null. Needs `metadata.read` or the
+         *     compliance area, and sight of the asset.
          */
         get: operations["catalog_get_asset"];
         put?: never;
@@ -19153,9 +19389,10 @@ export interface paths {
         put?: never;
         /**
          * Ask for access to an asset
-         * @description Records why the caller needs access (and the role, when they know it)
-         *     for the asset's owner to decide. One pending request per person and
-         *     asset. Needs `metadata.read`.
+         * @description Records why the caller needs access (and the role, when they know it) and
+         *     tells the people who look after the asset: the stewards of its data
+         *     domain, else its owners, else the compliance administrators. One pending
+         *     request per person and asset. Needs `metadata.read` or the compliance area.
          */
         post: operations["catalog_request_access"];
         delete?: never;
@@ -19180,8 +19417,8 @@ export interface paths {
         /**
          * Propose an asset's description
          * @description Sets the English and/or Arabic description of an asset the caller may
-         *     see; it is a draft until a builder approves it. Send the asset's
-         *     `row_version` in `If-Match`. Needs `metadata.read`.
+         *     see; it is a draft until it is approved. Send the asset's
+         *     `row_version` in `If-Match`. Needs `metadata.read` or the compliance area.
          */
         patch: operations["catalog_set_description"];
         trace?: never;
@@ -19197,51 +19434,10 @@ export interface paths {
         put?: never;
         /**
          * Approve an asset's description
-         * @description Marks a drafted description reviewed. Builders (administrators) only.
-         *     Send the asset's `row_version` in `If-Match`.
+         * @description Marks a drafted description reviewed. For administrators of the compliance
+         *     area. Send the asset's `row_version` in `If-Match`.
          */
         post: operations["catalog_approve_description"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/catalog/entities": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Entity catalogue
-         * @description Entity catalogue: the entities the caller may read. Needs `metadata.read`.
-         */
-        get: operations["catalog_list_entities"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/catalog/entities/{logicalname}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * One entity in the catalogue
-         * @description One entity in the catalogue, with the attributes the caller may read.
-         *     Needs `metadata.read` and read access to the entity.
-         */
-        get: operations["catalog_get_entity"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -19259,8 +19455,8 @@ export interface paths {
          * Export the catalogue
          * @description Every asset's metadata (names, descriptions, domain, label,
          *     certification; never record values) for a harvester such as Purview or
-         *     Collibra. Administrators only, and only while `catalog.export_enabled`
-         *     is on (404 otherwise).
+         *     Collibra. For administrators of the compliance area, and only while
+         *     `catalog.export_enabled` is on (404 otherwise).
          */
         get: operations["catalog_export"];
         put?: never;
@@ -19280,10 +19476,10 @@ export interface paths {
         };
         /**
          * The personal data map
-         * @description Every attribute labelled personal, financial or health that the caller
-         *     may see, with what reads it: stored queries and reports, flows,
-         *     dashboards and rules, from the metadata references (a reader of the
-         *     whole entity is marked so). Metadata only. Needs `metadata.read`.
+         * @description Every attribute about people that the caller may see (labelled personal,
+         *     financial or health, or classified so before there were labels), with
+         *     what uses it: queries, views, forms, flows, dashboards. Metadata only.
+         *     Needs `metadata.read` or the compliance area.
          */
         get: operations["catalog_personal_data_map"];
         put?: never;
@@ -20012,6 +20208,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/consents/grant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a consent
+         * @description Writes down that a person agreed to a purpose, on one channel or on all of them, with how that is
+         *     known. When it names a contact, lead or account, messages for the purpose may go to them from then
+         *     on. Written down later, it counts from the day it was given: a withdrawal since then stands.
+         *     Audited.
+         */
+        post: operations["grant_consent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/consents/preference-links": {
         parameters: {
             query?: never;
@@ -20024,7 +20243,7 @@ export interface paths {
         /**
          * Creates a preference link for one subject (E26-T1).
          * @description Whoever holds it can read and change that subject's marketing consent
-         *     for 180 days. Put it in the footer of what is sent to them.
+         *     for 180 days. Put its `url` in the footer of what is sent to them.
          */
         post: operations["create_link"];
         delete?: never;
@@ -20059,6 +20278,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/consents/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a person allows
+         * @description For one record and every purpose: whether messages may go out by email, SMS, WhatsApp, phone and
+         *     advertising today, by the rule every sender asks, and the changes that led there. An opt-out of
+         *     the company a contact belongs to counts for the contact.
+         */
+        get: operations["consent_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/consents/withdraw": {
         parameters: {
             query?: never;
@@ -20069,18 +20310,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * `POST /api/v1/consents/withdraw` — inserts the withdrawal row (D-428:
-         *     always append, never update the row that recorded the grant). Does not
-         *     require an existing `granted` row to exist first: the caller is
-         *     asserting "this subject's consent for this purpose is withdrawn as of
-         *     now," which is meaningful evidence to keep even if the platform never
-         *     recorded a prior grant (e.g. a subject withdrawing consent that was
-         *     captured somewhere the platform doesn't know about).
-         * @description Policy: no `{entity}` path segment for `RecordScoped<A>` to authorize
-         *     against (guidelines §7 / `attome_server::authz`'s own doc comment), so this
-         *     is bare `RecordScoped` (declaration only) plus the hand-written
-         *     `ctx.require("audit_consent", "create")` — the same shape
-         *     `attome-api::bulk::enqueue` uses for a verb the extractor cannot see.
+         * Withdraw a consent
+         * @description Writes down that a person no longer agrees to a purpose, on one channel or on all of them. Always a
+         *     record of its own: the one that kept the consent stays as it was (D-428). It needs no earlier
+         *     consent, since somebody may withdraw what they gave elsewhere. Audited.
          */
         post: operations["withdraw_consent"];
         delete?: never;
@@ -21262,7 +21495,8 @@ export interface paths {
         };
         /**
          * Open a signing link
-         * @description What the signer is asked to sign. No session; the link's signed token is the credential.
+         * @description What the signer is asked to sign, each document with a 15-minute download link. No session; the
+         *     link's signed token is the credential.
          */
         get: operations["get_esign_signer_view"];
         put?: never;
@@ -21719,11 +21953,12 @@ export interface paths {
         };
         /**
          * The steward inbox
-         * @description The work waiting on the caller as a data steward (L3-T3): open duplicates, open quality issues
-         *     and active legal holds on the entities of the domains they steward or deputise (or own or steward
-         *     under L3-T2's roles), oldest first. Read only; each item links to the screen that owns it. Only
-         *     entities whose every record the caller may read are listed, so no item names a record they cannot
-         *     read. A caller who stewards no domain sees none.
+         * @description The work waiting on the caller as a data steward (L3-T3): open duplicates, open quality issues and
+         *     requests for access that wait for an answer, on the entities of the domains they own or steward, or
+         *     deputise while no steward is at work, the first due first, then the active legal holds on them. Read
+         *     only; each item links to the screen that owns it. Only entities whose every record the caller may
+         *     read are listed, so no item names a record they cannot read. A caller who looks after no domain sees
+         *     none.
          */
         get: operations["get_steward_inbox"];
         put?: never;
@@ -22269,6 +22504,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ledger/revrec/changes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a contract change
+         * @description The amounts of every planned line before and after a contract change, as its preview has them, and
+         *     whether it was applied or discarded since.
+         */
+        get: operations["revrec_change_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ledger/revrec/changes/{id}/apply": {
         parameters: {
             query?: never;
@@ -22478,6 +22734,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/legal-holds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a legal hold notice
+         * @description What the signed-in custodian must keep, when they were told and whether they acknowledged it. Only
+         *     a custodian of the hold reads it.
+         */
+        get: operations["read_notice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/legal-holds/{id}/acknowledge": {
         parameters: {
             query?: never;
@@ -22551,8 +22828,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Compare lineage versions
-         * @description Compares the lineage graph at two versions.
+         * What changed in the lineage
+         * @description Lists what began and what stopped to use what between two moments.
          */
         get: operations["lineage_compare"];
         put?: never;
@@ -22951,8 +23228,9 @@ export interface paths {
         put?: never;
         /**
          * Preview an email as one contact or lead.
-         * @description Resolves each dynamic block for the person (their record and lists) and
-         *     renders the design, naming the variant each block chose.
+         * @description Resolves each dynamic block for the person (their record and lists),
+         *     renders the design with the person's values in it, and names the variant
+         *     each block chose.
          */
         post: operations["preview_marketing_email"];
         delete?: never;
@@ -23973,6 +24251,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/master/entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the master entities
+         * @description The entities whose records are built from several systems' versions, each with the systems that
+         *     have sent one: those the caller may read or acts on as a steward. Any signed-in user.
+         */
+        get: operations["master_entities_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/master/held": {
         parameters: {
             query?: never;
@@ -23985,7 +24284,7 @@ export interface paths {
          * @description Held contributions. Any signed-in user.
          *     Lists held contributions waiting for a steward.
          *
-         *     An administrator sees every master entity's; a steward sees only the
+         *     An administrator of the data model sees every master entity's; a steward sees only the
          *     entities of the data domains they own or steward.
          */
         get: operations["master_held_list"];
@@ -25006,7 +25305,8 @@ export interface paths {
          *     entity's records; a field the caller may not read is left out, and one
          *     it may not change, or sees only masked, is marked read-only. A section's
          *     lists of related records name the lookup each one follows; a list of
-         *     records the caller may not read is left out.
+         *     records the caller may not read is left out, and so are the columns and
+         *     totals of a list the caller may not read.
          */
         get: operations["form_plan"];
         put?: never;
@@ -25227,7 +25527,9 @@ export interface paths {
          * Names for ids
          * @description Names a list of records by their ids, each under the caller's own read
          *     access, and record types by their API names. A colleague's name is given to
-         *     every signed-in person.
+         *     every signed-in person. A row that gives access, such as a role given to a
+         *     person (`user_account_mm_role`), is named by both of its sides for whoever
+         *     looks after access or reads the audit trail.
          */
         post: operations["names"];
         delete?: never;
@@ -26639,7 +26941,8 @@ export interface paths {
         };
         /**
          * Open a payment link
-         * @description The hosted payment page's view of a link. No session; the token is the credential.
+         * @description The hosted payment page's view of a link: what there is to pay, or, for 30 days after it was used,
+         *     that it was paid. No session; the token is the credential.
          */
         get: operations["get_pay"];
         put?: never;
@@ -27541,9 +27844,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the stored queries shared with me
+         * List the stored queries I can run
          * @description A14-T2: every live stored query shared with one of the caller's roles or
-         *     teams, with the access the shares give and the parameters a run takes.
+         *     teams, with the access the shares give and the parameters a run takes. An
+         *     administrator also gets, to edit, every query with a QuerySpec that was
+         *     made on this deployment; the product's own figures are left out.
          */
         get: operations["list_shared_queries"];
         put?: never;
@@ -28833,7 +29138,14 @@ export interface paths {
          *     opportunity.
          */
         get: operations["get_sales_lines"];
-        put?: never;
+        /**
+         * Set all lines of a deal
+         * @description Writes the deal's lines as they are sent, in that order, with its price list and the discount on
+         *     the whole deal; a line that is not sent is removed. All of it is written or nothing, with the
+         *     deal's totals, amount and split amounts. Needs the deal's `If-Match` row version and update
+         *     rights on it. Audited.
+         */
+        put: operations["put_sales_lines"];
         /**
          * Add a line to a deal
          * @description Adds a product from the deal's price list; every line is repriced, and the deal's totals, amount
@@ -29136,6 +29448,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sales/products/{id}/price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Price a product for a customer
+         * @description The unit price a quote or order line for this product would get today: the customer's own price,
+         *     else the active price list's in the currency, with its quantity steps; and the VAT it is sold under.
+         *     Needs to read products, and the account when one is named.
+         */
+        get: operations["get_sales_product_price"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sales/quotes/{id}/guest-link": {
         parameters: {
             query?: never;
@@ -29210,10 +29544,10 @@ export interface paths {
         put?: never;
         /**
          * Prices a quote's lines.
-         * @description Prices every line through the account's prices and the active price
-         *     list in the quote's currency (with quantity breaks), then writes the
-         *     quote's totals. A product without a price refuses the whole reprice.
-         *     Send the quote's `row_version` in `If-Match`.
+         * @description Prices every line of a draft quote again through the account's prices and
+         *     the active price list in the quote's currency (with quantity breaks), and
+         *     writes the lines' amounts and the quote's totals. A product without a price
+         *     refuses the whole reprice. Send the quote's `row_version` in `If-Match`.
          */
         post: operations["post_sales_quote_reprice"];
         delete?: never;
@@ -31436,6 +31770,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webcrawl/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether sites can be crawled
+         * @description Whether this installation crawls at all, and how far one crawl goes.
+         */
+        get: operations["get_webcrawl_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webcrawl/targets": {
         parameters: {
             query?: never;
@@ -31445,13 +31799,16 @@ export interface paths {
         };
         /**
          * List crawl targets
-         * @description List crawl targets. Administrators only.
+         * @description The websites that are crawled, the newest first, each with how many of
+         *     its knowledge items wait for a decision.
          */
         get: operations["list_targets"];
         put?: never;
         /**
          * Add a crawl target
-         * @description Add a crawl target. Administrators only. Audited.
+         * @description Adds a website and starts its first crawl; an address that is there
+         *     already takes the settings given and is crawled again, unless a crawl of
+         *     it is on its way. Audited.
          */
         post: operations["create_target"];
         delete?: never;
@@ -31467,12 +31824,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * One crawl target
+         * @description A website that is crawled, as the list shows it.
+         */
+        get: operations["get_webcrawl_target"];
         put?: never;
         post?: never;
         /**
          * Delete a crawl target
-         * @description Delete a crawl target. Administrators only. Audited.
+         * @description Stops crawling a website. The knowledge items its pages became stay, and
+         *     are no longer kept up to date. Audited.
          */
         delete: operations["delete_target"];
         options?: never;
@@ -31482,7 +31844,8 @@ export interface paths {
          * @description Changes a source's settings; each one left out keeps its value. Send the
          *     source's `row_version` as `If-Match`. A knowledge manager may change
          *     everything but the intranet host and the credential, which stay with
-         *     administrators. Audited.
+         *     administrators. From then on the source works for the caller: its pages
+         *     become knowledge items with their rights. Audited.
          */
         patch: operations["patch_webcrawl_target"];
         trace?: never;
@@ -31509,6 +31872,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webcrawl/targets/{id}/changes/{page_id}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep an item as it is
+         * @description Decides a change to review for the item: its text stays, and it waits
+         *     again only when the site changes the page once more. Importing the page
+         *     again takes the site's text instead. Audited.
+         */
+        post: operations["keep_webcrawl_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webcrawl/targets/{id}/import": {
         parameters: {
             query?: never;
@@ -31521,8 +31906,7 @@ export interface paths {
         /**
          * Import crawled pages
          * @description Import crawled pages. A page imported before whose text changed on a
-         *     recrawl replaces its item's text as the next version (K6-T4).
-         *     Administrators only. Audited.
+         *     recrawl replaces its item's text as the next version (K6-T4). Audited.
          */
         post: operations["import_pages"];
         delete?: never;
@@ -31540,7 +31924,9 @@ export interface paths {
         };
         /**
          * A target's pages
-         * @description A target's pages. Administrators only.
+         * @description Every page the crawls of a website found, by their addresses: what it
+         *     calls itself, whether it could be read and why not, and the knowledge
+         *     item it became.
          */
         get: operations["list_webcrawl_target_pages"];
         put?: never;
@@ -31551,24 +31937,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/webcrawl/targets/{id}/pages/selection": {
+    "/api/v1/webcrawl/targets/{id}/pages/{page_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * A page's text
+         * @description What the crawler kept of one page, which is what goes into the knowledge
+         *     base, and how the knowledge item it became differs from it.
+         */
+        get: operations["get_webcrawl_page_text"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /**
-         * Select a target's pages
-         * @description Select a target's pages. Administrators only. Audited.
-         */
-        patch: operations["update_selection"];
+        patch?: never;
         trace?: never;
     };
     "/api/v1/webcrawl/targets/{id}/recrawl": {
@@ -31582,7 +31969,8 @@ export interface paths {
         put?: never;
         /**
          * Recrawl a target
-         * @description Recrawl a target. Administrators only. Audited.
+         * @description Reads a website again. One whose crawl is on its way is left to it.
+         *     Audited.
          */
         post: operations["recrawl_target"];
         delete?: never;
@@ -31921,8 +32309,8 @@ export interface paths {
         };
         /**
          * List workflow runs
-         * @description Runs newest first, optionally only one status or only the runs about one record, one-based pages.
-         *     Automation administrators only.
+         * @description Runs newest first, each with its flow, the record it started on and why it failed; optionally only
+         *     one status, one flow or the runs about one record; one-based pages. Automation administrators only.
          */
         get: operations["list_instances"];
         put?: never;
@@ -33041,6 +33429,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{entity}/imports/{id}/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The columns of an import's file
+         * @description Each column with a few of its values and the field it seems to fill, for
+         *     matching them (`PATCH .../imports/{id}`) before the rows are checked. A
+         *     column that names a sensitive field shows no values.
+         */
+        get: operations["import_columns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{entity}/imports/{id}/dry-run": {
         parameters: {
             query?: never;
@@ -33597,6 +34007,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{entity}/{id}/communications/{comm_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Discard a draft on a record
+         * @description Throws an email away that was only drafted on the record; nothing was sent. A message that went out stays. Needs update access to the entity's records. Audited.
+         */
+        delete: operations["discard_draft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{entity}/{id}/communications/{comm_id}/reply": {
         parameters: {
             query?: never;
@@ -33608,7 +34038,7 @@ export interface paths {
         put?: never;
         /**
          * Reply to a message on a record
-         * @description Reply to a message on a record. Needs update access to the entity's records. Audited.
+         * @description Answers an email, or a message between colleagues, in its thread. Needs update access to the entity's records. Audited.
          */
         post: operations["reply"];
         delete?: never;
@@ -34918,6 +35348,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{keyword}/api/v1/auth/oidc/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a portal's identity providers
+         * @description The providers people can sign in with instead of a password, by key and name, in the portal's
+         *     order; empty when there are none.
+         */
+        get: operations["portal_oidc_providers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{keyword}/api/v1/auth/oidc/{provider}/callback": {
         parameters: {
             query?: never;
@@ -35469,7 +35920,8 @@ export interface paths {
         };
         /**
          * List the entities a portal user can use
-         * @description The entities the caller's role has a grant on (at most 100). Needs the portal's current consent.
+         * @description The entities the caller's role has a grant on (at most 100), named in the reader's language. Needs the
+         *     portal's current consent.
          */
         get: operations["portal_metadata_index"];
         put?: never;
@@ -35489,8 +35941,8 @@ export interface paths {
         };
         /**
          * Describe an entity for a portal user
-         * @description What the caller's role may do on the entity and the fields it may read or write. Needs the
-         *     portal's current consent.
+         * @description What the caller's role may do on the entity and the fields it may read or write, named in the
+         *     reader's language. Needs the portal's current consent.
          */
         get: operations["portal_metadata_entity"];
         put?: never;
@@ -35511,8 +35963,10 @@ export interface paths {
         /**
          * List a portal's pages
          * @description The published pages for portal users (audience `portal` or `public`), at most 100, the
-         *     deployment's own first, for the portal app's navigation. Needs a portal session and the
-         *     portal's current consent.
+         *     deployment's own first, for the portal app's navigation. A page is left out when the person's role
+         *     may use nothing of what it shows. After them, `shop` for a member whose company may buy and
+         *     `community` for whoever may read the forum. A guest gets the `public` pages; a portal user needs
+         *     the portal's current consent.
          */
         get: operations["portal_pages"];
         put?: never;
@@ -35532,8 +35986,9 @@ export interface paths {
         };
         /**
          * Get a portal page
-         * @description A published page for portal users, by name, with a record page's entity by logical name. Needs a
-         *     portal session and the portal's current consent. A page for staff only is 404.
+         * @description A published page for portal users, by name, with a record page's entity by logical name. A guest
+         *     opens a page with the audience `public`; every other name is 401 to them, whether there is such a
+         *     page or not. A portal user needs the portal's current consent. A page for staff only is 404.
          */
         get: operations["portal_page"];
         put?: never;
@@ -35682,7 +36137,8 @@ export interface paths {
         /**
          * List records in a portal
          * @description The records of the entity inside the caller's role scope, one-based pages up to the portal's cap,
-         *     sorted by a filterable field; any other query key is an equality filter on a filterable field.
+         *     the newest first unless sorted by a filterable field; any other query key is an equality filter on
+         *     a filterable field.
          */
         get: operations["portal_list_records"];
         put?: never;
@@ -36024,8 +36480,8 @@ export interface paths {
         };
         /**
          * Shipping options
-         * @description F8-T7: the ways to ship an order of `total` to the address, cheapest first; cash on delivery adds each
-         *     option's `cod_fee`.
+         * @description F8-T7: the ways to ship an order of `total` to the address, cheapest first, each with the delivery, the
+         *     VAT and the total the order then comes to, paid online or in cash on delivery (which adds `cod_fee`).
          */
         get: operations["portal_shop_shipping"];
         put?: never;
@@ -36645,6 +37101,7 @@ export interface components {
             from_label: string;
             /** Format: uuid */
             from_ref: string;
+            part_of?: null | components["schemas"]["LineagePart"];
         };
         /** @description One test's result in a publish preview. */
         AffectedTestResult: {
@@ -38233,6 +38690,11 @@ export interface components {
              *     doc comment; never re-checked as a grant.
              */
             entities: unknown;
+            /**
+             * @description The app was made in the app designer and brings its own menu
+             *     (`GET /api/v1/model/navigation/{id}`); `entities` is then empty.
+             */
+            has_menu: boolean;
             icon: string;
             /** Format: uuid */
             id: string;
@@ -38757,7 +39219,7 @@ export interface components {
             weight_kg?: number | null;
         };
         /** @description A booking. */
-        BookRequest: {
+        BookRequest: components["schemas"]["ReaderOf"] & {
             /** @description The challenge answer, when the deployment uses one. */
             captcha_token?: string | null;
             email: string;
@@ -38859,6 +39321,7 @@ export interface components {
             from_label: string;
             /** Format: uuid */
             from_ref: string;
+            part_of?: null | components["schemas"]["LineagePart"];
         };
         BrokenWidgetRef: {
             /**
@@ -39693,6 +40156,20 @@ export interface components {
             /** Format: int32 */
             start_minute: number;
         };
+        /** @description A comment as read. */
+        CallComment: {
+            /** Format: double */
+            at_ms?: number | null;
+            /** Format: uuid */
+            author?: string | null;
+            body?: string | null;
+            /** Format: date-time */
+            created_at?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            parent_ref?: string | null;
+        };
         /** @description A call the dialer started. */
         CallHandle: {
             /**
@@ -39714,7 +40191,18 @@ export interface components {
             activity_id: string;
             /** Format: uuid */
             analysis_id: string;
+            /**
+             * @description In the order of the moments they are about. The call's owner and their
+             *     managers see all of them, anybody else their own.
+             */
+            comments: components["schemas"]["CallComment"][];
             findings: Record<string, never>[];
+            /** @description Whether the caller may confirm an answer: the managers of the call's owner. */
+            may_confirm: boolean;
+            /**
+             * @description `[{id, question_key, question, proposed_value, confirmed_value, row_version}]`;
+             *     `question` is its words, when the scorecard gives any.
+             */
             scorecard: Record<string, never>[];
             status?: string | null;
             /** @description Only for the call's owner and their managers. */
@@ -39930,6 +40418,7 @@ export interface components {
         CartLine: {
             line_total?: string | null;
             name?: string | null;
+            name_ar?: string | null;
             /** Format: uuid */
             product_id: string;
             quantity: string;
@@ -40083,33 +40572,49 @@ export interface components {
              */
             role_id?: string | null;
         };
+        /** @description A request for access as the people who decide it see it. */
+        CatalogAccessRequestItem: components["schemas"]["CatalogAccessRequest"] & {
+            asset: components["schemas"]["CatalogAssetSummary"];
+        };
+        /** @description A role that gives what a request for access asks for. */
+        CatalogAccessRole: {
+            description?: string | null;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description How many privileges it carries: whoever gets the role gets them all. */
+            privileges: number;
+        };
         /**
          * @description Everything known about one asset, each fact from the feature that owns
-         *     it; a fact whose feature this deployment lacks (its table is absent) is
-         *     `null`, not an error.
+         *     it; a fact that does not go with its kind, or whose feature this deployment
+         *     lacks (its table is absent), is `null`, not an error.
          */
         CatalogAssetPage: {
             asset: components["schemas"]["CatalogAssetSummary"];
-            /** @description Its certification, when certified. */
-            certification?: Record<string, never> | null;
-            /** @description The data domain (M15): id, name, description, steward. */
-            domain?: Record<string, never> | null;
-            /** @description The entity's latest metadata changes. */
-            history?: Record<string, never>[] | null;
-            label?: string | null;
-            /** @description What reads the entity (or the attribute): queries, flows, dashboards, rules. */
-            lineage?: Record<string, never>[] | null;
+            certification?: null | components["schemas"]["CatalogCertification"];
+            domain?: null | components["schemas"]["CatalogDomain"];
+            /** @description An entity's attributes the caller may read, in their own order. */
+            fields?: components["schemas"]["CatalogField"][] | null;
+            /** @description An entity's latest definition changes. */
+            history?: components["schemas"]["CatalogChange"][] | null;
+            /**
+             * @description What uses it, one row per definition: queries, views, forms, flows,
+             *     dashboards, metrics; at most 200. `null` for an agent tool.
+             */
+            lineage?: components["schemas"]["LineageUse"][] | null;
+            my_request?: null | components["schemas"]["CatalogAccessRequest"];
             /**
              * @description The latest completed profile of the entity (an attribute's own
-             *     column only, for an attribute).
+             *     column only, for an attribute), with the attributes the caller may
+             *     read the records of.
              */
             profile?: Record<string, never> | null;
-            /** @description The latest quality score per dimension of the asset's entity. */
-            quality?: Record<string, never>[] | null;
-            /** @description Glossary terms of the asset's entity. */
-            terms?: Record<string, never>[] | null;
-            /** @description The entity's nightly usage numbers. */
-            usage?: Record<string, never> | null;
+            /** @description An entity's latest quality score per dimension. */
+            quality?: components["schemas"]["CatalogQuality"][] | null;
+            /** @description The glossary terms about the entity, or about the attribute. */
+            terms?: components["schemas"]["CatalogTerm"][] | null;
+            usage?: null | components["schemas"]["CatalogUsage"];
         };
         /** @description A page of assets with the facet counts. */
         CatalogAssetSearch: components["schemas"]["PaginatedResponse_CatalogAssetSummary"] & {
@@ -40120,8 +40625,8 @@ export interface components {
             description_ar?: string | null;
             description_en?: string | null;
             /**
-             * @description `missing`, `draft` (proposed, by a person or an agent) or `reviewed`
-             *     (approved by a builder).
+             * @description `missing`, `draft` (the metadata's own, or proposed by a person or an
+             *     agent) or `reviewed` (approved).
              */
             description_status: string;
             /** Format: uuid */
@@ -40133,9 +40638,19 @@ export interface components {
              *     `dashboard`, `metric`, `flow` or `agent_tool`.
              */
             kind: string;
+            /**
+             * @description How sensitive its values are: `public`, `personal`, `financial`,
+             *     `health` or `secret`; none for ordinary ones.
+             */
             label?: string | null;
             name_ar?: string | null;
             name_en?: string | null;
+            /**
+             * @description Its key in the lineage graph; none for an agent tool, which has no
+             *     place there.
+             */
+            node?: string | null;
+            /** @description The entity an attribute, a view, a query or a metric is about. */
             parent_ref?: string | null;
             /** @description The asset's own reference: a logical name, `entity.field` or an id. */
             ref: string;
@@ -40144,32 +40659,32 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description An asset's certification. */
+        CatalogCertification: {
+            /** Format: date-time */
+            certified_at: string;
+            /** Format: uuid */
+            certified_by?: string | null;
+            status: string;
+        };
+        /** @description One change of an entity's definition. */
+        CatalogChange: {
+            change_kind: string;
+            /** Format: date-time */
+            created_at: string;
+        };
         /** @description A description edit. */
         CatalogDescriptionBody: {
             description_ar?: string | null;
             description_en?: string | null;
         };
-        CatalogEntityDetail: {
-            category?: string | null;
-            /** Format: uuid */
-            domain_ref?: string | null;
-            fields: components["schemas"]["CatalogFieldSummary"][];
-            glossary_terms: components["schemas"]["CatalogGlossaryTerm"][];
+        /** @description The data domain an asset belongs to (M15). */
+        CatalogDomain: {
+            description?: string | null;
             /** Format: uuid */
             id: string;
-            lineage: components["schemas"]["CatalogLineageEntry"][];
-            logicalname: string;
-            name?: string | null;
-            usage?: null | components["schemas"]["CatalogUsage"];
-        };
-        CatalogEntitySummary: {
-            category?: string | null;
-            /** Format: uuid */
-            domain_ref?: string | null;
-            /** Format: uuid */
-            id: string;
-            logicalname: string;
-            name?: string | null;
+            name: string;
+            stewards: string[];
         };
         /** @description One asset as the export lists it: metadata only, never record values. */
         CatalogExportAsset: {
@@ -40191,43 +40706,39 @@ export interface components {
         CatalogFacet: {
             /** Format: int64 */
             count: number;
+            /** @description What a data domain is called; a kind or a label needs no name. */
+            name?: string | null;
             value: string;
         };
-        /** @description Counts by kind, domain and label over the visible assets the query matches. */
+        /**
+         * @description Counts by kind, domain and label over the visible assets: what choosing a
+         *     value would give, with the words and the other two choices as they are.
+         */
         CatalogFacets: {
             domain: components["schemas"]["CatalogFacet"][];
             kind: components["schemas"]["CatalogFacet"][];
             label: components["schemas"]["CatalogFacet"][];
         };
-        CatalogFieldSummary: {
-            data_classification: string;
-            display_name: string;
+        /** @description One attribute of an entity, as the entity's page lists it. */
+        CatalogField: {
+            /**
+             * Format: uuid
+             * @description Its own asset, to open or to ask for access to.
+             */
+            asset_id?: string | null;
+            /** @description Empty for a hidden one. */
             field_type: string;
             /**
-             * @description L4-T3: listed by name only because the caller may not read it (only
-             *     when the deployment shows hidden attributes; ask for access).
+             * @description The caller may not read it: it is here by its name only, and only where
+             *     the deployment shows what is hidden (`catalog.show_hidden_existence`).
              */
             hidden: boolean;
             is_required: boolean;
+            /** @description How sensitive its values are; none for ordinary ones. */
+            label?: string | null;
             logicalname: string;
-        };
-        CatalogGlossaryTerm: {
-            definition: string;
-            /** Format: uuid */
-            id: string;
-            status: string;
-            term: string;
-        };
-        CatalogLineageEntry: {
-            /** Format: date-time */
-            created_at: string;
-            /** @description `"query" | "workflow" | "dashboard" | "rule"` — see migration `0356`. */
-            from_kind: string;
-            from_label: string;
-            /** Format: uuid */
-            from_ref: string;
-            /** @description `None` for an entity-level reference (0356's empty-string sentinel). */
-            to_attribute?: string | null;
+            /** @description In the reader's language. */
+            name: string;
         };
         /** @description One offering in the catalog. */
         CatalogOffering: {
@@ -40242,18 +40753,41 @@ export interface components {
             name: string;
             requires_approval: boolean;
         };
+        /** @description An entity's latest quality score in one dimension. */
+        CatalogQuality: {
+            /** Format: date-time */
+            computed_at: string;
+            dimension: string;
+            period: string;
+            /**
+             * Format: double
+             * @description 0 to 100.
+             */
+            score: number;
+        };
+        /** @description A glossary term about an entity or an attribute. */
+        CatalogTerm: {
+            definition?: string | null;
+            /** Format: uuid */
+            id: string;
+            status?: string | null;
+            term?: string | null;
+        };
+        /** @description An entity's nightly usage numbers. */
         CatalogUsage: {
             /** Format: date-time */
             computed_at: string;
             /** Format: date-time */
             last_write_at?: string | null;
-            /** @description L4-T5: readers by kind (`query`, `workflow`, `dashboard`, `rule`). */
-            readers: Record<string, never>;
+            /** @description L4-T5: how many definitions of each kind use it. */
+            readers: {
+                [key: string]: number;
+            };
             /** Format: int64 */
             record_count: number;
             /** Format: int64 */
             search_impressions_30d: number;
-            /** @description L4-T5: no write in 90 days, no search in 30 and no reader. */
+            /** @description L4-T5: no write in 90 days, no search in 30 and nothing uses it. */
             unused: boolean;
         };
         /** @description One version in the private catalogue. */
@@ -40348,21 +40882,48 @@ export interface components {
             new_total: string;
         };
         /**
-         * @description One row of the unified feed. `reference` is always the id of the actual
-         *     source record (not this feed's own bookkeeping), so a caller can follow up
-         *     against that source's own admin surface.
+         * @description One row of the unified feed, in parts a client can put into its reader's
+         *     words. `reference` is always the id of the actual source record (not this
+         *     feed's own bookkeeping), so a caller can follow up against that source's
+         *     own admin surface.
          */
         ChangeFeedEntry: {
             /**
-             * @description Best-effort — `None` when the source records no actor at all (see the
-             *     module doc's per-source notes), never fabricated.
+             * @description `upsert` or `delete` (metadata), `applied` (changeset), `published`,
+             *     or, from the audit trail, the event's name, else its operation.
              */
-            actor?: string | null;
-            description: string;
+            action: string;
+            /**
+             * Format: uuid
+             * @description Who did it; none when the source records no person (see the module
+             *     doc's per-source notes), never fabricated.
+             */
+            actor_id?: string | null;
+            /**
+             * Format: int32
+             * @description How many changes a changeset made.
+             */
+            changes?: number | null;
+            /**
+             * @description The entity `reference` is a record of, for a security grant or an AI
+             *     model.
+             */
+            entity?: string | null;
             kind: components["schemas"]["ChangeKind"];
+            /**
+             * @description What changed, by its own name: the logical name of an entity, the
+             *     title of a changeset or a page, the name of a query, a workflow or a
+             *     dashboard, the key of a setting.
+             */
+            name?: string | null;
             /** Format: date-time */
             occurred_at: string;
             reference: string;
+            /**
+             * Format: int64
+             * @description The version that was published.
+             */
+            version?: number | null;
         };
         /** @description A knowledge item a recrawl changed under its editor, waiting for review. */
         ChangeItem: {
@@ -40382,7 +40943,7 @@ export interface components {
          *     entry's own `kind` field) is this variant's snake_case name.
          * @enum {string}
          */
-        ChangeKind: "metadata" | "changeset" | "query" | "workflow" | "dashboard" | "content" | "license" | "security" | "ai" | "settings";
+        ChangeKind: "metadata" | "changeset" | "query" | "workflow" | "dashboard" | "content" | "modules" | "security" | "ai" | "settings";
         /** @description Q7-T3: the body of `POST /api/v1/auth/password`. */
         ChangePasswordBody: {
             current_password: string;
@@ -40641,6 +41202,25 @@ export interface components {
             status: string;
             title: string;
         };
+        /** @description Whether messages for one purpose may go out on one channel. */
+        ChannelConsent: {
+            /** @description Null when nobody ever said yes or no. */
+            allowed?: boolean | null;
+            /**
+             * @description The company this person belongs to opted out, which counts for
+             *     everybody there whatever they said themselves.
+             */
+            by_company: boolean;
+            /** @description `email`, `sms`, `whatsapp`, `phone` or `ads`. */
+            channel: string;
+            /**
+             * Format: date-time
+             * @description When that was said.
+             */
+            since?: string | null;
+            /** @description How it is known: `staff`, `web_form`, `sms_stop`, …. */
+            source?: string | null;
+        };
         ChannelPollResponse: {
             handed_off: boolean;
             messages: components["schemas"]["ChatMessageOut"][];
@@ -40746,7 +41326,7 @@ export interface components {
             needs_approval: boolean;
             /** Format: uuid */
             order_id: string;
-            /** @description What the order comes to after offers. */
+            /** @description What the order comes to after offers, with VAT. */
             total: string;
         };
         /** @description One checklist item. */
@@ -40900,15 +41480,6 @@ export interface components {
             personal: number;
             /** Format: int64 */
             sensitive_special_category: number;
-        };
-        /** @description What needs tidying in the graph. */
-        Cleanup: {
-            /** @description Definitions that, through other definitions, depend on themselves. */
-            cycles: string[][];
-            /** @description Edges to an entity or attribute that no longer exists. */
-            dangling: components["schemas"]["LineageGraphEdge"][];
-            /** @description Active attributes no definition uses, as `entity.attribute`. */
-            unused_attributes: string[];
         };
         /** @description One record in a rule's clean-up queue. */
         CleanupItem: {
@@ -41086,6 +41657,13 @@ export interface components {
             ids: string[];
             /** @description Child records the caller cannot read, left behind. */
             skipped: number;
+        };
+        /** @description `POST …/close`. */
+        CloseBody: {
+            /** @description `fulfilled` (it was answered) or `rejected` (it is turned down). */
+            outcome: string;
+            /** @description What was done, or why the request is turned down. */
+            resolution: string;
         };
         /** @description What posting did. */
         ClosePosted: {
@@ -41503,16 +42081,6 @@ export interface components {
             /** Format: uuid */
             scenario_id: string;
         };
-        /** @description The edges added and removed between two versions. */
-        Comparison: {
-            added: components["schemas"]["LineageGraphEdge"][];
-            /** Format: int64 */
-            from: number;
-            removed: components["schemas"]["LineageGraphEdge"][];
-            /** Format: int64 */
-            to: number;
-            truncated: boolean;
-        };
         /** @description The whole report: every group matching the filter, plus when it was run. */
         ComparisonReport: {
             /** Format: date-time */
@@ -41665,6 +42233,14 @@ export interface components {
              */
             channel: string;
             /**
+             * Format: uuid
+             * @description The draft on this record the email was written from. It is taken
+             *     away when the email goes out, which joins the thread of the message
+             *     the draft answers; one that is no longer there is refused, so a
+             *     draft goes out once.
+             */
+            draft?: string | null;
+            /**
              * @description Recipient `user_account` ids. Required, non-empty, for
              *     `channel=internal`; ignored otherwise.
              */
@@ -41751,8 +42327,7 @@ export interface components {
             force?: boolean;
             /**
              * Format: date
-             * @description Defaults to the metric's current period (today's day/week/month/
-             *     quarter/year boundary, UTC).
+             * @description Any day of the period; the current period when left out.
              */
             period_start?: string | null;
         };
@@ -42008,6 +42583,29 @@ export interface components {
             privacy_version?: string | null;
             terms_version?: string | null;
         };
+        /** @description One change, as the ledger keeps it. */
+        ConsentChangeRow: {
+            /** @description `any`: every channel. */
+            channel: string;
+            /**
+             * Format: uuid
+             * @description The consent record with the evidence, when there is one.
+             */
+            consent_id?: string | null;
+            /** @description Given; false when withdrawn. */
+            granted: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            occurred_at: string;
+            purpose_key: string;
+            /**
+             * Format: uuid
+             * @description The user who wrote it down, when somebody did.
+             */
+            recorded_by?: string | null;
+            source: string;
+        };
         ConsentRow: {
             /** Format: uuid */
             id: string;
@@ -42022,6 +42620,17 @@ export interface components {
             accepted: boolean;
             privacy_version?: string | null;
             terms_version?: string | null;
+        };
+        /** @description What somebody allows today and how it came about. */
+        ConsentStatus: {
+            /** @description The newest changes first, at most 50. */
+            history: components["schemas"]["ConsentChangeRow"][];
+            /**
+             * Format: int64
+             * @description How many changes there are in all.
+             */
+            history_total: number;
+            purposes: components["schemas"]["PurposeConsent"][];
         };
         /** @description Who receives the shipment. */
         Consignee: {
@@ -42343,6 +42952,27 @@ export interface components {
         };
         CrawlImportBody: {
             page_ids: string[];
+            /**
+             * @description Publishes their items, so that search and agents find them; otherwise
+             *     new items are drafts. An automatic source always publishes.
+             */
+            publish?: boolean;
+        };
+        /** @description Whether this installation crawls at all, and how far one crawl goes. */
+        CrawlStatus: {
+            /** @description `webcrawl.enabled`: sites can be added and crawled. */
+            enabled: boolean;
+            /**
+             * Format: int32
+             * @description How many levels a new site is read when none are chosen
+             *     (`webcrawl.max_depth`).
+             */
+            max_depth: number;
+            /**
+             * Format: int32
+             * @description The most pages one crawl reads (`webcrawl.max_pages`).
+             */
+            max_pages: number;
         };
         CreateAccessReviewBody: {
             /** Format: date-time */
@@ -42496,12 +43126,13 @@ export interface components {
             name: string;
         };
         CreateDomainBody: {
-            /** Format: uuid */
-            deputy_ref?: string | null;
             description?: string | null;
             name: string;
-            /** Format: uuid */
-            steward_ref?: string | null;
+            /**
+             * Format: uuid
+             * @description The domain this one is a sub-domain of.
+             */
+            parent_ref?: string | null;
         };
         CreateDsrRequestBody: {
             request_type: string;
@@ -42748,9 +43379,15 @@ export interface components {
              * @description Defaults to the caller when omitted.
              */
             owner?: string | null;
+            /** @description `csv`, `json` or `connector` (another system). */
             source_kind: string;
+            /** @description For a `connector` project, the integration system it reads. */
             source_ref?: string | null;
-            target_entity: string;
+            /**
+             * @description The entity a file goes into. A `connector` project has none: its model
+             *     mapping names one for each of the source's.
+             */
+            target_entity?: string | null;
         };
         CreateRecordShareBody: {
             capability: string;
@@ -42983,7 +43620,6 @@ export interface components {
         };
         CreateTargetBody: {
             allow_host?: string | null;
-            audience?: string | null;
             credential_ref?: string | null;
             exclude_patterns?: string | null;
             import_mode?: string | null;
@@ -43192,7 +43828,8 @@ export interface components {
             quantity: number;
         };
         CreditNoteRequest: {
-            lines: components["schemas"]["CreditLine"][];
+            /** @description The lines to credit; without any, everything still uncredited. */
+            lines?: components["schemas"]["CreditLine"][];
             reason: string;
         };
         /** @description P7-T7: a money measure's currency. */
@@ -43269,15 +43906,41 @@ export interface components {
         CursorPage_ChangeFeedEntry: {
             items: {
                 /**
-                 * @description Best-effort — `None` when the source records no actor at all (see the
-                 *     module doc's per-source notes), never fabricated.
+                 * @description `upsert` or `delete` (metadata), `applied` (changeset), `published`,
+                 *     or, from the audit trail, the event's name, else its operation.
                  */
-                actor?: string | null;
-                description: string;
+                action: string;
+                /**
+                 * Format: uuid
+                 * @description Who did it; none when the source records no person (see the module
+                 *     doc's per-source notes), never fabricated.
+                 */
+                actor_id?: string | null;
+                /**
+                 * Format: int32
+                 * @description How many changes a changeset made.
+                 */
+                changes?: number | null;
+                /**
+                 * @description The entity `reference` is a record of, for a security grant or an AI
+                 *     model.
+                 */
+                entity?: string | null;
                 kind: components["schemas"]["ChangeKind"];
+                /**
+                 * @description What changed, by its own name: the logical name of an entity, the
+                 *     title of a changeset or a page, the name of a query, a workflow or a
+                 *     dashboard, the key of a setting.
+                 */
+                name?: string | null;
                 /** Format: date-time */
                 occurred_at: string;
                 reference: string;
+                /**
+                 * Format: int64
+                 * @description The version that was published.
+                 */
+                version?: number | null;
             }[];
             /**
              * @description Opaque and signed: send it back verbatim as `cursor` for the next
@@ -43944,15 +44607,22 @@ export interface components {
         DataDomainDef: {
             description?: string | null;
             name: string;
+            /** @description The name of the domain it is a sub-domain of. */
+            parent?: string | null;
         };
         DataDomainSummary: {
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
             created_by?: string | null;
-            /** Format: uuid */
-            deputy_ref?: string | null;
             description?: string | null;
+            /**
+             * Format: int64
+             * @description How many live entities are in it.
+             */
+            entities: number;
+            /** @description Changes to its entities wait for its owners' or stewards' approval. */
+            governed_change: boolean;
             /** Format: uuid */
             id: string;
             name: string;
@@ -43961,6 +44631,8 @@ export interface components {
              *     `platform | product | project | customer`.
              */
             owner_layer: string;
+            /** @description Who answers for it (the `owner` role). */
+            owners: string[];
             /**
              * Format: uuid
              * @description L3-T1: the domain this one is a sub-domain of, if any.
@@ -43968,8 +44640,8 @@ export interface components {
             parent_ref?: string | null;
             /** Format: int64 */
             row_version: number;
-            /** Format: uuid */
-            steward_ref?: string | null;
+            /** @description Who does the work in it (the `steward` role). */
+            stewards: string[];
             /** Format: date-time */
             updated_at: string;
         };
@@ -44228,8 +44900,8 @@ export interface components {
             /** Format: date-time */
             run_at: string;
             /**
-             * @description The externally-tagged `EngineJob` variant name (e.g.
-             *     `"BulkEntityOperation"`) — never the payload itself.
+             * @description The job's name (`"BulkEntityOperation"`, `"calendar_sync"`), never
+             *     the payload itself.
              */
             variant: string;
         };
@@ -44279,7 +44951,8 @@ export interface components {
             vat_category?: string | null;
         };
         DebitNoteRequest: {
-            lines: components["schemas"]["DebitLine"][];
+            /** @description The charges; without any, the draft is empty and waits for them. */
+            lines?: components["schemas"]["DebitLine"][];
             reason: string;
         };
         DecideAccessReviewItemBody: {
@@ -44928,11 +45601,17 @@ export interface components {
         DescribeBody: {
             /**
              * @description The integration system that is the source; its `config.migration`
-             *     names the source's kind.
+             *     names the source's kind. The project's own when left out.
              */
-            system: string;
+            system?: string | null;
         };
         DescribeQueryBody: {
+            /**
+             * Format: uuid
+             * @description The entity the query is for, as in the body that saves it: a plain list
+             *     of its own fields may read its sensitive ones.
+             */
+            entity_logical_name?: string | null;
             sql_query: string;
         };
         DescribedColumn: {
@@ -45460,8 +46139,17 @@ export interface components {
             subject_reference: string;
         };
         DomainEntitySummary: {
+            /** Format: uuid */
+            id: string;
+            /** @description Whether its records are built from several systems' versions. */
+            is_master: boolean;
             logicalname?: string | null;
             name?: string | null;
+            /**
+             * Format: int64
+             * @description How many of its attributes hold personal or special-category data.
+             */
+            personal_attributes: number;
         };
         DomainLegalHold: {
             entity_logicalname: string;
@@ -45498,8 +46186,6 @@ export interface components {
         DomainReport: {
             classification_breakdown: components["schemas"]["ClassificationBreakdown"];
             /** Format: uuid */
-            deputy_ref?: string | null;
-            /** Format: uuid */
             domain_id: string;
             domain_name: string;
             /**
@@ -45512,25 +46198,7 @@ export interface components {
              */
             dsr_requests: components["schemas"]["DomainDsrRequest"][];
             entities: components["schemas"]["DomainEntitySummary"][];
-            /**
-             * Format: date-time
-             * @description Best-effort proxy: this domain row's own `updated_at` (the last time
-             *     its steward/deputy/membership assignment was edited through this
-             *     admin surface), not a genuine review-cadence tracker — this platform
-             *     has no M03 access-review workflow yet to record an actual review
-             *     event against.
-             */
-            last_review_date?: string | null;
             legal_holds: components["schemas"]["DomainLegalHold"][];
-            /**
-             * @description Always empty today — M13 (duplicate queues) and M14 (quality issues),
-             *     the plan's named sources of "open issues", are not built yet. Kept as
-             *     its own field (rather than omitted) so a future session wires a real
-             *     source in without a breaking response-shape change.
-             */
-            open_issues: unknown[];
-            /** Format: uuid */
-            steward_ref?: string | null;
         };
         /**
          * @description Whose completions to list.
@@ -45694,14 +46362,56 @@ export interface components {
             requested_count: number;
             will_require_approval: boolean;
         };
+        /** @description What answering a request did with one record type. */
+        DsrOutcome: {
+            /**
+             * @description The record type; or `memory` (what the assistant remembered), or the
+             *     name of another list about the person, such as `webportal_consent`.
+             */
+            entity_logicalname: string;
+            /** @description `…/files/{entity_logicalname}` holds the copy. */
+            file: boolean;
+            /**
+             * Format: int64
+             * @description Records copied, erased or restricted.
+             */
+            records: number;
+            /**
+             * Format: int64
+             * @description Left out because a legal hold keeps them.
+             */
+            withheld: number;
+        };
+        /** @description A request with everything needed to answer it. */
+        DsrRequestDetail: components["schemas"]["DsrRequestSummary"] & {
+            /**
+             * Format: uuid
+             * @description The approval an erasure is waiting for.
+             */
+            approval_request_id?: string | null;
+            /**
+             * @description Where copies are stored, when that is outside the region this
+             *     deployment keeps its data in (`deployment.data_region`).
+             */
+            copies_leave_region?: string | null;
+            /**
+             * Format: date-time
+             * @description When a restriction was lifted again; null while it holds.
+             */
+            lifted_at?: string | null;
+            /** @description Once it is answered: what was done. */
+            outcome: components["schemas"]["DsrOutcome"][];
+            /** @description While the request is open: where the person's data was found. */
+            places: components["schemas"]["SubjectPlace"][];
+        };
         DsrRequestSummary: {
+            /** @description The matter of the legal hold that blocks an erasure. */
             block_reason?: string | null;
             /**
              * Format: date-time
              * @description R1-T1: when the request must be answered by.
              */
             due_at?: string | null;
-            evidence_ref?: string | null;
             /** Format: date-time */
             fulfilled_at?: string | null;
             /** Format: uuid */
@@ -45713,8 +46423,15 @@ export interface components {
             requested_at: string;
             /** Format: uuid */
             requested_by: string;
-            /** @description A rectification's outcome: what was corrected, or why not. */
+            /**
+             * @description What was done, or why the request was turned down, as it was written
+             *     on closing it.
+             */
             resolution?: string | null;
+            /**
+             * @description `pending`, `blocked` (a legal hold keeps a record it would erase; it
+             *     can be tried again once the hold is released), `fulfilled` or `rejected`.
+             */
             status: string;
             subject_reference: string;
         };
@@ -46021,7 +46738,7 @@ export interface components {
             entity: string;
             /**
              * Format: int64
-             * @description Rows refused by validation.
+             * @description Rows that were refused, or not written because their import stopped.
              */
             invalid: number;
             /**
@@ -46029,12 +46746,19 @@ export interface components {
              * @description Created records still live.
              */
             live: number;
+            /** @description The imports they are in (at most 20). */
+            refused_in: components["schemas"]["RefusedImport"][];
             samples: components["schemas"]["SampleCompare"][];
             /**
              * Format: int64
              * @description Rows the source sent.
              */
             sent: number;
+            /**
+             * Format: int64
+             * @description Imports that have not finished; what follows still grows.
+             */
+            unfinished: number;
             /** Format: int64 */
             updated: number;
         };
@@ -48144,12 +48868,27 @@ export interface components {
         };
         /** @description A list of the records that point at the one on the form. */
         FormPlanRelated: {
+            /**
+             * @description Its records are typed in the form and saved with it. Absent when they
+             *     are not, or when the caller may not add and change them.
+             */
+            editable?: boolean;
             /** @description The listed records' entity, by its logical name. */
             entity: string;
+            /**
+             * @description The attributes of its records it shows, in order, by logical name;
+             *     absent for the columns their entity's list has.
+             */
+            fields?: string[];
             /** @description What the list is called; absent when it is called what the entity is. */
             label?: string | null;
             /** @description What it is called in Arabic; absent when `label` serves both. */
             label_ar?: string | null;
+            /**
+             * @description The attributes of the form's own record shown under it, by logical
+             *     name, the last one its sum.
+             */
+            totals?: string[];
             /** @description The lookup of that entity that holds the form's record. */
             via: string;
         };
@@ -48160,6 +48899,8 @@ export interface components {
              */
             columns: number;
             fields: components["schemas"]["FormPlanField"][];
+            /** @description Its name alone shows until somebody opens it. Absent when it does not. */
+            folded?: boolean;
             label: string;
             /** @description What it is called in Arabic; absent when `label` serves both. */
             label_ar?: string | null;
@@ -48199,6 +48940,21 @@ export interface components {
             payload: Record<string, never>;
             /** @description `agent` or `customer`. */
             sender: string;
+        };
+        /** @description Times that can be booked, and how far they reach. */
+        FreeTimes: {
+            /**
+             * Format: date-time
+             * @description The page takes no meeting that ends after this.
+             */
+            bookable_until: string;
+            /**
+             * Format: date-time
+             * @description Every free time before this one is in `slots`; ask with `from` at it
+             *     for those after it.
+             */
+            complete_until: string;
+            slots: components["schemas"]["Slot"][];
         };
         /** @description One kind's freshness. */
         Freshness: {
@@ -48497,10 +49253,12 @@ export interface components {
             user_id: string;
         };
         GovernanceUpdatePolicyBody: {
+            /** @description An empty text takes the Arabic text away. */
             body_ar?: string | null;
             body_en?: string | null;
             /** @description Replaces the links when given. */
             enforcements?: components["schemas"]["Enforcement"][] | null;
+            /** @description An empty text takes the Arabic name away. */
             name_ar?: string | null;
             name_en?: string | null;
             /** Format: int64 */
@@ -48591,15 +49349,6 @@ export interface components {
             /** @description The fields a lookup must match, all of them; empty for none. */
             lookup_fields: string[];
             public: boolean;
-        };
-        /** @description A walk's result. */
-        Graph: {
-            edges: components["schemas"]["LineageGraphEdge"][];
-            /** @description Nodes the caller may not see, counted only. */
-            hidden: number;
-            nodes: components["schemas"]["Node"][];
-            /** @description The walk stopped at [`MAX_NODES`]. */
-            truncated: boolean;
         };
         GraphEdge: {
             /**
@@ -48713,9 +49462,12 @@ export interface components {
         };
         /** @description The order a guest placed. */
         GuestOrder: {
+            currency?: string | null;
             discount_total: string;
             /** Format: uuid */
             order_id: string;
+            /** @description What the buyer quotes when asking about it, where orders are numbered. */
+            order_number?: string | null;
             /** @description Where to pay, unless cash on delivery (or no link could be made). */
             payment_url?: string | null;
             shipping: string;
@@ -49275,6 +50027,29 @@ export interface components {
             job_id: string;
             status: string;
         };
+        /** @description One column of the file. */
+        ImportColumn: {
+            /** @description The column names a sensitive field, so its values are not shown. */
+            masked: boolean;
+            /**
+             * @description Its heading, which a mapping names as `source`. A column without one
+             *     is `column_<n>`; a repeated heading gets its column's number.
+             */
+            name: string;
+            /** @description A few of its values. */
+            samples: string[];
+            /**
+             * @description What it seems to fill: a field's logical name, or `id` or
+             *     `row_version` for the record a row updates and its version.
+             */
+            suggested?: string | null;
+        };
+        /** @description The columns of an import's file, in the file's order. */
+        ImportColumns: {
+            columns: components["schemas"]["ImportColumn"][];
+            /** Format: uuid */
+            job_id: string;
+        };
         /** @description An upload's answer. */
         ImportCreated: {
             /** @description The same file was imported before: this is that job. */
@@ -49309,10 +50084,14 @@ export interface components {
             all_or_nothing?: boolean;
             /** @description Stop after validation. */
             dry_run?: boolean;
+            /**
+             * @description A CSV file's text encoding, such as `windows-1252`; detected when left
+             *     out. A byte-order mark in the file decides over it.
+             */
             encoding?: string | null;
             /**
              * @description `attome_records::import_validate::ImportMapping`: `columns`,
-             *     `lookups`, `create_missing`.
+             *     `lookups`, `ignore_missing_links`.
              */
             mapping?: Record<string, never> | null;
             match_columns?: string[];
@@ -49320,6 +50099,7 @@ export interface components {
             match_mode?: string | null;
             /** @description Make the job a recurring import's template (A23-T7). */
             schedule?: Record<string, never> | null;
+            /** @description The sheet of an XLSX file; the first when left out. */
             sheet?: string | null;
             /**
              * Format: uuid
@@ -49327,6 +50107,11 @@ export interface components {
              *     `attome_row` names the row it fixes.
              */
             source_job_id?: string | null;
+            /**
+             * @description Stop once the file is read, so that its columns can be matched to
+             *     fields first (`GET .../columns`, then `PATCH` and `POST .../dry-run`).
+             */
+            stage_only?: boolean;
             /** @description Run workflow triggers and notifications for the imported rows. */
             triggers_on?: boolean;
         };
@@ -49401,7 +50186,7 @@ export interface components {
             /**
              * Format: int64
              * @description K6-T4: imported pages whose changed text replaced their item's, as
-             *     its next version.
+             *     its next version, or whose item was published.
              */
             updated_count: number;
         };
@@ -49487,16 +50272,18 @@ export interface components {
         /** @description One item in the inbox. */
         InboxItem: {
             /**
-             * @description The duplicate's score, the issue's dimension and detail, or the
-             *     hold's matter reference.
+             * @description The duplicate's score (0 to 1), the issue's dimension, why access is
+             *     asked for, or the hold's matter reference.
              */
             detail: string;
             /**
              * Format: date-time
-             * @description When it was detected or placed; the inbox is oldest first.
+             * @description When it should be dealt with; none for a hold.
              */
-            due_at: string;
+            due_at?: string | null;
             entity: string;
+            /** @description The attribute a quality issue or a request for access is about. */
+            field?: string | null;
             /**
              * Format: uuid
              * @description The item's id in its own feature.
@@ -49506,15 +50293,21 @@ export interface components {
             link: string;
             /**
              * Format: uuid
-             * @description The record it is about; none for a hold on a whole entity.
+             * @description The record it is about; none for a request for access, or a hold on a
+             *     whole entity.
              */
             record_id?: string | null;
             /**
              * Format: uuid
-             * @description The other record of a duplicate pair or a quality issue, if any.
+             * @description The other record of a duplicate pair, if any.
              */
             related_id?: string | null;
-            /** @description `duplicate`, `quality_issue` or `legal_hold`. */
+            /**
+             * Format: date-time
+             * @description When it was found or asked for, or the hold placed.
+             */
+            since: string;
+            /** @description `duplicate`, `quality_issue`, `access_request` or `legal_hold`. */
             source: string;
         };
         /** @description One shared mailbox. */
@@ -49758,10 +50551,19 @@ export interface components {
             definition_id: string;
             /** Format: uuid */
             definition_version_id: string;
+            /** @description The record type of the record the run started on. */
+            entity?: string | null;
+            /** @description The flow's name. */
+            flow: string;
             /** Format: uuid */
             id: string;
             node_data: unknown;
             node_runs: components["schemas"]["NodeRunSummary"][];
+            /**
+             * Format: uuid
+             * @description The record the run started on.
+             */
+            record_id?: string | null;
             /** Format: int64 */
             row_version: number;
             /** Format: date-time */
@@ -49769,6 +50571,8 @@ export interface components {
             /** Format: uuid */
             started_by?: string | null;
             status: string;
+            /** Format: int32 */
+            version_number: number;
         };
         InstanceListItem: {
             /** Format: date-time */
@@ -49776,12 +50580,27 @@ export interface components {
             /** Format: uuid */
             correlation_entity_id?: string | null;
             /** Format: uuid */
+            definition_id: string;
+            /** Format: uuid */
             definition_version_id: string;
+            /** @description The record type of the record the run started on. */
+            entity?: string | null;
+            /** @description Why a failed run stopped, credentials masked. */
+            error?: string | null;
+            /** @description The flow's name. */
+            flow: string;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: uuid
+             * @description The record the run started on.
+             */
+            record_id?: string | null;
             /** Format: date-time */
             started_at: string;
             status: string;
+            /** Format: int32 */
+            version_number: number;
         };
         InstantiateRequest: {
             /** @description The template's arguments by parameter name. */
@@ -50492,6 +51311,11 @@ export interface components {
             /** Format: uuid */
             lead_id: string;
             opportunity: Record<string, never>;
+            /**
+             * Format: uuid
+             * @description The lead's conversion, while the caller can still undo it.
+             */
+            undoable?: string | null;
         };
         /** @description A conversion done. */
         LeadConverted: {
@@ -50602,6 +51426,8 @@ export interface components {
             seq: number;
             source: components["schemas"]["ApplySource"];
             status: components["schemas"]["ApplyStatus"];
+            /** @description What the changeset is called. */
+            title: string;
         };
         /** @description One value an undo left as it is, because it was edited since. */
         LeftValue: {
@@ -50610,16 +51436,40 @@ export interface components {
             /** Format: uuid */
             record_id: string;
         };
+        /** @description A legal hold notice, as the person it was sent to reads it. */
+        LegalHoldNotice: {
+            /** Format: date-time */
+            acknowledged_at?: string | null;
+            matter_reference: string;
+            /** Format: date-time */
+            notified_at: string;
+            /** Format: date-time */
+            released_at?: string | null;
+        };
+        /** @description A hold and how many of its people confirmed that they know of it. */
         LegalHoldSummary: {
             entity_logicalname: string;
             /** Format: uuid */
             id: string;
             matter_reference: string;
+            /**
+             * Format: int64
+             * @description How many of them confirmed it.
+             */
+            people_confirmed: number;
+            /**
+             * Format: int64
+             * @description People asked to keep what the hold covers.
+             */
+            people_told: number;
             /** Format: date-time */
             placed_at: string;
             /** Format: uuid */
             placed_by: string;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description Null for a hold on every record of the type.
+             */
             record_id?: string | null;
             /** Format: date-time */
             released_at?: string | null;
@@ -50708,6 +51558,8 @@ export interface components {
             order_line_ref?: string | null;
             /** Format: double */
             ordered: number;
+            product_name?: string | null;
+            product_name_ar?: string | null;
             /** Format: uuid */
             product_ref?: string | null;
             /** Format: date-time */
@@ -50727,11 +51579,61 @@ export interface components {
             status?: string | null;
             tracking_number?: string | null;
         };
+        /** @description One link that began or ended. */
+        LineageChange: {
+            /** @description `true`: it began to; `false`: it stopped. */
+            added: boolean;
+            /** Format: date-time */
+            at: string;
+            confidence: string;
+            edge_kind: string;
+            /** @description The definition that uses `to`. */
+            from: string;
+            to: string;
+        };
         /**
          * @description What a draft change does.
          * @enum {string}
          */
         LineageChangeKind: "delete_attribute" | "change_attribute_type" | "rename_attribute" | "other";
+        /** @description What needs tidying in the graph. */
+        LineageCleanup: {
+            /** @description Definitions that, through other definitions, depend on themselves. */
+            cycles: string[][];
+            /** @description Links to data or to a definition that is no longer there. */
+            dangling: components["schemas"]["LineageGraphEdge"][];
+            /** @description What the ends of the links and the steps of the cycles are called. */
+            nodes: components["schemas"]["LineageNodeName"][];
+            /** @description One of the lists is longer than was read. */
+            truncated: boolean;
+            /**
+             * @description Attributes this deployment added that no definition uses: the ones it
+             *     may take away.
+             */
+            unused_attributes: components["schemas"]["LineageUnusedAttribute"][];
+        };
+        /** @description What changed in the graph between two moments. */
+        LineageComparison: {
+            /** @description The latest first. */
+            changes: components["schemas"]["LineageChange"][];
+            /** @description What both ends of those links are called. */
+            nodes: components["schemas"]["LineageNodeName"][];
+            /** Format: date-time */
+            since: string;
+            /** @description There were more changes than were read. */
+            truncated: boolean;
+            /** Format: date-time */
+            until: string;
+        };
+        /** @description A walk's result. */
+        LineageGraph: {
+            edges: components["schemas"]["LineageGraphEdge"][];
+            /** @description Nodes the caller may not see, counted only. */
+            hidden: number;
+            nodes: components["schemas"]["LineageNode"][];
+            /** @description There is more than was read. */
+            truncated: boolean;
+        };
         /** @description An edge as a walk reports it: `from` uses `to`. */
         LineageGraphEdge: {
             confidence: string;
@@ -50739,8 +51641,88 @@ export interface components {
             from: string;
             to: string;
         };
+        /** @description A node as a walk reports it. */
+        LineageNode: {
+            /**
+             * Format: int32
+             * @description How many links away from the start it is.
+             */
+            depth: number;
+            key: string;
+            /** @description What it is called; empty when it is gone. */
+            label: string;
+            node: components["schemas"]["LineageNodeRef"];
+            part_of?: null | components["schemas"]["LineagePart"];
+            /**
+             * @description An attribute that holds data about people, or a definition that uses
+             *     one.
+             */
+            personal: boolean;
+        };
+        /** @description What one end of an edge is called. */
+        LineageNodeName: {
+            key: string;
+            /** @description Empty when it is gone. */
+            label: string;
+            part_of?: null | components["schemas"]["LineagePart"];
+        };
+        /** @description A node of the graph. */
+        LineageNodeRef: {
+            /** @description An entity, or one of its attributes. */
+            Data: {
+                attribute?: string | null;
+                entity: string;
+            };
+        } | {
+            /** @description A definition: its kind and id. */
+            Definition: {
+                /** Format: uuid */
+                id: string;
+                kind: string;
+            };
+        };
+        /** @description What a node belongs to. */
+        LineagePart: {
+            /** @description `entity` (of a field, a view or a form) or `dashboard` (of a widget). */
+            kind: string;
+            name: string;
+            /** @description The entity's logical name, or the dashboard's id. */
+            ref: string;
+        };
         /** @enum {string} */
         LineageRelation: "root" | "child" | "formula_input";
+        /** @description An attribute no definition uses. */
+        LineageUnusedAttribute: {
+            attribute: string;
+            attribute_name: string;
+            entity: string;
+            entity_name: string;
+        };
+        /**
+         * @description One definition that uses something: an entity, an attribute or another
+         *     definition.
+         */
+        LineageUse: {
+            /** @description The attributes it uses, as far as it names them. */
+            attributes: string[];
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `query`, `view`, `form`, `workflow`, `dashboard` (a widget of one),
+             *     `metric`, ...
+             */
+            kind: string;
+            /** @description What it is called; empty when it is gone. */
+            label: string;
+            part_of?: null | components["schemas"]["LineagePart"];
+            /**
+             * Format: date-time
+             * @description Since when it does.
+             */
+            since: string;
+            /** @description It uses the entity without naming the attributes. */
+            whole_entity: boolean;
+        };
         LinkBody: {
             /** @description A7-T4: the link's further values, a JSON object of at most 50 keys. */
             attributes?: Record<string, never> | null;
@@ -50767,6 +51749,11 @@ export interface components {
             expires_at: string;
             /** Format: uuid */
             link_id: string;
+            /**
+             * @description Whether a payment provider is set up. Until one is, nobody can pay
+             *     with the link.
+             */
+            payable: boolean;
             /** @description The link to send the payer; shown once. */
             url: string;
         };
@@ -51130,8 +52117,6 @@ export interface components {
         ManualLinkRecorded: {
             /** @description The node the link starts at (`system:<id>` or `<kind>:<id>`). */
             from: string;
-            /** Format: int64 */
-            graph_version: number;
             /** Format: uuid */
             id: string;
         };
@@ -51147,7 +52132,7 @@ export interface components {
              * @description What in the mapping cannot run against this deployment's entities
              *     now; empty when it can.
              */
-            problems: string[];
+            problems: components["schemas"]["MappingProblem"][];
             /** Format: uuid */
             project_id: string;
             /** Format: int32 */
@@ -51155,6 +52140,21 @@ export interface components {
             source_model: components["schemas"]["SourceModel"];
             /** Format: date-time */
             updated_at: string;
+        };
+        /**
+         * @description Why a mapped entity or field cannot run.
+         * @enum {string}
+         */
+        MappingFault: "no_such_entity" | "entity_name" | "entity_exists" | "entity_twice" | "no_such_field" | "field_name" | "field_exists" | "field_twice";
+        /** @description One entity or field of a mapping that cannot run. */
+        MappingProblem: {
+            fault: components["schemas"]["MappingFault"];
+            /** @description Its field; `None` when the entity itself is at fault. */
+            field?: string | null;
+            /** @description The source entity. */
+            source: string;
+            /** @description The name here that it was given. */
+            target: string;
         };
         MarketingCancelled: {
             /**
@@ -51367,6 +52367,14 @@ export interface components {
             /** @description `registry`, `consolidation` or `coexistence`; `null` when unset. */
             hub_style?: string | null;
             is_master: boolean;
+        };
+        /** @description A master entity and the systems that send its records. */
+        MasterEntityItem: {
+            entity: string;
+            /** @description Whether the caller may pin, release, reject and detach. */
+            may_act: boolean;
+            /** @description The systems that have sent a version of one of its records, by name. */
+            source_systems: string[];
         };
         /** @description One held contribution. */
         MasterHeldContribution: {
@@ -51695,6 +52703,10 @@ export interface components {
         };
         /** @description A menu as one caller sees it (A21-T2). */
         MenuView: {
+            /**
+             * @description Each `{label, items: [{label, kind, target?, url?, badge?, route?}]}`;
+             *     `route` is the item's address in the web app.
+             */
             groups: Record<string, never>[];
             /** Format: uuid */
             id: string;
@@ -52048,7 +53060,7 @@ export interface components {
              */
             snapshot_value?: number | null;
         };
-        /** @description One point: the bucket's start and the average of the samples in it. */
+        /** @description One step of a metric: its start and its value. */
         MetricPoint: {
             /** Format: date-time */
             at: string;
@@ -52150,6 +53162,13 @@ export interface components {
             description?: string | null;
             /** Format: uuid */
             id: string;
+            /** @description The newest wave's status; `null` before the first. */
+            load_status?: string | null;
+            /**
+             * Format: date-time
+             * @description When that wave finished, or began while it runs.
+             */
+            loaded_at?: string | null;
             /** Format: uuid */
             mapping_ref?: string | null;
             name: string;
@@ -52158,7 +53177,8 @@ export interface components {
             source_kind: string;
             source_ref?: string | null;
             status: string;
-            target_entity: string;
+            /** @description `null` for a `connector` project. */
+            target_entity?: string | null;
             /** Format: date-time */
             updated_at: string;
         };
@@ -52220,6 +53240,13 @@ export interface components {
             staged_import_id: string;
             /** Format: int32 */
             total: number;
+        };
+        /** @description An integration system a project can read. */
+        MigrationSource: {
+            /** @description `salesforce`, `dynamics`, `hubspot`, `zoho` or `odoo`. */
+            kind: string;
+            /** @description Its name, as a project's `source_ref` takes it. */
+            system: string;
         };
         /** @description The generation model's catalogue entry. */
         ModelCard: {
@@ -52342,8 +53369,6 @@ export interface components {
             enabled: boolean;
             /** @description The base platform modules (`attome_modules::MODULE_MAP`). */
             modules: components["schemas"]["ModuleItem"][];
-            /** @description D-778: one section per installed vertical (project), with its areas. */
-            projects: components["schemas"]["ProjectSection"][];
         };
         ModuleItem: {
             /**
@@ -52356,11 +53381,6 @@ export interface components {
             /** @description Y4-T5: the modules that must be on while this one is on. */
             depends_on: string[];
             enabled: boolean;
-            /**
-             * @description Always true since D-778 (no licence is checked); kept so the wire
-             *     shape stays additive (D-678).
-             */
-            licensed: boolean;
             name: string;
             /**
              * @description Y4-T5: the version its engine ships at (Y4-T1 manifest); `None` for a
@@ -53046,16 +54066,6 @@ export interface components {
             field?: string | null;
             reason?: string | null;
         };
-        /** @description A node as a walk reports it. */
-        Node: {
-            /** Format: int32 */
-            depth: number;
-            key: string;
-            label: string;
-            node: components["schemas"]["NodeRef"];
-            /** @description A definition that uses a personal attribute. */
-            reads_personal: boolean;
-        };
         /** @description One node's counts. */
         NodeCount: {
             /** Format: int64 */
@@ -53085,21 +54095,6 @@ export interface components {
              *     (or the draft added it).
              */
             real?: string | null;
-        };
-        /** @description A node of the graph. */
-        NodeRef: {
-            /** @description An entity, or one of its attributes. */
-            Data: {
-                attribute?: string | null;
-                entity: string;
-            };
-        } | {
-            /** @description A definition: its kind and id. */
-            Definition: {
-                /** Format: uuid */
-                id: string;
-                kind: string;
-            };
         };
         NodeRefInput: {
             entity: string;
@@ -53294,6 +54289,8 @@ export interface components {
         };
         ObjectSummaryView: {
             app: string;
+            /** @description Who a page is for, where it says so: `public`, `portal` or `internal`. */
+            audience?: string | null;
             /**
              * Format: date-time
              * @description When its newest version was last saved.
@@ -53302,13 +54299,26 @@ export interface components {
             content_hash: string;
             /** @description The entity it is about, by its logical name; absent for one about none. */
             entity?: string | null;
+            /** @description An app's icon, as whole class names. */
+            icon?: string | null;
             /** Format: uuid */
             id: string;
             name: string;
             owner_layer: string;
+            /**
+             * @description Where a page is used: `app_home`, `workspace`, `custom`, `record` or
+             *     `portal`.
+             */
+            page_type?: string | null;
             /** @description Whether a version of it is in use; the newest may be a draft over it. */
             published: boolean;
             state: string;
+            /**
+             * @description What people read as its name, where that is not `name`: a page's
+             *     title, a component's label, an app's name.
+             */
+            title?: string | null;
+            title_ar?: string | null;
             /** Format: int64 */
             version_no: number;
         };
@@ -53694,7 +54704,7 @@ export interface components {
             client_op_id: string;
             /**
              * @description Why it was rejected: `forbidden`, `not_found`, `invalid`,
-             *     `depends_on_failed`, …
+             *     `unavailable` (it can be tried again as it is), `depends_on_failed`, …
              */
             code?: string | null;
             /** Format: uuid */
@@ -54264,6 +55274,8 @@ export interface components {
             country_code: string;
             /** @description The holidays, by name. */
             holidays: string[];
+            /** @description The same holidays in Arabic, in the same order. */
+            holidays_ar: string[];
             name: string;
             name_ar: string;
             /**
@@ -54490,24 +55502,66 @@ export interface components {
             updated_at: string;
             url_path: string;
         };
-        PageListItem: {
-            /** Format: int32 */
-            depth: number;
+        /** @description How a page's knowledge item differs from the page. */
+        PageItem: {
+            /** @description Lines the page has and the item does not, at most 50. */
+            added: string[];
             /** Format: uuid */
             id: string;
+            /** @description Lines the item has and the page does not, at most 50. */
+            removed: string[];
+            title?: string | null;
+        };
+        PageListItem: {
+            /**
+             * Format: uuid
+             * @description The page with the same text that is in the knowledge base in its place
+             *     (K6-T7).
+             */
+            alias_of?: string | null;
+            /** Format: int32 */
+            depth: number;
+            /** @description Why it could not be read, as a code (see a target's `last_error`). */
+            fault?: string | null;
+            /**
+             * @description Where a linked file is in the upload pipeline: `pending | uploaded |
+             *     scanning | clean | rejected | expired`; `None` before it is fetched.
+             */
+            file_status?: string | null;
+            /** @description Whether there is a text to take into the knowledge base. */
+            has_text: boolean;
             /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The knowledge item it became, while there is one.
+             */
             imported_data_item_ref?: string | null;
-            is_selected: boolean;
+            /**
+             * @description Where that item stands: `draft | published | expired`; `None` counts
+             *     as a draft.
+             */
+            item_state?: string | null;
             /**
              * @description K6-T11: `ar`, `en` or another language the page declared; `None`
              *     before it is crawled.
              */
             language?: string | null;
+            /**
+             * Format: int32
+             * @description How many complete crawls in a row did not find it any more.
+             */
+            missing_count: number;
             parent_path?: string | null;
             /** Format: int32 */
             size_bytes?: number | null;
-            /** @description `pending | crawled | failed`. */
+            /**
+             * @description `pending | crawled | failed | document` (a linked PDF, Word or Excel
+             *     file, which its own job fetches).
+             */
             status: string;
+            /** @description What the page calls itself, which its item is called too. */
+            title?: string | null;
             url_path: string;
         };
         /** @description A page's search settings. */
@@ -54564,6 +55618,19 @@ export interface components {
             title: string;
             /** Format: date-time */
             updated_at: string;
+            url_path: string;
+        };
+        /** @description What the crawler kept of a page, and how its knowledge item differs. */
+        PageText: {
+            /** @description Whether the page holds more than `text`. */
+            cut: boolean;
+            /** Format: uuid */
+            id: string;
+            item?: null | components["schemas"]["PageItem"];
+            language?: string | null;
+            /** @description The text that goes into the knowledge base, at most 100,000 characters. */
+            text: string;
+            title?: string | null;
             url_path: string;
         };
         /** @description One version with its content. */
@@ -55473,6 +56540,29 @@ export interface components {
             warnings?: components["schemas"]["Warning"][];
         };
         /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
+        PaginatedResponse_AssignmentRow: {
+            items: {
+                /** Format: uuid */
+                calendar_id: string;
+                /** Format: int64 */
+                row_version: number;
+                /** Format: uuid */
+                subject_id: string;
+                subject_type: string;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+            /**
+             * @description Z14-T6: what the caller should know though the list succeeded;
+             *     omitted when empty.
+             */
+            warnings?: components["schemas"]["Warning"][];
+        };
+        /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
         PaginatedResponse_AuditSearchRow: {
             items: {
                 /** Format: int32 */
@@ -55986,34 +57076,31 @@ export interface components {
             warnings?: components["schemas"]["Warning"][];
         };
         /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
-        PaginatedResponse_CatalogAssetSummary: {
+        PaginatedResponse_CatalogAccessRequestItem: {
+            items: (components["schemas"]["CatalogAccessRequest"] & {
+                asset: components["schemas"]["CatalogAssetSummary"];
+            })[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+            /**
+             * @description Z14-T6: what the caller should know though the list succeeded;
+             *     omitted when empty.
+             */
+            warnings?: components["schemas"]["Warning"][];
+        };
+        /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
+        PaginatedResponse_CatalogAccessRole: {
             items: {
-                description_ar?: string | null;
-                description_en?: string | null;
-                /**
-                 * @description `missing`, `draft` (proposed, by a person or an agent) or `reviewed`
-                 *     (approved by a builder).
-                 */
-                description_status: string;
-                /** Format: uuid */
-                domain_ref?: string | null;
+                description?: string | null;
                 /** Format: uuid */
                 id: string;
-                /**
-                 * @description `entity`, `attribute`, `option_set`, `view`, `saved_query`, `report`,
-                 *     `dashboard`, `metric`, `flow` or `agent_tool`.
-                 */
-                kind: string;
-                label?: string | null;
-                name_ar?: string | null;
-                name_en?: string | null;
-                parent_ref?: string | null;
-                /** @description The asset's own reference: a logical name, `entity.field` or an id. */
-                ref: string;
-                /** Format: int64 */
-                row_version: number;
-                /** Format: date-time */
-                updated_at: string;
+                name: string;
+                /** @description How many privileges it carries: whoever gets the role gets them all. */
+                privileges: number;
             }[];
             /** Format: int64 */
             page: number;
@@ -56028,15 +57115,44 @@ export interface components {
             warnings?: components["schemas"]["Warning"][];
         };
         /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
-        PaginatedResponse_CatalogEntitySummary: {
+        PaginatedResponse_CatalogAssetSummary: {
             items: {
-                category?: string | null;
+                description_ar?: string | null;
+                description_en?: string | null;
+                /**
+                 * @description `missing`, `draft` (the metadata's own, or proposed by a person or an
+                 *     agent) or `reviewed` (approved).
+                 */
+                description_status: string;
                 /** Format: uuid */
                 domain_ref?: string | null;
                 /** Format: uuid */
                 id: string;
-                logicalname: string;
-                name?: string | null;
+                /**
+                 * @description `entity`, `attribute`, `option_set`, `view`, `saved_query`, `report`,
+                 *     `dashboard`, `metric`, `flow` or `agent_tool`.
+                 */
+                kind: string;
+                /**
+                 * @description How sensitive its values are: `public`, `personal`, `financial`,
+                 *     `health` or `secret`; none for ordinary ones.
+                 */
+                label?: string | null;
+                name_ar?: string | null;
+                name_en?: string | null;
+                /**
+                 * @description Its key in the lineage graph; none for an agent tool, which has no
+                 *     place there.
+                 */
+                node?: string | null;
+                /** @description The entity an attribute, a view, a query or a metric is about. */
+                parent_ref?: string | null;
+                /** @description The asset's own reference: a logical name, `entity.field` or an id. */
+                ref: string;
+                /** Format: int64 */
+                row_version: number;
+                /** Format: date-time */
+                updated_at: string;
             }[];
             /** Format: int64 */
             page: number;
@@ -56894,9 +58010,14 @@ export interface components {
                 created_at: string;
                 /** Format: uuid */
                 created_by?: string | null;
-                /** Format: uuid */
-                deputy_ref?: string | null;
                 description?: string | null;
+                /**
+                 * Format: int64
+                 * @description How many live entities are in it.
+                 */
+                entities: number;
+                /** @description Changes to its entities wait for its owners' or stewards' approval. */
+                governed_change: boolean;
                 /** Format: uuid */
                 id: string;
                 name: string;
@@ -56905,6 +58026,8 @@ export interface components {
                  *     `platform | product | project | customer`.
                  */
                 owner_layer: string;
+                /** @description Who answers for it (the `owner` role). */
+                owners: string[];
                 /**
                  * Format: uuid
                  * @description L3-T1: the domain this one is a sub-domain of, if any.
@@ -56912,8 +58035,8 @@ export interface components {
                 parent_ref?: string | null;
                 /** Format: int64 */
                 row_version: number;
-                /** Format: uuid */
-                steward_ref?: string | null;
+                /** @description Who does the work in it (the `steward` role). */
+                stewards: string[];
                 /** Format: date-time */
                 updated_at: string;
             }[];
@@ -57128,8 +58251,8 @@ export interface components {
                 /** Format: date-time */
                 run_at: string;
                 /**
-                 * @description The externally-tagged `EngineJob` variant name (e.g.
-                 *     `"BulkEntityOperation"`) — never the payload itself.
+                 * @description The job's name (`"BulkEntityOperation"`, `"calendar_sync"`), never
+                 *     the payload itself.
                  */
                 variant: string;
             }[];
@@ -57789,13 +58912,13 @@ export interface components {
         /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
         PaginatedResponse_DsrRequestSummary: {
             items: {
+                /** @description The matter of the legal hold that blocks an erasure. */
                 block_reason?: string | null;
                 /**
                  * Format: date-time
                  * @description R1-T1: when the request must be answered by.
                  */
                 due_at?: string | null;
-                evidence_ref?: string | null;
                 /** Format: date-time */
                 fulfilled_at?: string | null;
                 /** Format: uuid */
@@ -57807,8 +58930,15 @@ export interface components {
                 requested_at: string;
                 /** Format: uuid */
                 requested_by: string;
-                /** @description A rectification's outcome: what was corrected, or why not. */
+                /**
+                 * @description What was done, or why the request was turned down, as it was written
+                 *     on closing it.
+                 */
                 resolution?: string | null;
+                /**
+                 * @description `pending`, `blocked` (a legal hold keeps a record it would erase; it
+                 *     can be tried again once the hold is released), `fulfilled` or `rejected`.
+                 */
                 status: string;
                 subject_reference: string;
             }[];
@@ -58951,16 +60081,18 @@ export interface components {
         PaginatedResponse_InboxItem: {
             items: {
                 /**
-                 * @description The duplicate's score, the issue's dimension and detail, or the
-                 *     hold's matter reference.
+                 * @description The duplicate's score (0 to 1), the issue's dimension, why access is
+                 *     asked for, or the hold's matter reference.
                  */
                 detail: string;
                 /**
                  * Format: date-time
-                 * @description When it was detected or placed; the inbox is oldest first.
+                 * @description When it should be dealt with; none for a hold.
                  */
-                due_at: string;
+                due_at?: string | null;
                 entity: string;
+                /** @description The attribute a quality issue or a request for access is about. */
+                field?: string | null;
                 /**
                  * Format: uuid
                  * @description The item's id in its own feature.
@@ -58970,15 +60102,21 @@ export interface components {
                 link: string;
                 /**
                  * Format: uuid
-                 * @description The record it is about; none for a hold on a whole entity.
+                 * @description The record it is about; none for a request for access, or a hold on a
+                 *     whole entity.
                  */
                 record_id?: string | null;
                 /**
                  * Format: uuid
-                 * @description The other record of a duplicate pair or a quality issue, if any.
+                 * @description The other record of a duplicate pair, if any.
                  */
                 related_id?: string | null;
-                /** @description `duplicate`, `quality_issue` or `legal_hold`. */
+                /**
+                 * Format: date-time
+                 * @description When it was found or asked for, or the hold placed.
+                 */
+                since: string;
+                /** @description `duplicate`, `quality_issue`, `access_request` or `legal_hold`. */
                 source: string;
             }[];
             /** Format: int64 */
@@ -59080,12 +60218,27 @@ export interface components {
                 /** Format: uuid */
                 correlation_entity_id?: string | null;
                 /** Format: uuid */
+                definition_id: string;
+                /** Format: uuid */
                 definition_version_id: string;
+                /** @description The record type of the record the run started on. */
+                entity?: string | null;
+                /** @description Why a failed run stopped, credentials masked. */
+                error?: string | null;
+                /** @description The flow's name. */
+                flow: string;
                 /** Format: uuid */
                 id: string;
+                /**
+                 * Format: uuid
+                 * @description The record the run started on.
+                 */
+                record_id?: string | null;
                 /** Format: date-time */
                 started_at: string;
                 status: string;
+                /** Format: int32 */
+                version_number: number;
             }[];
             /** Format: int64 */
             page: number;
@@ -59407,6 +60560,8 @@ export interface components {
                 seq: number;
                 source: components["schemas"]["ApplySource"];
                 status: components["schemas"]["ApplyStatus"];
+                /** @description What the changeset is called. */
+                title: string;
             }[];
             /** Format: int64 */
             page: number;
@@ -59427,11 +60582,24 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 matter_reference: string;
+                /**
+                 * Format: int64
+                 * @description How many of them confirmed it.
+                 */
+                people_confirmed: number;
+                /**
+                 * Format: int64
+                 * @description People asked to keep what the hold covers.
+                 */
+                people_told: number;
                 /** Format: date-time */
                 placed_at: string;
                 /** Format: uuid */
                 placed_by: string;
-                /** Format: uuid */
+                /**
+                 * Format: uuid
+                 * @description Null for a hold on every record of the type.
+                 */
                 record_id?: string | null;
                 /** Format: date-time */
                 released_at?: string | null;
@@ -59618,6 +60786,27 @@ export interface components {
                 /** @description The email subject, programme or journey name; none for an SMS send. */
                 name?: string | null;
                 status?: string | null;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+            /**
+             * @description Z14-T6: what the caller should know though the list succeeded;
+             *     omitted when empty.
+             */
+            warnings?: components["schemas"]["Warning"][];
+        };
+        /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
+        PaginatedResponse_MasterEntityItem: {
+            items: {
+                entity: string;
+                /** @description Whether the caller may pin, release, reject and detach. */
+                may_act: boolean;
+                /** @description The systems that have sent a version of one of its records, by name. */
+                source_systems: string[];
             }[];
             /** Format: int64 */
             page: number;
@@ -60057,6 +61246,13 @@ export interface components {
                 description?: string | null;
                 /** Format: uuid */
                 id: string;
+                /** @description The newest wave's status; `null` before the first. */
+                load_status?: string | null;
+                /**
+                 * Format: date-time
+                 * @description When that wave finished, or began while it runs.
+                 */
+                loaded_at?: string | null;
                 /** Format: uuid */
                 mapping_ref?: string | null;
                 name: string;
@@ -60065,7 +61261,8 @@ export interface components {
                 source_kind: string;
                 source_ref?: string | null;
                 status: string;
-                target_entity: string;
+                /** @description `null` for a `connector` project. */
+                target_entity?: string | null;
                 /** Format: date-time */
                 updated_at: string;
             }[];
@@ -60103,6 +61300,26 @@ export interface components {
                 staged_import_id: string;
                 /** Format: int32 */
                 total: number;
+            }[];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+            /**
+             * @description Z14-T6: what the caller should know though the list succeeded;
+             *     omitted when empty.
+             */
+            warnings?: components["schemas"]["Warning"][];
+        };
+        /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
+        PaginatedResponse_MigrationSource: {
+            items: {
+                /** @description `salesforce`, `dynamics`, `hubspot`, `zoho` or `odoo`. */
+                kind: string;
+                /** @description Its name, as a project's `source_ref` takes it. */
+                system: string;
             }[];
             /** Format: int64 */
             page: number;
@@ -60287,6 +61504,8 @@ export interface components {
         PaginatedResponse_ObjectSummaryView: {
             items: {
                 app: string;
+                /** @description Who a page is for, where it says so: `public`, `portal` or `internal`. */
+                audience?: string | null;
                 /**
                  * Format: date-time
                  * @description When its newest version was last saved.
@@ -60295,13 +61514,26 @@ export interface components {
                 content_hash: string;
                 /** @description The entity it is about, by its logical name; absent for one about none. */
                 entity?: string | null;
+                /** @description An app's icon, as whole class names. */
+                icon?: string | null;
                 /** Format: uuid */
                 id: string;
                 name: string;
                 owner_layer: string;
+                /**
+                 * @description Where a page is used: `app_home`, `workspace`, `custom`, `record` or
+                 *     `portal`.
+                 */
+                page_type?: string | null;
                 /** @description Whether a version of it is in use; the newest may be a draft over it. */
                 published: boolean;
                 state: string;
+                /**
+                 * @description What people read as its name, where that is not `name`: a page's
+                 *     title, a component's label, an app's name.
+                 */
+                title?: string | null;
+                title_ar?: string | null;
                 /** Format: int64 */
                 version_no: number;
             }[];
@@ -60986,11 +62218,26 @@ export interface components {
         /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
         PaginatedResponse_PersonalDataItem: {
             items: {
+                /**
+                 * Format: uuid
+                 * @description Its asset in the catalogue.
+                 */
+                asset_id?: string | null;
                 attribute: string;
+                attribute_name: string;
                 entity: string;
-                readers: components["schemas"]["PersonalDataReader"][];
-                /** @description `personal`, `financial` or `health` (A1-T1). */
-                sensitivity: string;
+                /** @description In the reader's language. */
+                entity_name: string;
+                /**
+                 * @description How sensitive its values are: `personal`, `financial`, `health`, or
+                 *     `secret`.
+                 */
+                label: string;
+                /**
+                 * @description The definitions that use it, or its entity without saying which
+                 *     attributes.
+                 */
+                used_by: components["schemas"]["LineageUse"][];
             }[];
             /** Format: int64 */
             page: number;
@@ -61118,6 +62365,10 @@ export interface components {
         PaginatedResponse_PortalPageSummary: {
             items: {
                 name: string;
+                /**
+                 * @description The page's own type; `shop` for the members' shop and `community` for the forum, which are no
+                 *     page documents and have no titles.
+                 */
                 page_type: string;
                 title_ar?: string | null;
                 title_en?: string | null;
@@ -61228,6 +62479,11 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
+                /**
+                 * Format: uuid
+                 * @description The role the user holds; none until one is given.
+                 */
+                role_id?: string | null;
                 /** Format: int64 */
                 row_version: number;
                 status: components["schemas"]["PortalUserStatus"];
@@ -62350,6 +63606,10 @@ export interface components {
         /** @description The platform's canonical list envelope (guidelines §12). `total` is the size of the whole set, not of `items`. `page` echoes the page served; every offset list is one-based (D-793): page 1 is the first page. `warnings` is sent only when there is one (Z14-T6). */
         PaginatedResponse_RunItem: {
             items: {
+                /**
+                 * @description Why it failed, or what it left undone: a code, as a target's
+                 *     `last_error`.
+                 */
                 error?: string | null;
                 /** Format: date-time */
                 finished_at?: string | null;
@@ -63023,6 +64283,12 @@ export interface components {
                 id: string;
                 name: string;
                 parameters: components["schemas"]["ParamDecl"][];
+                /**
+                 * @description Its QuerySpec, so that a page can say what it is about and name its
+                 *     columns. It grants nothing: a run compiles it with the caller's own
+                 *     record and field security.
+                 */
+                query_spec?: Record<string, never> | null;
                 /** @description Whether it holds a QuerySpec, so `query/run` can run it by id. */
                 runnable: boolean;
             }[];
@@ -63578,16 +64844,25 @@ export interface components {
         PaginatedResponse_TargetListItem: {
             items: {
                 /**
+                 * Format: uuid
+                 * @description The person it works for: pages become items with their rights. Whoever
+                 *     saves the settings takes it over.
+                 */
+                acts_as: string;
+                /**
                  * @description K6-T1: the one intranet host this source may reach (K6-T8); empty
                  *     keeps every private address refused.
                  */
                 allow_host: string;
-                /** @description K6-T1: `internal | partner | customer` — who may read what it imports. */
-                audience: string;
                 /** Format: date-time */
                 created_at: string;
                 /** @description K6-T1: reference to the credential the crawl signs in with. */
                 credential_ref?: string | null;
+                /**
+                 * Format: uuid
+                 * @description The knowledge source its pages go to, once one went in.
+                 */
+                data_source_ref?: string | null;
                 /** @description K6-T1: path patterns to skip, one glob per line. */
                 exclude_patterns: string;
                 /** Format: uuid */
@@ -63600,16 +64875,31 @@ export interface components {
                 languages: string[];
                 /** Format: date-time */
                 last_crawled_at?: string | null;
+                /**
+                 * @description Why the last crawl failed, or what a completed one left undone, as a
+                 *     code (a number the reader needs follows a colon). Failed: `address`,
+                 *     `no_such_site`, `private_address`, `redirects`, `too_large:<bytes>`,
+                 *     `timeout`, `no_answer`, `http:<status>`, `robots`, `credential`,
+                 *     `client`, `interrupted`. Completed: `page_limit:<most>`,
+                 *     `errors_in_a_row:<how many>`, `sitemap`, `no_right`, `not_taken_in`.
+                 */
                 last_error?: string | null;
                 /** Format: int32 */
                 max_depth: number;
-                /** Format: int32 */
+                /**
+                 * Format: int64
+                 * @description The pages its crawls found.
+                 */
                 pages_found: number;
-                /** Format: int32 */
+                /**
+                 * Format: int64
+                 * @description Those of them that are in the knowledge base.
+                 */
                 pages_imported: number;
                 /**
                  * Format: int64
-                 * @description K6-T10: send it back as `If-Match` to change the settings.
+                 * @description K6-T10: the version of the settings, sent back as `If-Match` to
+                 *     change them. A crawl does not raise it.
                  */
                 row_version: number;
                 /** @description K6-T1: `manual | daily | weekly`. */
@@ -63617,6 +64907,12 @@ export interface components {
                 sitemap_url?: string | null;
                 /** @description `pending | crawling | completed | failed`. */
                 status: string;
+                /**
+                 * Format: int64
+                 * @description How many of its items wait for a decision, because the site changed a
+                 *     text somebody had published.
+                 */
+                to_review: number;
                 url: string;
                 /** @description K6-T1: watch for changes and report them, import nothing. */
                 watch_only: boolean;
@@ -64259,6 +65555,8 @@ export interface components {
                 counts: Record<string, never>;
                 /** Format: date-time */
                 created_at: string;
+                /** Format: uuid */
+                created_by: string;
                 error?: string | null;
                 /** Format: date-time */
                 finished_at?: string | null;
@@ -64278,6 +65576,12 @@ export interface components {
                 /** @description `queued`, `running`, `loaded`, `failed` or `rolled_back`. */
                 status: string;
                 system: string;
+                /**
+                 * Format: int64
+                 * @description Imports of the wave that have not finished: what was read is still
+                 *     being written.
+                 */
+                unfinished: number;
             }[];
             /** Format: int64 */
             page: number;
@@ -64417,10 +65721,16 @@ export interface components {
             items: {
                 /** @description `<kind>:<object_ref>`, the XLIFF unit id. */
                 key: string;
+                /**
+                 * @description The layer the translation belongs to; only that layer changes it.
+                 *     Absent where there is none yet, only a draft, or a built-in one.
+                 */
+                owner_layer?: string | null;
                 source: string;
                 /**
                  * @description `untranslated`, `stale` (the source changed since it was translated),
-                 *     `draft` (not yet reviewed) or `reviewed`.
+                 *     `draft` (not yet reviewed), `reviewed`, or `built_in`: nobody
+                 *     translated it here, and readers see the platform's own word.
                  */
                 status: string;
                 target?: string | null;
@@ -64813,7 +66123,7 @@ export interface components {
         };
         /** @description What the payment page shows. */
         PayView: {
-            /** @description Decimal, as text. */
+            /** @description What there is to pay, or what was paid. Decimal, as text. */
             amount: string;
             currency: string;
             /** Format: date-time */
@@ -64822,6 +66132,8 @@ export interface components {
             /** @description `ar` or `en`, from the payer's browser. */
             locale: string;
             seller_name?: string | null;
+            /** @description `open` while the link takes a payment, `paid` for 30 days after it did. */
+            status: string;
         };
         /** @description What recording (or applying credit) did. */
         PaymentRecorded: {
@@ -65008,23 +66320,28 @@ export interface components {
             /** @description `share` only: `team`, `organization` or `public`. */
             visibility?: string | null;
         };
-        /** @description An attribute labelled personal, financial or health, and what reads it. */
+        /** @description An attribute about people, and what uses it. */
         PersonalDataItem: {
+            /**
+             * Format: uuid
+             * @description Its asset in the catalogue.
+             */
+            asset_id?: string | null;
             attribute: string;
+            attribute_name: string;
             entity: string;
-            readers: components["schemas"]["PersonalDataReader"][];
-            /** @description `personal`, `financial` or `health` (A1-T1). */
-            sensitivity: string;
-        };
-        /** @description One reader of a labelled attribute. */
-        PersonalDataReader: {
-            /** @description `query` (a stored query or report), `workflow`, `dashboard` or `rule`. */
-            kind: string;
+            /** @description In the reader's language. */
+            entity_name: string;
+            /**
+             * @description How sensitive its values are: `personal`, `financial`, `health`, or
+             *     `secret`.
+             */
             label: string;
-            /** Format: uuid */
-            ref: string;
-            /** @description It reads the whole entity, not only this attribute. */
-            whole_entity: boolean;
+            /**
+             * @description The definitions that use it, or its entity without saying which
+             *     attributes.
+             */
+            used_by: components["schemas"]["LineageUse"][];
         };
         /** @description What a personal publish or a share did. */
         PersonalResponse: {
@@ -65107,39 +66424,19 @@ export interface components {
              *     row existence.
              */
             record_id?: string | null;
+            /**
+             * @description People to ask to keep what the hold covers, as `POST …/custodians`
+             *     does; at most 200.
+             */
+            user_ids?: string[];
         };
-        /**
-         * @description M15 (Data Governance, D-413) steward-defaulting hook: `place_hold`'s
-         *     response — every `LegalHoldSummary` field plus one additive
-         *     `resolved_steward_ref`, rather than nesting `LegalHoldSummary` inside a
-         *     wrapper object, so this stays a backward-compatible superset of the
-         *     pre-D-413 response shape (guidelines §12: prefer additive changes) — a
-         *     caller reading only the original fields sees no change.
-         *     `resolved_steward_ref` is the accountable steward for the held entity's
-         *     data domain, resolved at placement time via
-         *     `attome_core::resolve_steward_for_domain`. Purely informational — it
-         *     does not gate or route the hold, it just tells the placing admin who else
-         *     should probably know about it (matches the M15 plan §3 "steward is the
-         *     default reviewer" intent, for the one queue in this crate that actually
-         *     has entity context at creation time; see `governance_admin.rs`'s header
-         *     for why `dsr_admin.rs`'s DSR queue does not get the same hook in this
-         *     pass). `None` when the entity has no assigned domain, or its domain names
-         *     neither a steward nor a deputy.
-         */
-        PlaceLegalHoldResult: {
-            entity_logicalname: string;
-            /** Format: uuid */
-            id: string;
-            matter_reference: string;
-            /** Format: date-time */
-            placed_at: string;
-            /** Format: uuid */
-            placed_by: string;
-            /** Format: uuid */
-            record_id?: string | null;
-            /** Format: date-time */
-            released_at?: string | null;
-            /** Format: uuid */
+        /** @description A hold just placed. */
+        PlaceLegalHoldResult: components["schemas"]["LegalHoldSummary"] & {
+            /**
+             * Format: uuid
+             * @description Who looks after the held data (the steward of its data domain, else a
+             *     deputy) and should know of the hold; null when nobody does.
+             */
             resolved_steward_ref?: string | null;
         };
         /** @description `POST /api/v1/service-orders`. */
@@ -65385,8 +66682,11 @@ export interface components {
             can_read: boolean;
             can_update: boolean;
             entity: string;
+            /** @description The field a record is called by first, then the type's own order. */
             fields: components["schemas"]["PortalFieldView"][];
             label?: string | null;
+            /** @description The field a record is called by, when the caller may read it. */
+            primary_name?: string | null;
         };
         /** @description One field as a portal may see it in metadata (web-portal plan Phase 5). */
         PortalFieldView: {
@@ -65454,6 +66754,8 @@ export interface components {
         PortalMe: {
             /** @description D-777: optional when the account has a username. */
             email?: string | null;
+            /** @description What the fields of `profile` are called and hold, in the reader's language. */
+            fields: components["schemas"]["PortalFieldView"][];
             /** Format: uuid */
             id: string;
             mfa_enabled: boolean;
@@ -65488,6 +66790,10 @@ export interface components {
         /** @description One page a portal may show, for its navigation. */
         PortalPageSummary: {
             name: string;
+            /**
+             * @description The page's own type; `shop` for the members' shop and `community` for the forum, which are no
+             *     page documents and have no titles.
+             */
             page_type: string;
             title_ar?: string | null;
             title_en?: string | null;
@@ -65503,6 +66809,12 @@ export interface components {
             id: string;
             is_default?: boolean | null;
             last4?: string | null;
+        };
+        /** @description An identity provider the portal's sign-in page offers. */
+        PortalProvider: {
+            display_name: string;
+            /** @description What `…/auth/oidc/{provider}/start` takes. */
+            key: string;
         };
         /**
          * @description A record as a portal sees it: only allowlisted fields, no owner,
@@ -65576,6 +66888,10 @@ export interface components {
             service_user_ref?: string | null;
         };
         PortalStatus: {
+            /** Format: date-time */
+            created_at?: string | null;
+            /** @description The request's reference, to quote when asking about it. */
+            reference?: string | null;
             /**
              * @description Set once the work request is converted (`convert.rs`) — `ticket |
              *     project_work_item | project`, mirroring `resolved_entity_name`.
@@ -65619,6 +66935,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /**
+             * Format: uuid
+             * @description The role the user holds; none until one is given.
+             */
+            role_id?: string | null;
             /** Format: int64 */
             row_version: number;
             status: components["schemas"]["PortalUserStatus"];
@@ -65790,6 +67111,8 @@ export interface components {
             expires_at: string;
             /** @description The token for `GET/POST /api/v1/consents/preferences?token=`. */
             token: string;
+            /** @description The page the person opens; what an email links to. */
+            url: string;
         };
         /** @description `POST /api/v1/consents/preference-links`. */
         PreferenceLinkBody: {
@@ -65833,6 +67156,12 @@ export interface components {
             entity: string;
             /** Format: uuid */
             person_id: string;
+        };
+        /** @description A dashboard filter as its designer has it, saved or not. */
+        PreviewFilter: {
+            default_value?: string | null;
+            name: string;
+            parameter_type: string;
         };
         /** @description A signed preview link. */
         PreviewLink: {
@@ -65884,6 +67213,13 @@ export interface components {
         PreviewRow: {
             action?: string | null;
             error?: Record<string, never> | null;
+            /**
+             * @description What the file says for each field with an error, by field; a sensitive
+             *     one's is `"•••"`.
+             */
+            given: {
+                [key: string]: string;
+            };
             /** @description The mapped values; a sensitive attribute's value is `"•••"`. */
             mapped: Record<string, never>;
             /** Format: int32 */
@@ -65986,6 +67322,22 @@ export interface components {
             order_id?: string | null;
             status: string;
         };
+        /** @description What a product costs a customer today, for a line as it is typed. */
+        ProductPrice: {
+            currency: string;
+            /** Format: uuid */
+            product_id: string;
+            /** @description The quantity it is for: a price list may have steps. */
+            quantity: string;
+            /** @description Where it comes from: `account`, `contract` or `price_list`. */
+            source?: string | null;
+            /** @description For one, a decimal in text; absent when no price list has it. */
+            unit_price?: string | null;
+            /** @description The VAT category the product is sold under. */
+            vat_category: string;
+            /** @description Its percent today, a decimal in text; absent while no rate is known. */
+            vat_rate?: string | null;
+        };
         ProfileEnqueueResponse: {
             /** Format: uuid */
             id: string;
@@ -66074,32 +67426,6 @@ export interface components {
              *     of every project under this program; `0.0` when there are none yet.
              */
             weighted_progress_pct: number;
-        };
-        /** @description One sidebar area of a project, e.g. Game Ops → Bans. */
-        ProjectArea: {
-            /** Format: uuid */
-            id: string;
-            is_active: boolean;
-            name: string;
-            /** Format: int64 */
-            row_version: number;
-        };
-        /**
-         * @description An installed vertical: a top-level sidebar group that a vertical bundle
-         *     created. Bundles write their sidebar roots with `is_customized = true` and
-         *     no `module_key` (every `verticals/*\/bundle.json` does), which separates
-         *     them from the platform's own seeded groups. Switching a project or an area
-         *     off only hides it (`sidebar.is_active = false`, through
-         *     `PATCH /api/v1/sidebar/admin/{id}`); its data and API stay reachable.
-         */
-        ProjectSection: {
-            areas: components["schemas"]["ProjectArea"][];
-            /** Format: uuid */
-            id: string;
-            is_active: boolean;
-            name: string;
-            /** Format: int64 */
-            row_version: number;
         };
         /**
          * @description `GET /api/v1/project/{id}/summary` — the "Project Control Center" tiles.
@@ -66411,7 +67737,7 @@ export interface components {
             sent: number;
         };
         /** @description A booking page as the public sees it. */
-        PublicBookingPage: {
+        PublicBookingPage: components["schemas"]["FreeTimes"] & {
             description?: string | null;
             /** Format: int64 */
             duration_minutes: number;
@@ -66420,7 +67746,6 @@ export interface components {
             /** @description D20-T3: `video`, `phone` or `in_person`; none when the page does not say. */
             meeting_type?: string | null;
             name: string;
-            slots: components["schemas"]["Slot"][];
             /** @description The video service of a video meeting. */
             video_provider?: string | null;
         };
@@ -66451,6 +67776,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /**
+             * @description Somebody without an account may ask for it
+             *     (`POST /api/v1/service-portal/offerings/{id}/requests`).
+             */
+            takes_requests: boolean;
         };
         /**
          * @description Read-only shape served by the public, anonymous `content_public.rs`
@@ -66653,6 +67983,18 @@ export interface components {
             entity: string;
             /** @description The record's values, without sensitive attributes. */
             record: Record<string, never>;
+        };
+        /** @description What one record's person allows for one purpose. */
+        PurposeConsent: {
+            channels: components["schemas"]["ChannelConsent"][];
+            description?: string | null;
+            /**
+             * Format: uuid
+             * @description The purpose's own record.
+             */
+            id: string;
+            key: string;
+            lawful_basis?: string | null;
         };
         /** @description One purpose and its channels. */
         PurposePreferences: {
@@ -67117,6 +68459,8 @@ export interface components {
             discount_amount?: string | null;
             line_total?: string | null;
             product?: string | null;
+            /** @description The product's Arabic name, when it has one. */
+            product_ar?: string | null;
             /** @description Decimal text, exact. */
             quantity?: string | null;
             tax_amount?: string | null;
@@ -67219,6 +68563,13 @@ export interface components {
             /** @description The model that read it, for provenance. */
             model: string;
             text: string;
+        };
+        /** @description How the visitor reads times, for the email about their meeting. */
+        ReaderOf: {
+            /** @description The language they read the page in, `en` or `ar`. */
+            language?: string | null;
+            /** @description Their time zone (`Asia/Riyadh`); UTC when it is missing or unknown. */
+            time_zone?: string | null;
         };
         /** @description A preview. */
         RealignPreview: {
@@ -67387,6 +68738,39 @@ export interface components {
             /** @description The whitelisted data type (`number`, `date`, `choice`, `lookup`, ...). */
             data_type: string;
             name: string;
+        };
+        /** @description What staff write down about one person and one purpose. */
+        RecordConsentBody: {
+            /**
+             * @description E27-T1: the channel the consent is for (`any` when absent): `email`,
+             *     `sms`, `whatsapp`, `phone` or `ads`.
+             */
+            channel?: string | null;
+            /** @description How this is known: a signed form, a phone call. */
+            evidence?: string | null;
+            /**
+             * Format: date-time
+             * @description When it was given or withdrawn, for one written down later; now when
+             *     absent. Not in the future.
+             */
+            occurred_at?: string | null;
+            purpose_key: string;
+            /**
+             * @description The type of the record the consent is about (`contact`). Without a
+             *     record the consent is only kept: nothing is sent because of it.
+             */
+            regarding_entity?: string | null;
+            /**
+             * Format: uuid
+             * @description The id of that record.
+             */
+            regarding_id?: string | null;
+            /**
+             * @description What the person is known by, usually an email address. May be left
+             *     out when a record is named: the reference last written down for that
+             *     record is taken, else its own email address or phone number.
+             */
+            subject_reference?: string | null;
         };
         /**
          * @description The record the user is looking at, sent by the panel as a navigation hint
@@ -67795,13 +69179,6 @@ export interface components {
             /** Format: uuid */
             updated_by?: string | null;
         };
-        /** @description `POST …/rectify`. */
-        RectifyBody: {
-            /** @description `fulfilled` (the records were corrected) or `rejected`. */
-            outcome: string;
-            /** @description What was corrected, or why the request was rejected. */
-            resolution: string;
-        };
         RecurringMeasures: {
             /** Format: date */
             as_of: string;
@@ -67854,6 +69231,16 @@ export interface components {
             amount: number;
             reason: string;
         };
+        /**
+         * @description An import of a wave that refused rows or stopped; its own routes say which
+         *     rows and why.
+         */
+        RefusedImport: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            invalid: number;
+        };
         /** @description One country the regions pack presets, from its `region_country` record. */
         RegionPreset: {
             /** @description ISO 3166 alpha-2 code, e.g. `SA`. */
@@ -67879,6 +69266,8 @@ export interface components {
         };
         /** @description `GET`/`POST /api/v1/admin/setup/region`. */
         RegionSetupView: {
+            /** @description The deployment's calendar; null without a country. */
+            calendar?: string | null;
             /** @description The countries the pack presets, by code. */
             countries: components["schemas"]["RegionPreset"][];
             /**
@@ -67886,6 +69275,8 @@ export interface components {
              *     run picked one.
              */
             country?: string | null;
+            /** @description The deployment's language, `ar` or `en`; null without a country. */
+            language?: string | null;
             /** @description Whether the regions pack is next to the server (`app.packs_root`). */
             pack_available: boolean;
         };
@@ -68296,6 +69687,13 @@ export interface components {
              * @description J1-T1: send no earlier than this (email only, up to 90 days ahead).
              */
             send_at?: string | null;
+            /** @description Left out: "Re: " and the subject of the message. */
+            subject?: string | null;
+            /**
+             * @description Who gets the answer to an email. Left out: whoever wrote a received
+             *     one, or everybody a sent one went to.
+             */
+            to?: string[];
         };
         /** @description `POST /api/v1/model/reply-templates/{id}/used`. */
         ReplyTemplateUsed: {
@@ -68417,6 +69815,11 @@ export interface components {
         /** @description One line of an invoice request. */
         RequestLine: {
             description: string;
+            /**
+             * Format: double
+             * @description Off the line, an amount (default none).
+             */
+            discount?: number | null;
             /** Format: date */
             period_from?: string | null;
             /** Format: date */
@@ -68428,8 +69831,8 @@ export interface components {
             /** Format: double */
             unit_price: number;
             /**
-             * @description `standard` (default), `reduced`, `zero_rated`, `exempt` or
-             *     `out_of_scope`.
+             * @description `standard`, `reduced`, `zero_rated`, `exempt` or `out_of_scope`; by
+             *     default the product's own, else `standard`.
              */
             vat_category?: string | null;
         };
@@ -68472,7 +69875,7 @@ export interface components {
             schema_version: number;
         };
         /** @description A new time. */
-        RescheduleRequest: {
+        RescheduleRequest: components["schemas"]["ReaderOf"] & {
             /** Format: date-time */
             start: string;
         };
@@ -69644,6 +71047,10 @@ export interface components {
         };
         /** @description One crawl of a source. */
         RunItem: {
+            /**
+             * @description Why it failed, or what it left undone: a code, as a target's
+             *     `last_error`.
+             */
             error?: string | null;
             /** Format: date-time */
             finished_at?: string | null;
@@ -70006,6 +71413,42 @@ export interface components {
             sales_price?: string | null;
             /** Format: int32 */
             term_months?: number | null;
+        };
+        /** @description One of the deal's lines. */
+        SalesLineRow: {
+            /** @description Decimal text, off the price of one, after the percent. */
+            discount_amount?: string | null;
+            /** @description Decimal text, 0 to 100. */
+            discount_percent?: string | null;
+            /**
+             * Format: uuid
+             * @description The line it is; a new one without it.
+             */
+            id?: string | null;
+            /** @description `one_time` (default) or `recurring`. */
+            line_kind?: string | null;
+            /** Format: uuid */
+            product_ref: string;
+            /** @description Decimal text; 1 when absent. */
+            quantity?: string | null;
+            /** @description `monthly` or `yearly`, for a recurring line. */
+            recurrence?: string | null;
+            /** @description Decimal text; the list price counts when absent. */
+            sales_price?: string | null;
+            /** Format: int32 */
+            term_months?: number | null;
+        };
+        /** @description All lines of a deal. */
+        SalesLinesBody: {
+            /** @description The discount on the whole deal: decimal text, 0 to 100; none when absent. */
+            deal_discount_percent?: string | null;
+            /** @description The deal's lines from now on, in this order; up to 500. */
+            lines: components["schemas"]["SalesLineRow"][];
+            /**
+             * Format: uuid
+             * @description The price list new lines take their prices from; the deal's own when absent.
+             */
+            price_list_ref?: string | null;
         };
         SalesLinesChanged: {
             /** Format: uuid */
@@ -70686,7 +72129,8 @@ export interface components {
             open_exceptions: number;
             /**
              * Format: int64
-             * @description Steward inbox items open in the domain, and how many are overdue.
+             * @description Steward inbox items waiting in the domain, and how many are overdue; a
+             *     legal hold asks for nothing and is not one.
              */
             open_items: number;
             /** Format: int64 */
@@ -71075,10 +72519,6 @@ export interface components {
             webhook_secret: string;
             /** @description M13-T2: the new secret in Standard Webhooks form. Shown once. */
             webhook_secret_standard: string;
-        };
-        SelectionBody: {
-            page_ids: string[];
-            selected: boolean;
         };
         /** @description Body of `POST …/messages`. */
         SendChatMessageRequest: {
@@ -71728,7 +73168,7 @@ export interface components {
             /** Format: int64 */
             expires_in_secs: number;
         };
-        /** @description A stored query shared with the caller. */
+        /** @description A stored query the caller can run by id. */
         SharedQuery: {
             /** @description The most any of the caller's shares allows. */
             access: components["schemas"]["QueryShareAccess"];
@@ -71736,6 +73176,12 @@ export interface components {
             id: string;
             name: string;
             parameters: components["schemas"]["ParamDecl"][];
+            /**
+             * @description Its QuerySpec, so that a page can say what it is about and name its
+             *     columns. It grants nothing: a run compiles it with the caller's own
+             *     record and field security.
+             */
+            query_spec?: Record<string, never> | null;
             /** @description Whether it holds a QuerySpec, so `query/run` can run it by id. */
             runnable: boolean;
         };
@@ -71748,6 +73194,14 @@ export interface components {
             shipment_id: string;
             tracking_number: string;
         };
+        /** @description What an order comes to with one way to ship, before offers. Decimals in text. */
+        ShippedTotal: {
+            /** @description The delivery itself, without VAT. */
+            shipping: string;
+            total: string;
+            /** @description The VAT on the products and the delivery. */
+            vat: string;
+        };
         /** @description One way to ship a cart. */
         ShippingOption: {
             /** @description Decimals in text. */
@@ -71755,6 +73209,10 @@ export interface components {
             /** @description What cash on delivery adds. */
             cod_fee: string;
             method: string;
+            /** @description The order when it is paid in cash on delivery. */
+            paid_on_delivery: components["schemas"]["ShippedTotal"];
+            /** @description The order when it is paid online. */
+            paid_online: components["schemas"]["ShippedTotal"];
             /** Format: uuid */
             rate_id: string;
             zone: string;
@@ -71926,9 +73384,18 @@ export interface components {
             /** @description `code_sent`, `signed` or `declined`. */
             result: string;
         };
+        /** @description A document as its signer reads it. */
+        SignerDocument: {
+            /** Format: uuid */
+            document_id: string;
+            /** @description The file that was sent, to read before signing; valid for 15 minutes. */
+            download_url: string;
+            name: string;
+            sha256: string;
+        };
         /** @description What a signer sees. */
         SignerView: {
-            documents: components["schemas"]["EnvelopeDocument"][];
+            documents: components["schemas"]["SignerDocument"][];
             envelope_status: string;
             envelope_title: string;
             /** @description It is this signer's turn. */
@@ -72934,8 +74401,11 @@ export interface components {
         StartWaveBody: {
             /** @description The last wave, with the source frozen. */
             cut_over?: boolean;
-            /** @description The integration system that is the source. */
-            system: string;
+            /**
+             * @description The integration system that is the source; the project's own when
+             *     left out.
+             */
+            system?: string | null;
         };
         /** @description A started guest checkout. */
         Started: {
@@ -73483,6 +74953,20 @@ export interface components {
              */
             total: number;
         };
+        /** @description A field that holds the person's reference, and the records it holds it in. */
+        SubjectPlace: {
+            entity_logicalname: string;
+            /**
+             * Format: int64
+             * @description How many of them a legal hold keeps.
+             */
+            held: number;
+            match_attribute: string;
+            /** @description The newest few, to see whether this is the right person. */
+            record_ids: string[];
+            /** Format: int64 */
+            records: number;
+        };
         SubmitBody: {
             /**
              * @description M9-T4: why the record is submitted, shown to the approvers (at most
@@ -73953,16 +75437,25 @@ export interface components {
         };
         TargetListItem: {
             /**
+             * Format: uuid
+             * @description The person it works for: pages become items with their rights. Whoever
+             *     saves the settings takes it over.
+             */
+            acts_as: string;
+            /**
              * @description K6-T1: the one intranet host this source may reach (K6-T8); empty
              *     keeps every private address refused.
              */
             allow_host: string;
-            /** @description K6-T1: `internal | partner | customer` — who may read what it imports. */
-            audience: string;
             /** Format: date-time */
             created_at: string;
             /** @description K6-T1: reference to the credential the crawl signs in with. */
             credential_ref?: string | null;
+            /**
+             * Format: uuid
+             * @description The knowledge source its pages go to, once one went in.
+             */
+            data_source_ref?: string | null;
             /** @description K6-T1: path patterns to skip, one glob per line. */
             exclude_patterns: string;
             /** Format: uuid */
@@ -73975,16 +75468,31 @@ export interface components {
             languages: string[];
             /** Format: date-time */
             last_crawled_at?: string | null;
+            /**
+             * @description Why the last crawl failed, or what a completed one left undone, as a
+             *     code (a number the reader needs follows a colon). Failed: `address`,
+             *     `no_such_site`, `private_address`, `redirects`, `too_large:<bytes>`,
+             *     `timeout`, `no_answer`, `http:<status>`, `robots`, `credential`,
+             *     `client`, `interrupted`. Completed: `page_limit:<most>`,
+             *     `errors_in_a_row:<how many>`, `sitemap`, `no_right`, `not_taken_in`.
+             */
             last_error?: string | null;
             /** Format: int32 */
             max_depth: number;
-            /** Format: int32 */
+            /**
+             * Format: int64
+             * @description The pages its crawls found.
+             */
             pages_found: number;
-            /** Format: int32 */
+            /**
+             * Format: int64
+             * @description Those of them that are in the knowledge base.
+             */
             pages_imported: number;
             /**
              * Format: int64
-             * @description K6-T10: send it back as `If-Match` to change the settings.
+             * @description K6-T10: the version of the settings, sent back as `If-Match` to
+             *     change them. A crawl does not raise it.
              */
             row_version: number;
             /** @description K6-T1: `manual | daily | weekly`. */
@@ -73992,6 +75500,12 @@ export interface components {
             sitemap_url?: string | null;
             /** @description `pending | crawling | completed | failed`. */
             status: string;
+            /**
+             * Format: int64
+             * @description How many of its items wait for a decision, because the site changed a
+             *     text somebody had published.
+             */
+            to_review: number;
             url: string;
             /** @description K6-T1: watch for changes and report them, import nothing. */
             watch_only: boolean;
@@ -75244,8 +76758,6 @@ export interface components {
             row_version: number;
         };
         UpdateDomainBody: {
-            /** Format: uuid */
-            deputy_ref?: string | null;
             /**
              * @description Absent = leave unchanged; empty string clears the description back to
              *     `NULL` (same convention as that handler's `category` field).
@@ -75257,18 +76769,16 @@ export interface components {
              */
             name?: string | null;
             /**
+             * Format: uuid
+             * @description The domain this one is a sub-domain of. Absent = leave unchanged;
+             *     `null` = none.
+             */
+            parent_ref?: string | null;
+            /**
              * Format: int64
              * @description Optimistic-concurrency guard (guidelines §2).
              */
             row_version: number;
-            /**
-             * Format: uuid
-             * @description Absent = leave unchanged. There is deliberately no way to explicitly
-             *     clear an already-set steward/deputy back to unassigned in this pass
-             *     — reassign to a different systemuser, or delete and recreate the
-             *     domain, until a real need for clearing is demonstrated.
-             */
-            steward_ref?: string | null;
         };
         /** @description A schedule change; absent fields stay as they are. */
         UpdateDrillSchedule: {
@@ -75519,21 +77029,11 @@ export interface components {
             /** @description L1-T7: omitting it keeps the current one; an empty one removes it. */
             external_system?: string | null;
             /**
-             * @description Omitting the field keeps the current filter; providing one (`[]` for
-             *     "match nothing" or a non-empty list) replaces it wholesale. Phase 1
-             *     has no way to PATCH a filter back to NULL ("match everything") short
-             *     of deleting and recreating the subscription — a narrower surface than
-             *     double-`Option` JSON semantics would give, deliberately: serde's
-             *     default `Option<Option<T>>` handling cannot distinguish an absent key
-             *     from an explicit `null` without a custom deserializer this crate
-             *     doesn't carry, and a silently-wrong distinction here is worse than a
-             *     missing feature.
+             * @description The record types it is narrowed to: omitting the field keeps them, a
+             *     list replaces them, an empty one takes the narrowing away.
              */
             filter_entity_logicalnames?: string[] | null;
-            /**
-             * @description Same replace-wholesale-or-omit convention as the two filters above —
-             *     see this struct's doc comment. Migration `0441`.
-             */
+            /** @description As the two above. Migration `0441`. */
             filter_event_names?: string[] | null;
             filter_operations?: string[] | null;
             is_active?: boolean | null;
@@ -75559,7 +77059,6 @@ export interface components {
         UpdateTargetBody: {
             /** @description Administrators only. */
             allow_host?: string | null;
-            audience?: string | null;
             /** @description Administrators only. */
             credential_ref?: string | null;
             exclude_patterns?: string | null;
@@ -75885,6 +77384,22 @@ export interface components {
             period_start: string;
             /** @description `[{"sequence": [..], "hash", "count"}]`, ordered by count DESC. */
             variants: unknown;
+        };
+        /** @description One category's rate. */
+        VatRate: {
+            /** @description `standard`, `reduced`, `zero_rated`, `exempt` or `out_of_scope`. */
+            category: string;
+            /** @description Percent, a decimal in text (`15`). */
+            percent: string;
+        };
+        /** @description What VAT a line carries on a day, by its category. */
+        VatRates: {
+            /** @description Where the deployment sells: ISO 3166-1, two letters. */
+            country: string;
+            /** Format: date */
+            day: string;
+            /** @description The categories with a known rate that day. */
+            rates: components["schemas"]["VatRate"][];
         };
         VerifyEmailConfirmBody: {
             token: string;
@@ -76233,6 +77748,8 @@ export interface components {
             counts: Record<string, never>;
             /** Format: date-time */
             created_at: string;
+            /** Format: uuid */
+            created_by: string;
             error?: string | null;
             /** Format: date-time */
             finished_at?: string | null;
@@ -76252,6 +77769,12 @@ export interface components {
             /** @description `queued`, `running`, `loaded`, `failed` or `rolled_back`. */
             status: string;
             system: string;
+            /**
+             * Format: int64
+             * @description Imports of the wave that have not finished: what was read is still
+             *     being written.
+             */
+            unfinished: number;
         };
         WebChatMetrics: {
             /**
@@ -76654,6 +78177,24 @@ export interface components {
              */
             preview?: boolean;
         };
+        /** @description A widget as its designer has it, saved or not. */
+        WidgetPreviewInputs: {
+            /** @description Its settings, held to the same rules as a saved widget's. */
+            config?: Record<string, never>;
+            /** @description The filters of its page, the ones that are not saved yet included. */
+            filters?: components["schemas"]["PreviewFilter"][];
+            /** @description Values for those filters, by name, as the data routes take them. */
+            parameters?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            query_id?: string | null;
+            /** @description The page's IANA time zone; without one the caller's own counts. */
+            timezone?: string | null;
+            /** Format: uuid */
+            view_id?: string | null;
+            widget_type: string;
+        };
         /**
          * @description What a viewer may send to the records route: the data route's values plus
          *     which bucket to list.
@@ -76711,18 +78252,6 @@ export interface components {
             trails: components["schemas"]["RecordTrail"][];
             /** Format: uuid */
             widget_id: string;
-        };
-        WithdrawConsentBody: {
-            /**
-             * @description E27-T1: the channel the consent is for (`any` when absent): `email`,
-             *     `sms`, `whatsapp`, `phone` or `ads`.
-             */
-            channel?: string | null;
-            evidence?: string | null;
-            purpose_key: string;
-            regarding_entity?: string | null;
-            regarding_id?: string | null;
-            subject_reference: string;
         };
         /**
          * @description One row of `GET /api/v1/project/{id}/work-items/rollup` — a work item's
@@ -76788,10 +78317,16 @@ export interface components {
         WorkbenchRow: {
             /** @description `<kind>:<object_ref>`, the XLIFF unit id. */
             key: string;
+            /**
+             * @description The layer the translation belongs to; only that layer changes it.
+             *     Absent where there is none yet, only a draft, or a built-in one.
+             */
+            owner_layer?: string | null;
             source: string;
             /**
              * @description `untranslated`, `stale` (the source changed since it was translated),
-             *     `draft` (not yet reviewed) or `reviewed`.
+             *     `draft` (not yet reviewed), `reviewed`, or `built_in`: nobody
+             *     translated it here, and readers see the platform's own word.
              */
             status: string;
             target?: string | null;
@@ -76939,7 +78474,10 @@ export interface components {
             /** @description Labels written. */
             imported: number;
             locale: string;
-            /** @description Units with no translation, left alone. */
+            /**
+             * @description Units with no translation, or with the one readers already see, left
+             *     alone.
+             */
             skipped: number;
         };
     };
@@ -85963,6 +87501,8 @@ export interface operations {
                 parent_page_id?: string;
                 /** @description Text the name contains. */
                 search?: string;
+                /** @description Every page of the space instead of one level, each with its parent. */
+                whole?: boolean;
                 /** @description One-based: page 1 is the first page. */
                 page?: number;
                 /** @description Rows per page. */
@@ -91189,8 +92729,8 @@ export interface operations {
                 /** @description Only this quality dimension. */
                 dimension?: string;
                 /**
-                 * @description `open`, `in_progress`, `fixed`, `accepted` or `resolved`. Omit for
-                 *     every status.
+                 * @description `open`, `in_progress`, `fixed`, `accepted` or `resolved`; several are
+                 *     separated by commas (`open,in_progress`). Omit for every status.
                  */
                 status?: string;
                 /** @description L2-T4: only the issues this person owns. */
@@ -91276,7 +92816,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Neither the issue's owner nor an administrator */
+            /** @description Neither the issue's owner, a steward of its data domain nor an administrator */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -91296,63 +92836,6 @@ export interface operations {
             };
             /** @description Unknown status, or accepted without a reason */
             422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    resolve_issue: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The issue */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Issue marked resolved */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Missing or invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Caller lacks the required privilege */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Issue not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Issue already resolved */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -91638,9 +93121,8 @@ export interface operations {
                 /** @description Only this entity (its logical name). */
                 entity: string;
                 /**
-                 * @description Must be one of `DIMENSIONS` — validated below rather than by the
-                 *     column CHECK constraint alone, so a bad value gets a 422 instead of a
-                 *     masked-internal 500 from a constraint violation.
+                 * @description `completeness`, `uniqueness`, `validity`, `consistency`, `timeliness`
+                 *     or `overall`.
                  */
                 dimension: string;
                 /** @description One-based: page 1 is the first page. */
@@ -92910,7 +94392,7 @@ export interface operations {
     list_requests: {
         parameters: {
             query?: {
-                /** @description `"pending" | "blocked" | "fulfilled" | "rejected"`. */
+                /** @description `pending`, `blocked`, `fulfilled` or `rejected`; `open` is the first two. */
                 status?: string;
                 /**
                  * @description `"access" | "erasure" | "portability" | "objection" | "restriction" |
@@ -93008,6 +94490,171 @@ export interface operations {
             };
             /** @description Request failed validation */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The request */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DsrRequestDetail"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    close_dsr_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The request */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseBody"];
+            };
+        };
+        responses: {
+            /** @description The request is closed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DsrRequestSummary"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No open request with this id */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A bad outcome, or an empty or too long resolution */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    download_dsr_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The request */
+                id: string;
+                /** @description The record type, as the request's outcome names it */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The copy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": string;
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request made no such file, or it is gone */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -93218,69 +94865,6 @@ export interface operations {
             };
             /** @description No restriction request with this id */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    rectify: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The rectification request's id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RectifyBody"];
-            };
-        };
-        responses: {
-            /** @description The request is closed */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RestrictionResult"];
-                };
-            };
-            /** @description Missing or invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Caller lacks the required privilege */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description No pending rectification request with this id */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description A bad outcome, or an empty or too long resolution */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -93862,9 +95446,12 @@ export interface operations {
     label_workbench: {
         parameters: {
             query: {
-                /** @description The language, e.g. `ar-SA`. */
+                /** @description The language, e.g. `ar`, which answers for its regions too. */
                 locale: string;
-                /** @description `untranslated`, `stale`, `draft` or `reviewed`; all when absent. */
+                /**
+                 * @description `untranslated`, `stale`, `draft`, `reviewed` or `built_in`; all when
+                 *     absent.
+                 */
                 status?: string;
             };
             header?: never;
@@ -97884,6 +99471,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Another domain has this name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Request failed validation */
             422: {
                 headers: {
@@ -97945,6 +99541,66 @@ export interface operations {
             };
         };
     };
+    delete_domain: {
+        parameters: {
+            query: {
+                /** @description Optimistic-concurrency guard (guidelines §2). */
+                row_version: number;
+            };
+            header?: never;
+            path: {
+                /** @description The domain */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Domain not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description row_version conflict, or something still belongs to the domain */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     update_domain: {
         parameters: {
             query?: never;
@@ -97997,7 +99653,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description row_version conflict */
+            /** @description row_version conflict, or another domain has this name */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -99071,6 +100727,51 @@ export interface operations {
             };
             /** @description No such override */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_all_imports: {
+        parameters: {
+            query?: {
+                /** @description Only imports into this record type (its logical name). */
+                entity?: string;
+                /** @description One-based: page 1 is the first page. */
+                page?: number;
+                /** @description Rows per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of import jobs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_ImportJobView"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -100563,18 +102264,12 @@ export interface operations {
     list_holds: {
         parameters: {
             query?: {
-                /**
-                 * @description `"active" | "released"`. Defaults to `"active"` — the common case
-                 *     (an operator checking what's currently frozen), matching
-                 *     `retention_admin.rs::list_actions`'s "no filter = the operationally
-                 *     interesting subset" precedent... except that endpoint defaults to
-                 *     unfiltered; this one defaults to `active` specifically because an
-                 *     unbounded, ever-growing history of released holds is the
-                 *     less-common query.
-                 */
+                /** @description `active` (the default) or `released`. */
                 status?: string;
                 /** @description Only this entity (its logical name). */
                 entity_logicalname?: string;
+                /** @description Only matters whose reference contains this, whatever the letter case. */
+                matter?: string;
                 /** @description One-based: page 1 is the first page. */
                 page?: number;
                 /** @description Rows per page. */
@@ -100829,8 +102524,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Request failed validation */
-            422: {
+            /** @description No such hold */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -101105,6 +102800,8 @@ export interface operations {
                 change?: string;
                 /** @description Edges walked downstream, 1 to 10 (default 5). */
                 depth?: number;
+                /** @description The reader's language, such as `ar-SA`; the deployment's own without it. */
+                locale?: string;
             };
             header?: never;
             path?: never;
@@ -102946,6 +104643,8 @@ export interface operations {
                 status?: string;
                 /** @description `boot | admin | replay | change`. */
                 source?: string;
+                /** @description `true` leaves out the releases that changed nothing worth a look. */
+                with_items?: boolean;
                 /**
                  * @description One-based (D-347): page 1 is the first page. Values below 1 are
                  *     clamped up to 1 rather than rejected, matching the legacy lists.
@@ -103940,6 +105639,8 @@ export interface operations {
                 target_entity?: string;
                 /** @description Only this status. */
                 status?: string;
+                /** @description Only this kind of source: `csv`, `json` or `connector`. */
+                source_kind?: string;
                 /** @description One-based: page 1 is the first page. */
                 page?: number;
                 /** @description Rows per page. */
@@ -104542,7 +106243,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description A wave is already queued or running */
+            /** @description A wave is already queued, running or still being written */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -104955,6 +106656,44 @@ export interface operations {
             };
             /** @description Run is not yet approved */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_sources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The systems, all on one page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_MigrationSource"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -106574,7 +108313,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description A bad range, step or labels filter */
+            /** @description An unknown metric, or a bad range, step or labels filter */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -119364,7 +121103,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description row_version mismatch, no open changeset to record into, or the model is owned by another layer */
+            /** @description row_version mismatch, another model of the entity is active, no open changeset to record into, or the model is owned by another layer */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -120380,6 +122119,65 @@ export interface operations {
             };
             /** @description Unknown kind, wrong content type or unsafe SVG */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_theme_asset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The theme */
+                id: string;
+                /** @description `logo`, `logo_dark`, `favicon`, `font_arabic`, `font_latin` or `guidelines_pdf` */
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
+                };
+            };
+            /** @description Unchanged since the ETag the caller holds */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller is not an administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The version has no file of that kind */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -127072,7 +128870,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Not published, or row_version is stale */
+            /** @description Neither approved nor published, or row_version is stale */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -127394,6 +129192,69 @@ export interface operations {
             };
             /** @description Another request is already changing this dashboard */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_widget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The dashboard being designed */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WidgetPreviewInputs"];
+            };
+        };
+        responses: {
+            /** @description What the widget would show */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WidgetDataResponse"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such dashboard, or the caller may not change it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Settings that could not be saved either, an unknown filter or a malformed value */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -131061,7 +132922,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Not issued, already fully credited, or the series is being issued */
+            /** @description Not issued, or the series is being issued */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -131070,7 +132931,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description No reason */
+            /** @description No reason, or everything is credited already */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -131273,7 +133134,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description No reason, no lines, or a line without a positive quantity */
+            /** @description No reason, or a line without a positive quantity */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -132455,6 +134316,38 @@ export interface operations {
             };
         };
     };
+    get_vat_rates: {
+        parameters: {
+            query?: {
+                /** @description Default today. */
+                day?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rates of the day */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VatRates"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     restore_operation: {
         parameters: {
             query?: never;
@@ -132580,7 +134473,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReaderOf"];
+            };
+        };
         responses: {
             /** @description Cancelled */
             200: {
@@ -132656,6 +134553,61 @@ export interface operations {
             };
             /** @description Not a time the page offers */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_booking_times: {
+        parameters: {
+            query?: {
+                /** @description From (UTC); not before the page's notice. */
+                from?: string;
+                /** @description To (UTC); not past the page's horizon, at most 31 days after `from`. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The signed manage link token */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Free times */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreeTimes"];
+                };
+            };
+            /** @description Altered or expired link */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The booking is cancelled or started */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -132879,6 +134831,66 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_calendar_assignments: {
+        parameters: {
+            query: {
+                /** @description The calendar. */
+                calendar_id: string;
+                /**
+                 * @description One-based (D-347): page 1 is the first page. Values below 1 are
+                 *     clamped up to 1 rather than rejected, matching the legacy lists.
+                 */
+                page?: number;
+                /**
+                 * @description Rows per page, clamped to `1..=MAX_PAGE_SIZE`. Defaults to
+                 *     `DEFAULT_PAGE_SIZE`.
+                 */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the calendar's people and teams */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_AssignmentRow"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A malformed page or page size */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -133828,6 +135840,51 @@ export interface operations {
             };
         };
     };
+    catalog_list_access_requests: {
+        parameters: {
+            query?: {
+                /** @description Only these: `pending`, `granted`, `refused` or `withdrawn`. */
+                status?: string;
+                /** @description One-based: page 1 is the first page. */
+                page?: number;
+                /** @description Rows per page. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of requests with the asset of each */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_CatalogAccessRequestItem"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown status */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     catalog_decide_access: {
         parameters: {
             query?: never;
@@ -133900,10 +135957,54 @@ export interface operations {
             };
         };
     };
+    catalog_list_access_roles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The access request */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The roles that give the access */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_CatalogAccessRole"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such request the caller decides */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     catalog_search_assets: {
         parameters: {
             query?: {
-                /** @description Words matched against names and descriptions in English and Arabic. */
+                /**
+                 * @description Words, or how they begin, in names, references and descriptions in
+                 *     English and Arabic.
+                 */
                 q?: string;
                 /** @description One asset kind (`entity`, `attribute`, `view`, …). */
                 kind?: string;
@@ -133911,6 +136012,13 @@ export interface operations {
                 domain?: string;
                 /** @description One label. */
                 label?: string;
+                /**
+                 * @description The asset with exactly this reference: a logical name,
+                 *     `entity.field` or an id.
+                 */
+                ref?: string;
+                /** @description The reader's language, such as `ar-SA`: the names assets are listed by. */
+                locale?: string;
                 /** @description One-based: page 1 is the first page. */
                 page?: number;
                 /** @description Rows per page. */
@@ -133962,7 +136070,10 @@ export interface operations {
     };
     catalog_get_asset: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The reader's language, such as `ar-SA`; the deployment's own without it. */
+                locale?: string;
+            };
             header?: never;
             path: {
                 /** @description The asset */
@@ -134053,7 +136164,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description No such asset */
+            /** @description No such asset, or none the catalogue shows the caller */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -134228,129 +136339,6 @@ export interface operations {
             };
         };
     };
-    catalog_list_entities: {
-        parameters: {
-            query?: {
-                /** @description Matches against logicalname or display name, case-insensitive substring. */
-                q?: string;
-                /**
-                 * @description `data_domain.id` (M15) — restricts to entities assigned to
-                 *     this domain.
-                 */
-                domain?: string;
-                /**
-                 * @description `attribute_info.data_classification` (`0087`) — restricts
-                 *     to entities with at least one attribute at this classification.
-                 */
-                classification?: string;
-                /** @description One-based: page 1 is the first page. */
-                page?: number;
-                /** @description Rows per page. */
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaginatedResponse_CatalogEntitySummary"];
-                };
-            };
-            /** @description Missing or invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Caller lacks the required privilege */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request failed validation */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    catalog_get_entity: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The entity's logical name */
-                logicalname: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogEntityDetail"];
-                };
-            };
-            /** @description Missing or invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Caller lacks the required privilege */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Entity not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request failed validation */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     catalog_export: {
         parameters: {
             query?: {
@@ -134422,6 +136410,8 @@ export interface operations {
                  *     `DEFAULT_PAGE_SIZE`.
                  */
                 page_size?: number;
+                /** @description The reader's language, such as `ar-SA`; the deployment's own without it. */
+                locale?: string;
             };
             header?: never;
             path?: never;
@@ -134429,7 +136419,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A page of labelled attributes and their readers */
+            /** @description A page of attributes and what uses each */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -136544,6 +138534,66 @@ export interface operations {
             };
         };
     };
+    grant_consent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordConsentBody"];
+            };
+        };
+        responses: {
+            /** @description Written down */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentRow"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks audit_consent.create */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such record, or the caller may not read it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown purpose or channel, nobody named, or a date in the future */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     create_link: {
         parameters: {
             query?: never;
@@ -136557,7 +138607,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The link's token */
+            /** @description The link */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -136687,6 +138737,58 @@ export interface operations {
             };
         };
     };
+    consent_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The type of the record (`contact`). */
+                entity: string;
+                /** @description The id of the record. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the person allows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentStatus"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks audit_consent.read */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such record, or the caller may not read it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     withdraw_consent: {
         parameters: {
             query?: never;
@@ -136696,11 +138798,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WithdrawConsentBody"];
+                "application/json": components["schemas"]["RecordConsentBody"];
             };
         };
         responses: {
-            /** @description Success */
+            /** @description Written down */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -136718,7 +138820,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Caller lacks the required privilege */
+            /** @description Caller lacks audit_consent.create */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -136727,7 +138829,16 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Request failed validation */
+            /** @description No such record, or the caller may not read it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown purpose or channel, nobody named, or a date in the future */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -140845,14 +142956,13 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description One-based (D-347): page 1 is the first page. Values below 1 are
-                 *     clamped up to 1 rather than rejected, matching the legacy lists.
+                 * @description Only this kind: `duplicate`, `quality_issue`, `access_request` or
+                 *     `legal_hold`.
                  */
+                source?: string;
+                /** @description One-based: page 1 is the first page. */
                 page?: number;
-                /**
-                 * @description Rows per page, clamped to `1..=MAX_PAGE_SIZE`. Defaults to
-                 *     `DEFAULT_PAGE_SIZE`.
-                 */
+                /** @description Rows per page. */
                 page_size?: number;
             };
             header?: never;
@@ -140872,6 +142982,15 @@ export interface operations {
             };
             /** @description Missing or invalid credentials */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown source */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -142302,6 +144421,56 @@ export interface operations {
             };
         };
     };
+    revrec_change_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The change */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangePreview"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks contract_change.read */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such change the caller may see, or revenue recognition is off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     revrec_change_apply: {
         parameters: {
             query?: never;
@@ -142898,6 +145067,47 @@ export interface operations {
             };
         };
     };
+    read_notice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The hold */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldNotice"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller is not a custodian of this hold */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     acknowledge_hold: {
         parameters: {
             query?: never;
@@ -142968,20 +145178,23 @@ export interface operations {
     };
     lineage_cleanup: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The reader's language, such as `ar-SA`; the deployment's own without it. */
+                locale?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Dangling edges, cycles and unused attributes */
+            /** @description Links to things that are gone, cycles and unused attributes */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Cleanup"];
+                    "application/json": components["schemas"]["LineageCleanup"];
                 };
             };
             /** @description Missing or invalid credentials */
@@ -143007,10 +145220,12 @@ export interface operations {
     lineage_compare: {
         parameters: {
             query: {
-                /** @description The older graph version. */
-                from: number;
-                /** @description The newer graph version. */
-                to: number;
+                /** @description The earlier moment. */
+                since: string;
+                /** @description The later one; now when absent. */
+                until?: string;
+                /** @description The reader's language, such as `ar-SA`; the deployment's own without it. */
+                locale?: string;
             };
             header?: never;
             path?: never;
@@ -143018,13 +145233,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Edges added and removed */
+            /** @description The links that began and ended, the latest first */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Comparison"];
+                    "application/json": components["schemas"]["LineageComparison"];
                 };
             };
             /** @description Missing or invalid credentials */
@@ -143038,6 +145253,15 @@ export interface operations {
             };
             /** @description Caller lacks the required privilege */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The later moment is not after the earlier one */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -143226,8 +145450,10 @@ export interface operations {
                 depth?: number;
                 /** @description Definition kinds to keep, comma separated. */
                 kinds?: string;
-                /** @description The graph version to read as of; the current graph when absent. */
-                version?: number;
+                /** @description Read the graph as it stood at this moment; as it is now when absent. */
+                at?: string;
+                /** @description The reader's language, such as `ar-SA`; the deployment's own without it. */
+                locale?: string;
             };
             header?: never;
             path: {
@@ -143246,7 +145472,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Graph"];
+                    "application/json": components["schemas"]["LineageGraph"];
                 };
             };
             /** @description Missing or invalid credentials */
@@ -146780,6 +149006,35 @@ export interface operations {
             };
             /** @description A missing or malformed If-Match */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    master_entities_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every master entity the caller may see, by name, in one page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_MasterEntityItem"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -153657,7 +155912,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What the payer is asked to pay */
+            /** @description What the payer is asked to pay, or paid */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -153666,7 +155921,7 @@ export interface operations {
                     "application/json": components["schemas"]["PayView"];
                 };
             };
-            /** @description No live link (unknown, wrong, expired, used or cancelled) */
+            /** @description No such link (unknown, wrong, expired, cancelled, or paid long ago) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -156200,7 +158455,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The queries shared with the caller */
+            /** @description The queries the caller can run by id */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -159686,6 +161941,81 @@ export interface operations {
             };
         };
     };
+    put_sales_lines: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The opportunity's row_version, quoted */
+                "If-Match": string;
+            };
+            path: {
+                /** @description The opportunity */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalesLinesBody"];
+            };
+        };
+        responses: {
+            /** @description The lines are written and the deal repriced */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesLinesChanged"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller may not update this opportunity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such opportunity, or a line that is not one of its lines */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Stale row_version, or the deal is being changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description If-Match missing, a bad value, or product_not_on_price_list */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     post_sales_line: {
         parameters: {
             query?: never;
@@ -160746,10 +163076,12 @@ export interface operations {
     get_sales_price_list_products: {
         parameters: {
             query?: {
-                /** @description Words in the product's English or Arabic name. */
+                /** @description Part of the product's English or Arabic name, or of its SKU. */
                 q?: string;
                 /** @description An exact SKU or barcode. */
                 sku?: string;
+                /** @description Only this product: what it costs on the price list. */
+                product?: string;
                 /** @description The date the line is for; today when absent. */
                 on?: string;
                 /** @description One-based: page 1 is the first page. */
@@ -160795,6 +163127,72 @@ export interface operations {
             };
             /** @description No such price list */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_sales_product_price: {
+        parameters: {
+            query: {
+                /** @description The customer: their own price comes before the price list's. */
+                account?: string;
+                /** @description ISO 4217, three letters. */
+                currency: string;
+                /** @description Default 1. */
+                quantity?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The product */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The price, or none on any list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductPrice"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller may not read products */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such product or account the caller may read */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The currency or the quantity is not readable */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -161048,7 +163446,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description A product has no price, or If-Match is missing */
+            /** @description The quote is no draft, a product has no price, or If-Match is missing */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -161123,7 +163521,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The policy names no active approval process, or If-Match is missing */
+            /** @description The quote has no lines, the policy names no active approval process, or If-Match is missing */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -166518,6 +168916,44 @@ export interface operations {
             };
         };
     };
+    get_webcrawl_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrawlStatus"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller may not read sources */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_targets: {
         parameters: {
             query?: {
@@ -166598,7 +169034,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Caller lacks the required privilege, or webcrawl.enabled is false */
+            /** @description The caller may not manage sources, or set an administrator's setting */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -166607,8 +169043,67 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Request failed validation */
+            /** @description Not a website's address, one on a private network, or a setting outside its values */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description feature_unavailable: crawling is off (webcrawl.enabled) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_webcrawl_target: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The target */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetListItem"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller may not read sources */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Target not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -166802,6 +169297,65 @@ export interface operations {
             };
         };
     };
+    keep_webcrawl_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The source */
+                id: string;
+                /** @description The page whose item stays as it is */
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item keeps its text */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller may not manage sources or change the item */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such page, or it became no item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description version_conflict: the item was being changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     import_pages: {
         parameters: {
             query?: never;
@@ -166895,8 +169449,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Caller lacks the required privilege */
+            /** @description The caller may not read sources */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Target not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -166906,28 +169469,28 @@ export interface operations {
             };
         };
     };
-    update_selection: {
+    get_webcrawl_page_text: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 /** @description The target */
                 id: string;
+                /** @description The page */
+                page_id: string;
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SelectionBody"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Success */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageText"];
+                };
             };
             /** @description Missing or invalid credentials */
             401: {
@@ -166938,7 +169501,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Caller lacks the required privilege */
+            /** @description The caller may not read sources */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -166947,8 +169510,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Request failed validation */
-            422: {
+            /** @description No such page, or it has no text */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -166988,7 +169551,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Caller lacks the required privilege, or webcrawl.enabled is false */
+            /** @description The caller may not manage sources */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -166999,6 +169562,15 @@ export interface operations {
             };
             /** @description Target not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description feature_unavailable: crawling is off (webcrawl.enabled) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -168129,6 +170701,8 @@ export interface operations {
             query?: {
                 /** @description Only this status. */
                 status?: string;
+                /** @description Only runs of this flow. */
+                definition_id?: string;
                 /** @description Only instances about this record. */
                 correlation_entity_id?: string;
                 /** @description One-based: page 1 is the first page. */
@@ -171525,6 +174099,58 @@ export interface operations {
             };
         };
     };
+    import_columns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The entity */
+                entity: string;
+                /** @description The import job */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The columns; none before the file is read */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportColumns"];
+                };
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller may not import this entity's records */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such import the caller may see */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     dry_run_import: {
         parameters: {
             query?: never;
@@ -171643,6 +174269,10 @@ export interface operations {
             query?: {
                 /** @description Rows to show, 1 to 200 (50 by default). */
                 limit?: number;
+                /** @description Only rows with this status, such as `invalid`. */
+                status?: string;
+                /** @description Only rows that seem to be here already, or to repeat another row. */
+                duplicates?: boolean;
             };
             header?: never;
             path: {
@@ -173213,6 +175843,76 @@ export interface operations {
                 };
             };
             /** @description Request failed validation */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    discard_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The entity's logical name */
+                entity: string;
+                /** @description The record */
+                id: string;
+                /** @description The draft */
+                comm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The draft is gone */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Caller lacks the required privilege */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Record not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The draft is under an active legal hold */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description It is no draft on this record, or no longer there */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -177202,6 +179902,38 @@ export interface operations {
             };
         };
     };
+    portal_oidc_providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Web portal keyword */
+                keyword: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalProvider"][];
+                };
+            };
+            /** @description No such portal */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     portal_oidc_callback: {
         parameters: {
             query?: {
@@ -177884,7 +180616,10 @@ export interface operations {
     };
     portal_me: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The language to name things in, as a tag like `ar-AE`; the deployment's own when absent. */
+                locale?: string;
+            };
             header?: never;
             path: {
                 /** @description Web portal keyword */
@@ -177934,7 +180669,10 @@ export interface operations {
     };
     portal_update_me: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The language to name things in, as a tag like `ar-AE`; the deployment's own when absent. */
+                locale?: string;
+            };
             header: {
                 /** @description The profile's row_version from GET /me */
                 "If-Match": string;
@@ -178504,7 +181242,10 @@ export interface operations {
     };
     portal_metadata_index: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The language to name things in, as a tag like `ar-AE`; the deployment's own when absent. */
+                locale?: string;
+            };
             header?: never;
             path: {
                 /** @description Web portal keyword */
@@ -178554,7 +181295,10 @@ export interface operations {
     };
     portal_metadata_entity: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The language to name things in, as a tag like `ar-AE`; the deployment's own when absent. */
+                locale?: string;
+            };
             header?: never;
             path: {
                 /** @description Web portal keyword */
@@ -178625,15 +181369,6 @@ export interface operations {
                     "application/json": components["schemas"]["PaginatedResponse_PortalPageSummary"];
                 };
             };
-            /** @description No valid portal session */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
             /** @description Consent to the portal's current terms is missing */
             403: {
                 headers: {
@@ -178677,7 +181412,7 @@ export interface operations {
                     "application/json": components["schemas"]["PortalPage"];
                 };
             };
-            /** @description No valid portal session */
+            /** @description The page is not public and there is no valid portal session */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -179093,7 +181828,7 @@ export interface operations {
                 page?: number;
                 /** @description At most the portal's page-size cap (100 or less) */
                 page_size?: number;
-                /** @description A filterable field */
+                /** @description A filterable field; the newest records come first without one */
                 order_by?: string;
                 /** @description `asc` (default) or `desc` */
                 order?: string;
@@ -180190,7 +182925,7 @@ export interface operations {
                 country: string;
                 /** @description The delivery city, for city-specific rates. */
                 city?: string;
-                /** @description The order's total, a decimal (for free-over rates). */
+                /** @description The products' total without VAT, a decimal. */
                 total?: string;
             };
             header?: never;

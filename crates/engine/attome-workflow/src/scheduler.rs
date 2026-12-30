@@ -1405,6 +1405,24 @@ pub(crate) fn resolve_input(
     Value::Object(obj)
 }
 
+/// The record a step works on, wired into its `record_id` port: an id by
+/// itself, what a step hands on about one record (`{"id"}`), or what a flow
+/// starts with when a record changed or its turn came (`{"record_id"}`).
+pub(crate) fn wired_record(node_type: &str, input: &Value) -> Result<Uuid, AppError> {
+    let given = input.get("record_id").unwrap_or(&Value::Null);
+    given
+        .as_str()
+        .or_else(|| {
+            ["id", "record_id"]
+                .into_iter()
+                .find_map(|key| given.get(key).and_then(Value::as_str))
+        })
+        .and_then(|id| Uuid::parse_str(id).ok())
+        .ok_or_else(|| {
+            AppError::Validation(format!("{node_type} node has no resolvable record_id"))
+        })
+}
+
 fn output_hash(node: &GraphNode, input: &Value) -> String {
     use sha2::{Digest, Sha256};
     let canonical =
@@ -2042,10 +2060,6 @@ pub(crate) fn approval_taken_port(decision: &str) -> Option<&'static str> {
     }
 }
 
-/// A18-T8: brings the wired record back from the recycle bin through
-/// `restore_record_for`, the path the bin's own restore takes. A record
-/// already live succeeds unchanged, which is what makes a crash-replay after
-/// the restore committed harmless.
 /// A15-T9: the "if a duplicate exists" step. Reads the live record and looks
 /// it up under every active duplicate rule of its entity
 /// (`attome_records::duplicate_check::find_any`); `found` carries the
@@ -2071,13 +2085,7 @@ async fn execute_duplicate_check(
                 "unknown entity {entity_name:?} in workflow node config"
             ))
         })?;
-    let record_id = input
-        .get("record_id")
-        .and_then(|v| v.as_str().or_else(|| v.get("id").and_then(Value::as_str)))
-        .and_then(|s| Uuid::parse_str(s).ok())
-        .ok_or_else(|| {
-            AppError::Validation("duplicate_check node has no resolvable record_id".into())
-        })?;
+    let record_id = wired_record("duplicate_check", input)?;
     let row: Option<Value> = sqlx::query_scalar(&format!(
         "SELECT to_jsonb(t) FROM {} t WHERE id = $1 AND is_active = true",
         attome_core::quote_ident(entity_name)
@@ -2165,11 +2173,7 @@ async fn execute_assign(
         .get("territory_field")
         .and_then(Value::as_str)
         .unwrap_or("territory_ref");
-    let record_id = input
-        .get("record_id")
-        .and_then(|v| v.as_str().or_else(|| v.get("id").and_then(Value::as_str)))
-        .and_then(|s| Uuid::parse_str(s).ok())
-        .ok_or_else(|| AppError::Validation("assign node has no resolvable record_id".into()))?;
+    let record_id = wired_record("assign", input)?;
     if state.entities.load().get(entity_name).is_none() {
         return Err(AppError::internal(format!(
             "unknown entity {entity_name:?} in workflow node config"
@@ -2244,6 +2248,10 @@ async fn execute_assign(
     .await
 }
 
+/// A18-T8: brings the wired record back from the recycle bin through
+/// `restore_record_for`, the path the bin's own restore takes. A record
+/// already live succeeds unchanged, which is what makes a crash-replay after
+/// the restore committed harmless.
 async fn execute_restore_record(
     state: &EngineState,
     ctx: &SecurityContext,
@@ -2270,13 +2278,7 @@ async fn execute_restore_record(
             "{entity_name} records are never deleted, so none can be restored"
         )));
     }
-    let record_id = input
-        .get("record_id")
-        .and_then(|v| v.as_str().or_else(|| v.get("id").and_then(Value::as_str)))
-        .and_then(|s| Uuid::parse_str(s).ok())
-        .ok_or_else(|| {
-            AppError::Validation("restore_record node has no resolvable record_id".into())
-        })?;
+    let record_id = wired_record("restore_record", input)?;
     let live: Option<bool> = sqlx::query_scalar(&format!(
         "SELECT is_active FROM {} WHERE id = $1",
         attome_core::quote_ident(entity_name)
@@ -2357,13 +2359,7 @@ async fn update_by_rule<'a>(
     use crate::conflict::{self, ConflictStep, MergeCheck, OnConflict};
 
     let entity_name = meta.logicalname.as_str();
-    let record_id = input
-        .get("record_id")
-        .and_then(|v| v.as_str().or_else(|| v.get("id").and_then(Value::as_str)))
-        .and_then(|s| Uuid::parse_str(s).ok())
-        .ok_or_else(|| {
-            AppError::Validation("update_record node has no resolvable record_id".into())
-        })?;
+    let record_id = wired_record("update_record", input)?;
     let mut rule = OnConflict::from_config(node.config.get("on_conflict"))?;
     // Resuming from an `ask_person` approval: approved applies the changes
     // over the record as it is now; anything else ends the node.
@@ -3891,6 +3887,54 @@ mod webhook_ssrf_tests {
             }
             other => panic!("expected AppError::Internal, got: {other:?}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod wired_record_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn of(given: Value) -> Option<Uuid> {
+        wired_record("update_record", &json!({ "record_id": given })).ok()
+    }
+
+    #[test]
+    fn a_step_finds_its_record_in_whatever_the_step_before_hands_on() {
+        let id = Uuid::from_u128(7);
+        assert_eq!(of(json!(id)), Some(id));
+        assert_eq!(of(json!({ "id": id })), Some(id), "a record that was added");
+        let changed = json!({ "entity_logicalname": "lead", "record_id": id, "operation": "update", "changed_attributes": ["status"] });
+        assert_eq!(
+            of(changed),
+            Some(id),
+            "the record whose change started the flow"
+        );
+        let scheduled =
+            json!({ "trigger": "schedule", "slot_at": "2026-12-30T09:00:00Z", "record_id": id });
+        assert_eq!(of(scheduled), Some(id), "the record whose turn it is");
+        // A record that itself names another one is meant, not the other one.
+        let note = json!({ "id": id, "record_id": Uuid::from_u128(8) });
+        assert_eq!(of(note), Some(id));
+    }
+
+    // negative: nothing, several, or something that is no id.
+    #[test]
+    fn a_step_without_a_record_says_so() {
+        for given in [
+            Value::Null,
+            json!("lead-1"),
+            json!({ "name": "Acme" }),
+            json!([{ "id": Uuid::from_u128(1) }, { "id": Uuid::from_u128(2) }]),
+        ] {
+            assert_eq!(of(given.clone()), None, "{given}");
+        }
+        let refused = wired_record("assign", &json!({})).unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .contains("assign node has no resolvable record_id")
+        );
     }
 }
 

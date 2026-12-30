@@ -20,7 +20,7 @@
           "callintel"
         ],
         "summary": "A call's analysis",
-        "description": "D22-T8: the latest analysis of a call with its findings and scorecard answers; talk patterns only\nfor the call's owner and their managers.",
+        "description": "D22-T8: the latest analysis of a call with its findings, scorecard answers and comments; talk\npatterns and other people's comments only for the call's owner and their managers.",
         "operationId": "call_page",
         "parameters": [
           {
@@ -556,6 +556,53 @@
   },
   "components": {
     "schemas": {
+      "CallComment": {
+        "type": "object",
+        "description": "A comment as read.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "at_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parent_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "CallPage": {
         "type": "object",
         "description": "A call page.",
@@ -564,6 +611,8 @@
           "analysis_id",
           "findings",
           "scorecard",
+          "may_confirm",
+          "comments",
           "transcript"
         ],
         "properties": {
@@ -575,17 +624,29 @@
             "type": "string",
             "format": "uuid"
           },
+          "comments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallComment"
+            },
+            "description": "In the order of the moments they are about. The call's owner and their\nmanagers see all of them, anybody else their own."
+          },
           "findings": {
             "type": "array",
             "items": {
               "type": "object"
             }
           },
+          "may_confirm": {
+            "type": "boolean",
+            "description": "Whether the caller may confirm an answer: the managers of the call's owner."
+          },
           "scorecard": {
             "type": "array",
             "items": {
               "type": "object"
-            }
+            },
+            "description": "`[{id, question_key, question, proposed_value, confirmed_value, row_version}]`;\n`question` is its words, when the scorecard gives any."
           },
           "status": {
             "type": [

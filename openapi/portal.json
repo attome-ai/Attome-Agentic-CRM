@@ -4898,6 +4898,61 @@
         "x-risk": "medium"
       }
     },
+    "/{keyword}/api/v1/auth/oidc/providers": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "List a portal's identity providers",
+        "description": "The providers people can sign in with instead of a password, by key and name, in the portal's\norder; empty when there are none.",
+        "operationId": "portal_oidc_providers",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "path",
+            "description": "Web portal keyword",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PortalProvider"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such portal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "x-cache": "no-store",
+        "x-idempotent": "natural",
+        "x-module": "portal",
+        "x-privilege": "public",
+        "x-rate-class": "api",
+        "x-risk": "low"
+      }
+    },
     "/{keyword}/api/v1/auth/oidc/{provider}/callback": {
       "get": {
         "tags": [
@@ -6092,6 +6147,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "The language to name things in, as a tag like `ar-AE`; the deployment's own when absent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6170,6 +6234,15 @@
             "in": "header",
             "description": "The profile's row_version from GET /me",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "The language to name things in, as a tag like `ar-AE`; the deployment's own when absent.",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -7106,7 +7179,7 @@
           "entity"
         ],
         "summary": "List the entities a portal user can use",
-        "description": "The entities the caller's role has a grant on (at most 100). Needs the portal's current consent.",
+        "description": "The entities the caller's role has a grant on (at most 100), named in the reader's language. Needs the\nportal's current consent.",
         "operationId": "portal_metadata_index",
         "parameters": [
           {
@@ -7114,6 +7187,15 @@
             "in": "path",
             "description": "Web portal keyword",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "The language to name things in, as a tag like `ar-AE`; the deployment's own when absent.",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -7180,7 +7262,7 @@
           "entity"
         ],
         "summary": "Describe an entity for a portal user",
-        "description": "What the caller's role may do on the entity and the fields it may read or write. Needs the\nportal's current consent.",
+        "description": "What the caller's role may do on the entity and the fields it may read or write, named in the\nreader's language. Needs the portal's current consent.",
         "operationId": "portal_metadata_entity",
         "parameters": [
           {
@@ -7197,6 +7279,15 @@
             "in": "path",
             "description": "Entity logical name",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "The language to name things in, as a tag like `ar-AE`; the deployment's own when absent.",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -7263,7 +7354,7 @@
           "entity"
         ],
         "summary": "List a portal's pages",
-        "description": "The published pages for portal users (audience `portal` or `public`), at most 100, the\ndeployment's own first, for the portal app's navigation. Needs a portal session and the\nportal's current consent.",
+        "description": "The published pages for portal users (audience `portal` or `public`), at most 100, the\ndeployment's own first, for the portal app's navigation. A page is left out when the person's role\nmay use nothing of what it shows. After them, `shop` for a member whose company may buy and\n`community` for whoever may read the forum. A guest gets the `public` pages; a portal user needs\nthe portal's current consent.",
         "operationId": "portal_pages",
         "parameters": [
           {
@@ -7283,16 +7374,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PaginatedResponse_PortalPageSummary"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No valid portal session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -7337,7 +7418,7 @@
           "entity"
         ],
         "summary": "Get a portal page",
-        "description": "A published page for portal users, by name, with a record page's entity by logical name. Needs a\nportal session and the portal's current consent. A page for staff only is 404.",
+        "description": "A published page for portal users, by name, with a record page's entity by logical name. A guest\nopens a page with the audience `public`; every other name is 401 to them, whether there is such a\npage or not. A portal user needs the portal's current consent. A page for staff only is 404.",
         "operationId": "portal_page",
         "parameters": [
           {
@@ -7371,7 +7452,7 @@
             }
           },
           "401": {
-            "description": "No valid portal session",
+            "description": "The page is not public and there is no valid portal session",
             "content": {
               "application/json": {
                 "schema": {
@@ -8072,7 +8153,7 @@
           "entity"
         ],
         "summary": "List records in a portal",
-        "description": "The records of the entity inside the caller's role scope, one-based pages up to the portal's cap,\nsorted by a filterable field; any other query key is an equality filter on a filterable field.",
+        "description": "The records of the entity inside the caller's role scope, one-based pages up to the portal's cap,\nthe newest first unless sorted by a filterable field; any other query key is an equality filter on\na filterable field.",
         "operationId": "portal_list_records",
         "parameters": [
           {
@@ -8116,7 +8197,7 @@
           {
             "name": "order_by",
             "in": "query",
-            "description": "A filterable field",
+            "description": "A filterable field; the newest records come first without one",
             "required": false,
             "schema": {
               "type": "string"
@@ -10009,7 +10090,7 @@
           "sales"
         ],
         "summary": "Shipping options",
-        "description": "F8-T7: the ways to ship an order of `total` to the address, cheapest first; cash on delivery adds each\noption's `cod_fee`.",
+        "description": "F8-T7: the ways to ship an order of `total` to the address, cheapest first, each with the delivery, the\nVAT and the total the order then comes to, paid online or in cash on delivery (which adds `cod_fee`).",
         "operationId": "portal_shop_shipping",
         "parameters": [
           {
@@ -10042,7 +10123,7 @@
           {
             "name": "total",
             "in": "query",
-            "description": "The order's total, a decimal (for free-over rates).",
+            "description": "The products' total without VAT, a decimal.",
             "required": false,
             "schema": {
               "type": "string"
@@ -10460,6 +10541,12 @@
               "null"
             ]
           },
+          "name_ar": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "product_id": {
             "type": "string",
             "format": "uuid"
@@ -10594,7 +10681,7 @@
           },
           "total": {
             "type": "string",
-            "description": "What the order comes to after offers."
+            "description": "What the order comes to after offers, with VAT."
           }
         }
       },
@@ -11207,12 +11294,25 @@
           "total"
         ],
         "properties": {
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "discount_total": {
             "type": "string"
           },
           "order_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "order_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the buyer quotes when asking about it, where orders are numbered."
           },
           "payment_url": {
             "type": [
@@ -11306,6 +11406,18 @@
             "type": "number",
             "format": "double"
           },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "product_name_ar": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "product_ref": {
             "type": [
               "string",
@@ -11381,7 +11493,8 @@
         "required": [
           "link_id",
           "url",
-          "expires_at"
+          "expires_at",
+          "payable"
         ],
         "properties": {
           "expires_at": {
@@ -11391,6 +11504,10 @@
           "link_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "payable": {
+            "type": "boolean",
+            "description": "Whether a payment provider is set up. Until one is, nobody can pay\nwith the link."
           },
           "url": {
             "type": "string",
@@ -12152,7 +12269,8 @@
                   "type": "string"
                 },
                 "page_type": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "The page's own type; `shop` for the members' shop and `community` for the forum, which are no\npage documents and have no titles."
                 },
                 "title_ar": {
                   "type": [
@@ -12491,6 +12609,14 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "role_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "The role the user holds; none until one is given."
                 },
                 "row_version": {
                   "type": "integer",
@@ -13036,13 +13162,21 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PortalFieldView"
-            }
+            },
+            "description": "The field a record is called by first, then the type's own order."
           },
           "label": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "primary_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The field a record is called by, when the caller may read it."
           }
         }
       },
@@ -13186,7 +13320,8 @@
           "name",
           "mfa_enabled",
           "row_version",
-          "profile"
+          "profile",
+          "fields"
         ],
         "properties": {
           "email": {
@@ -13195,6 +13330,13 @@
               "null"
             ],
             "description": "D-777: optional when the account has a username."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalFieldView"
+            },
+            "description": "What the fields of `profile` are called and hold, in the reader's language."
           },
           "id": {
             "type": "string",
@@ -13258,6 +13400,23 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "PortalProvider": {
+        "type": "object",
+        "description": "An identity provider the portal's sign-in page offers.",
+        "required": [
+          "key",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "description": "What `…/auth/oidc/{provider}/start` takes."
           }
         }
       },
@@ -13448,6 +13607,14 @@
           },
           "name": {
             "type": "string"
+          },
+          "role_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The role the user holds; none until one is given."
           },
           "row_version": {
             "type": "integer",
@@ -13810,6 +13977,28 @@
           }
         }
       },
+      "ShippedTotal": {
+        "type": "object",
+        "description": "What an order comes to with one way to ship, before offers. Decimals in text.",
+        "required": [
+          "shipping",
+          "vat",
+          "total"
+        ],
+        "properties": {
+          "shipping": {
+            "type": "string",
+            "description": "The delivery itself, without VAT."
+          },
+          "total": {
+            "type": "string"
+          },
+          "vat": {
+            "type": "string",
+            "description": "The VAT on the products and the delivery."
+          }
+        }
+      },
       "ShippingOption": {
         "type": "object",
         "description": "One way to ship a cart.",
@@ -13818,7 +14007,9 @@
           "zone",
           "method",
           "amount",
-          "cod_fee"
+          "cod_fee",
+          "paid_online",
+          "paid_on_delivery"
         ],
         "properties": {
           "amount": {
@@ -13831,6 +14022,14 @@
           },
           "method": {
             "type": "string"
+          },
+          "paid_on_delivery": {
+            "$ref": "#/components/schemas/ShippedTotal",
+            "description": "The order when it is paid in cash on delivery."
+          },
+          "paid_online": {
+            "$ref": "#/components/schemas/ShippedTotal",
+            "description": "The order when it is paid online."
           },
           "rate_id": {
             "type": "string",

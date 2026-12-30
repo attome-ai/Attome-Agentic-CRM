@@ -1,0 +1,75 @@
+{
+  "author": "attome-platform",
+  "checksum": "sha256:791ee243ab22c4a24dddfd3a935dd1d79ad03b0cc818b4ccb5abc7194cf81d8f",
+  "closed_at": "2026-12-30T00:00:00Z",
+  "description": "A message received from outside keeps the address it came from, so it can be answered and shows who wrote. The list of messages says who a message is from and to, how it was sent and what it is about.",
+  "format": "attome-changeset/v1",
+  "id": "01a1ff00-0000-7f0c-8000-000000000099",
+  "layer": "platform",
+  "name": "attome-message-sender",
+  "opened_at": "2026-12-30T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "display_name": "From",
+          "field_type": "text",
+          "is_filterable": true,
+          "logicalname": "from_address"
+        }
+      },
+      "op": "add_field",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "communication",
+        "field": "from_address"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "communication",
+          "entity_mappings": [],
+          "name": "Active Communications",
+          "required_privilege": "communication.read",
+          "sql": "SELECT id, subject, direction, channel, from_address, to_addresses, entity_name, record_id, sent_at FROM communication WHERE is_active IS NOT FALSE"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "communication",
+        "query": "Active Communications"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": "communication",
+          "entity_mappings": [],
+          "name": "Communications (Related)",
+          "required_privilege": "communication.read",
+          "sql": "SELECT id, subject, direction, channel, from_address, to_addresses, entity_name, record_id, sent_at FROM communication WHERE is_active IS NOT FALSE"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "entity": "communication",
+        "query": "Communications (Related)"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "platform",
+  "seq": 99,
+  "title": "Platform definitions: attome-message-sender"
+}

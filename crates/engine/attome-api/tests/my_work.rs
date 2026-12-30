@@ -1315,9 +1315,14 @@ fn a_waiting_workflow_shows_up_and_can_be_decided() {
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
         let everything = body_json(resp).await;
+        // Other tests leave work for every administrator in this database.
         let items = everything["items"].as_array().expect("items array");
-        assert_eq!(items.len(), 1, "{everything}");
-        assert_eq!(items[0]["provider"], "approvals");
+        let asked: Vec<_> = items
+            .iter()
+            .filter(|i| i["provider"] == "approvals" || i["provider"] == "workflow")
+            .collect();
+        assert_eq!(asked.len(), 1, "{everything}");
+        assert_eq!(asked[0]["provider"], "approvals");
         assert_eq!(everything["counts"]["approvals"], 1);
         assert!(everything["counts"].get("workflow").is_none());
 

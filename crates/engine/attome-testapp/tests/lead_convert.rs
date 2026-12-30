@@ -9,7 +9,7 @@
     reason = "test helpers: a failed setup step should panic with its message"
 )]
 
-use attome_sales::lead_convert::{LeadConvertBody, convert, undo};
+use attome_sales::lead_convert::{LeadConvertBody, convert, preview, undo};
 use attome_testapp::TestApp;
 use axum::http::{Method, StatusCode};
 use serde_json::json;
@@ -159,6 +159,10 @@ fn converting_a_lead_creates_links_and_moves_and_undo_puts_it_back() {
         .await;
         assert!(again.is_err(), "a converted lead is not converted twice");
 
+        // Whoever converted it can undo it, also after leaving the page.
+        let shown = preview(&app.state, &ctx, lead).await.expect("preview");
+        assert_eq!(shown.undoable, Some(done.conversion_id));
+
         let undone = undo(&app.state, &ctx, done.conversion_id)
             .await
             .expect("undo");
@@ -169,6 +173,8 @@ fn converting_a_lead_creates_links_and_moves_and_undo_puts_it_back() {
             .await
             .unwrap();
         assert_eq!(status, "qualified");
+        let shown = preview(&app.state, &ctx, lead).await.expect("preview");
+        assert_eq!(shown.undoable, None, "undone is undone");
         let back: String = sqlx::query_scalar("SELECT entity_name FROM activity WHERE id = $1")
             .bind(activity)
             .fetch_one(app.db())

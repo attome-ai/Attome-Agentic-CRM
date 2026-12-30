@@ -333,7 +333,7 @@
           "state"
         ],
         "summary": "Change a state model",
-        "description": "Changes the fields given. Recorded in the open changeset. Automation administrators only. Audited.",
+        "description": "Replaces everything that can be changed: send all of it, for what is left out is emptied (its\nlocked states and reasons too). Recorded in the open changeset. Automation administrators only.\nAudited.",
         "operationId": "update_state_model",
         "parameters": [
           {
@@ -399,7 +399,7 @@
             }
           },
           "409": {
-            "description": "row_version mismatch, no open changeset to record into, or the model is owned by another layer",
+            "description": "row_version mismatch, another model of the entity is active, no open changeset to record into, or the model is owned by another layer",
             "content": {
               "application/json": {
                 "schema": {
@@ -665,7 +665,7 @@
           "state"
         ],
         "summary": "Change a transition",
-        "description": "Changes the fields given. Recorded in the open changeset. Automation administrators only. Audited.",
+        "description": "Replaces everything that can be changed: send all of it, for what is left out is emptied (its\napproval and automatic condition too); only `from_state` and `to_state` may be left out. Recorded\nin the open changeset. Automation administrators only. Audited.",
         "operationId": "update_transition",
         "parameters": [
           {

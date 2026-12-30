@@ -843,7 +843,7 @@
           "marketing"
         ],
         "summary": "Preview an email as one contact or lead.",
-        "description": "Resolves each dynamic block for the person (their record and lists) and\nrenders the design, naming the variant each block chose.",
+        "description": "Resolves each dynamic block for the person (their record and lists),\nrenders the design with the person's values in it, and names the variant\neach block chose.",
         "operationId": "preview_marketing_email",
         "requestBody": {
           "content": {

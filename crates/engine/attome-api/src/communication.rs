@@ -1,5 +1,10 @@
 //! M52 Phase 1 (D-465) — outbound compose/reply for `communication`.
 //!
+//! A draft (`email.draft`, the assistant's) is sent by `compose` when the
+//! request names it, in the thread of the message it answers, and `discard`
+//! throws one away: `communication` is append-only, so the generic delete
+//! does not.
+//!
 //! Two channels only, per the Phase 1 scope decision: `email` (rides M51's
 //! `SendEmail` job path, `attome_email`/`attome_jobs`) and `internal` (in-platform
 //! messaging between users — `recipient_user_ids`, an in-app notification via
@@ -27,8 +32,8 @@
 
 use attome_core::EngineState;
 use attome_notification::communication::{
-    CommunicationResponse, SendOptions, notify_internal_recipients, validate_recipients,
-    write_communication_with,
+    CommunicationResponse, SendOptions, discard_draft, notify_internal_recipients,
+    validate_recipients, write_communication_with,
 };
 use attome_security::RecordAction;
 use attome_security::record_action::Update;
@@ -38,7 +43,7 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::StatusCode,
-    routing::post,
+    routing::{delete, post},
 };
 use chrono::{DateTime, Utc};
 use object_store::ObjectStoreExt;
@@ -71,6 +76,12 @@ pub struct ComposeRequest {
     /// most 10, 10 MiB together).
     #[serde(default)]
     pub attachments: Vec<String>,
+    /// The draft on this record the email was written from. It is taken
+    /// away when the email goes out, which joins the thread of the message
+    /// the draft answers; one that is no longer there is refused, so a
+    /// draft goes out once.
+    #[serde(default)]
+    pub draft: Option<Uuid>,
 }
 
 impl std::fmt::Debug for ComposeRequest {
@@ -82,6 +93,13 @@ impl std::fmt::Debug for ComposeRequest {
 #[derive(Deserialize, ToSchema)]
 pub struct ReplyRequest {
     pub body: String,
+    /// Who gets the answer to an email. Left out: whoever wrote a received
+    /// one, or everybody a sent one went to.
+    #[serde(default)]
+    pub to: Vec<String>,
+    /// Left out: "Re: " and the subject of the message.
+    #[serde(default)]
+    pub subject: Option<String>,
     /// J1-T1: send no earlier than this (email only, up to 90 days ahead).
     #[serde(default)]
     pub send_at: Option<DateTime<Utc>>,
@@ -100,7 +118,10 @@ impl std::fmt::Debug for ReplyRequest {
 struct ParentRow {
     id: Uuid,
     channel: String,
+    direction: Option<String>,
     thread_id: Option<Uuid>,
+    from_address: Option<String>,
+    author_id: Option<Uuid>,
     to_addresses: Option<String>,
     recipient_user_ids: Option<String>,
     subject: Option<String>,
@@ -113,7 +134,11 @@ struct ParentRow {
 struct ParentCommunication {
     id: Uuid,
     channel: String,
+    /// It came in from outside.
+    received: bool,
     thread_id: Uuid,
+    from_address: Option<String>,
+    author_id: Option<Uuid>,
     to_addresses: Vec<String>,
     recipient_user_ids: Vec<Uuid>,
     subject: String,
@@ -133,7 +158,8 @@ async fn fetch_parent(
     record_id: Uuid,
 ) -> Result<ParentCommunication, AppError> {
     let row: Option<ParentRow> = sqlx::query_as(
-        r#"SELECT id, channel, thread_id, to_addresses, recipient_user_ids, subject,
+        r#"SELECT id, channel, direction, thread_id, from_address, author_id,
+                  to_addresses, recipient_user_ids, subject,
                   message_id, references_header, entity_name, record_id
              FROM "communication"
             WHERE id = $1 AND is_active IS NOT FALSE"#,
@@ -155,7 +181,10 @@ async fn fetch_parent(
     Ok(ParentCommunication {
         id: row.id,
         channel: row.channel,
+        received: row.direction.as_deref() == Some("inbound"),
         thread_id: row.thread_id.unwrap_or(row.id),
+        from_address: row.from_address.filter(|a| !a.trim().is_empty()),
+        author_id: row.author_id,
         to_addresses: row
             .to_addresses
             .map(|s| {
@@ -174,6 +203,85 @@ async fn fetch_parent(
         message_id: row.message_id,
         references_header: row.references_header,
     })
+}
+
+/// What an email carries of the message it answers.
+#[derive(Default, sqlx::FromRow)]
+struct Answered {
+    id: Option<Uuid>,
+    thread_id: Option<Uuid>,
+    message_id: Option<String>,
+    references_header: Option<String>,
+}
+
+/// The message the draft on a record answers; nothing when it is a new email.
+/// Whether the draft is still there is settled when it is taken away.
+async fn answered_by_draft(
+    state: &EngineState,
+    draft: Uuid,
+    entity_name: &str,
+    record_id: Uuid,
+) -> Result<Answered, AppError> {
+    Ok(sqlx::query_as(
+        r#"SELECT m.id, COALESCE(m.thread_id, m.id) AS thread_id, m.message_id, m.references_header
+             FROM "communication" d
+             JOIN "communication" m ON m.id = d.in_reply_to AND m.is_active IS NOT FALSE
+            WHERE d.id = $1 AND d.entity_name = $2 AND d.record_id = $3"#,
+    )
+    .bind(draft)
+    .bind(entity_name)
+    .bind(record_id.to_string())
+    .fetch_optional(&state.base.db)
+    .await
+    .map_err(AppError::internal)?
+    .unwrap_or_default())
+}
+
+/// Who an answer to `parent` goes to: the addresses, or the colleagues. An
+/// email goes to `asked`, else to whoever wrote a received one, else to
+/// everybody a sent one went to; a message between colleagues to everybody in
+/// it but `me`. Any other channel is answered in its own conversation, which
+/// is what really sends there. Pure.
+fn receivers(
+    parent: &ParentCommunication,
+    asked: &[String],
+    me: Uuid,
+) -> Result<(Vec<String>, Vec<Uuid>), AppError> {
+    match parent.channel.as_str() {
+        "email" => {
+            let known: &[String] = match (&parent.from_address, parent.received) {
+                (Some(from), true) => std::slice::from_ref(from),
+                (None, true) => &[],
+                (_, false) => &parent.to_addresses,
+            };
+            let to = if asked.is_empty() { known } else { asked };
+            if to.is_empty() {
+                return Err(AppError::in_words(
+                    "Say who gets the answer: who wrote this email is not known.",
+                    "حدد من يستلم الرد: مرسل هذه الرسالة غير معروف.",
+                ));
+            }
+            validate_recipients("email", to, &[])
+        }
+        "internal" => {
+            let mut others: Vec<Uuid> = Vec::new();
+            for id in parent.author_id.iter().chain(&parent.recipient_user_ids) {
+                if *id != me && !others.contains(id) {
+                    others.push(*id);
+                }
+            }
+            let to = if others.is_empty() {
+                &parent.recipient_user_ids
+            } else {
+                &others
+            };
+            validate_recipients("internal", &[], to)
+        }
+        _ => Err(AppError::in_words(
+            "Only an email or a message between colleagues is answered here. Answer this one in its own conversation.",
+            "يُرد هنا على البريد الإلكتروني والرسائل بين الزملاء فقط. رد على هذه الرسالة في محادثتها.",
+        )),
+    }
 }
 
 /// Send a message on a record
@@ -225,6 +333,10 @@ async fn compose(
 
     let attachments =
         record_attachments(&state, &entity_name, record_id, &body.attachments).await?;
+    let answered = match body.draft {
+        Some(draft) => answered_by_draft(&state, draft, &entity_name, record_id).await?,
+        None => Answered::default(),
+    };
     let outcome = write_communication_with(
         &state,
         &ctx,
@@ -237,14 +349,15 @@ async fn compose(
         &recipient_user_ids,
         subject,
         text,
-        None,
-        None,
-        None,
-        None,
+        answered.id,
+        answered.thread_id,
+        answered.message_id.as_deref(),
+        answered.references_header.as_deref(),
         SendOptions {
             send_at: body.send_at,
             signature: true,
             attachments,
+            draft: body.draft,
         },
     )
     .await?;
@@ -265,7 +378,7 @@ async fn compose(
 
 /// Reply to a message on a record
 ///
-/// Reply to a message on a record. Needs update access to the entity's records. Audited.
+/// Answers an email, or a message between colleagues, in its thread. Needs update access to the entity's records. Audited.
 #[utoipa::path(
     post,
     path = "/api/v1/{entity}/{id}/communications/{comm_id}/reply",
@@ -304,12 +417,16 @@ async fn reply(
     .await?;
 
     let parent = fetch_parent(&state, comm_id, &entity_name, record_id).await?;
+    let (to, colleagues) = receivers(&parent, &body.to, ctx.user_id)?;
 
     let text = body.body.trim();
     if text.is_empty() {
         return Err(AppError::Validation("body is required".into()));
     }
-    let subject = if parent
+    let written = body.subject.as_deref().map(str::trim);
+    let subject = if let Some(subject) = written.filter(|s| !s.is_empty()) {
+        subject.to_owned()
+    } else if parent
         .subject
         .trim_start()
         .to_lowercase()
@@ -330,8 +447,8 @@ async fn reply(
         record_id,
         &parent.channel,
         "outbound",
-        &parent.to_addresses,
-        &parent.recipient_user_ids,
+        &to,
+        &colleagues,
         &subject,
         text,
         Some(parent.id),
@@ -342,22 +459,59 @@ async fn reply(
             send_at: body.send_at,
             signature: true,
             attachments,
+            draft: None,
         },
     )
     .await?;
 
     if parent.channel == "internal" {
-        notify_internal_recipients(
-            &state,
-            &parent.recipient_user_ids,
-            &entity_name,
-            record_id,
-            &subject,
-        )
-        .await;
+        notify_internal_recipients(&state, &colleagues, &entity_name, record_id, &subject).await;
     }
 
     Ok((StatusCode::CREATED, Json(outcome)))
+}
+
+/// Discard a draft on a record
+///
+/// Throws an email away that was only drafted on the record; nothing was sent. A message that went out stays. Needs update access to the entity's records. Audited.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/{entity}/{id}/communications/{comm_id}",
+    operation_id = "discard_draft",
+    tag = "entity",
+    params(
+        ("entity" = String, Path, description = "The entity's logical name"),
+        ("id" = Uuid, Path, description = "The record"),
+        ("comm_id" = Uuid, Path, description = "The draft"),
+    ),
+    responses(
+        (status = 204, description = "The draft is gone"),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 404, description = "Record not found", body = ErrorResponse),
+        (status = 409, description = "The draft is under an active legal hold", body = ErrorResponse),
+        (status = 422, description = "It is no draft on this record, or no longer there", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+    extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Entity, attome_audit::AuditOperation::SoftDelete)])))),
+)]
+async fn discard(
+    State(state): State<EngineState>,
+    ctx: Authorized<RecordScoped<Update>>,
+    Path((entity_input, record_id, comm_id)): Path<(String, Uuid, Uuid)>,
+) -> Result<StatusCode, AppError> {
+    let (entity_id, entity_name, _, _) = resolve_entity(&state, &entity_input).await?;
+    require_record_access(
+        &state,
+        &ctx,
+        entity_id,
+        &entity_name,
+        record_id,
+        RecordAction::Update,
+    )
+    .await?;
+    discard_draft(&state, &ctx, ctx.user_id, &entity_name, record_id, comm_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The most files one email carries.
@@ -499,6 +653,10 @@ pub fn routes() -> Router<EngineState> {
     Router::new()
         .route("/api/v1/{entity}/{id}/communications", post(compose))
         .route(
+            "/api/v1/{entity}/{id}/communications/{comm_id}",
+            delete(discard),
+        )
+        .route(
             "/api/v1/{entity}/{id}/communications/{comm_id}/reply",
             post(reply),
         )
@@ -510,9 +668,79 @@ pub fn routes() -> Router<EngineState> {
 /// module-private — the crate's `openapi_document` merges every fragment
 /// back into one document.
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(compose, reply))]
+#[openapi(paths(compose, reply, discard))]
 struct ApiDocFragment;
 
 pub(crate) fn openapi_fragment() -> utoipa::openapi::OpenApi {
     <ApiDocFragment as utoipa::OpenApi>::openapi()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a failed test step should panic")]
+mod tests {
+    use super::*;
+
+    fn message(channel: &str, received: bool) -> ParentCommunication {
+        ParentCommunication {
+            id: Uuid::now_v7(),
+            channel: channel.into(),
+            received,
+            thread_id: Uuid::now_v7(),
+            from_address: None,
+            author_id: None,
+            to_addresses: vec!["help@us.sa".into(), "sales@us.sa".into()],
+            recipient_user_ids: Vec::new(),
+            subject: "Your offer".into(),
+            message_id: None,
+            references_header: None,
+        }
+    }
+
+    #[test]
+    fn an_answer_to_an_email_goes_to_whoever_is_at_the_other_end() {
+        let me = Uuid::now_v7();
+        let to = |parent: &ParentCommunication, asked: &[String]| {
+            receivers(parent, asked, me).map(|(to, _)| to)
+        };
+        let sent = message("email", false);
+        assert_eq!(to(&sent, &[]).unwrap(), ["help@us.sa", "sales@us.sa"]);
+
+        let mut received = message("email", true);
+        assert!(
+            matches!(to(&received, &[]), Err(AppError::Translated { .. })),
+            "it never goes back to our own mailbox"
+        );
+        received.from_address = Some("sara@customer.sa".into());
+        assert_eq!(to(&received, &[]).unwrap(), ["sara@customer.sa"]);
+        assert_eq!(
+            to(&received, &["boss@customer.sa".into()]).unwrap(),
+            ["boss@customer.sa"]
+        );
+        assert!(to(&received, &["nobody".into()]).is_err());
+    }
+
+    #[test]
+    fn an_answer_between_colleagues_goes_to_everybody_but_its_writer() {
+        let [me, author, other] = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
+        let mut parent = message("internal", false);
+        parent.author_id = Some(author);
+        parent.recipient_user_ids = vec![me, other];
+        assert_eq!(receivers(&parent, &[], me).unwrap().1, [author, other]);
+        assert_eq!(receivers(&parent, &[], author).unwrap().1, [me, other]);
+        // A note to oneself is answered to oneself.
+        parent.author_id = Some(me);
+        parent.recipient_user_ids = vec![me];
+        assert_eq!(receivers(&parent, &[], me).unwrap().1, [me]);
+    }
+
+    #[test]
+    fn nothing_is_said_to_be_sent_on_a_channel_that_is_not_sent_here() {
+        for channel in ["sms", "whatsapp", "web_chat", "call"] {
+            let refused = receivers(&message(channel, true), &[], Uuid::now_v7());
+            assert!(
+                matches!(refused, Err(AppError::Translated { .. })),
+                "{channel}"
+            );
+        }
+    }
 }

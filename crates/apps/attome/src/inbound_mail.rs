@@ -332,6 +332,9 @@ async fn route_message(
         Some(message_id),
     );
     entry["entity_name"] = json!(entity);
+    if let Some(from) = &from {
+        entry["from_address"] = json!(clip(from, 4000));
+    }
     if let Some(date) = &message.date {
         entry["sent_at"] = json!(date);
     }

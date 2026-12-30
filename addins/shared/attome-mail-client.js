@@ -260,6 +260,7 @@ var AttomeMail = (function () {
         record_id: recordId,
         subject: String(message.subject || '').slice(0, 500),
         body: body.length > MAX_BODY_CHARS ? body.slice(0, MAX_BODY_CHARS) : body,
+        from_address: message.from || null,
         to_addresses: (message.to || []).join(', '),
         sent_at: message.sentAt || null,
         message_id: message.messageId || null,

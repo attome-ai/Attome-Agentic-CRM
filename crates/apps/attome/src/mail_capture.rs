@@ -286,12 +286,11 @@ async fn capture(
         .map_err(AppError::internal)?
     };
 
-    let all: Vec<String> = message
-        .from
+    let to: Vec<&str> = message
+        .to
         .iter()
-        .chain(&message.to)
         .chain(&message.cc)
-        .map(|a| a.address.clone())
+        .map(|a| a.address.as_str())
         .collect();
     let dir = direction(message, own);
     let mut body = json!({
@@ -302,9 +301,12 @@ async fn capture(
         "subject": clip(message.subject.as_deref().unwrap_or_default(), 1000),
         "body": clip(message.text.as_deref().or(message.html.as_deref()).unwrap_or_default(), MAX_BODY_CHARS),
         "status": "logged",
-        "to_addresses": clip(&all.join(", "), 4000),
+        "to_addresses": clip(&to.join(", "), 4000),
         "message_id": format!("<{message_id}>"),
     });
+    if let Some(from) = &message.from {
+        body["from_address"] = json!(clip(&from.address, 4000));
+    }
     if let Some(date) = &message.date {
         body["sent_at"] = json!(date);
     }

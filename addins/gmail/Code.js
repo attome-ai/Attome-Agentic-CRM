@@ -243,6 +243,7 @@ function messageOf_(params) {
   return {
     subject: message.getSubject(),
     body: message.getPlainBody(),
+    from: AttomeMail.emailOf(message.getFrom()),
     to: String(message.getTo() || '').split(',').map(AttomeMail.emailOf).filter(Boolean),
     sentAt: message.getDate().toISOString(),
     messageId: message.getHeader('Message-ID') || null,

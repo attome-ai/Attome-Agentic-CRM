@@ -176,6 +176,8 @@ pub struct LeadConvertPreview {
     /// Existing accounts the new one would repeat, that the caller may read.
     pub account_matches: Vec<DuplicateMatch>,
     pub contact_matches: Vec<DuplicateMatch>,
+    /// The lead's conversion, while the caller can still undo it.
+    pub undoable: Option<Uuid>,
     /// Matches the caller may not read.
     pub hidden_matches: i64,
 }
@@ -261,6 +263,23 @@ async fn version_of(state: &EngineState, entity: &str, id: Uuid) -> Result<Optio
     .map_err(AppError::internal)
 }
 
+/// The conversion of `lead` that `user` can still undo. A record it made may
+/// have changed since: only [`undo`] looks at them.
+async fn undoable(state: &EngineState, lead: Uuid, user: Uuid) -> Result<Option<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT id FROM lead_conversion \
+          WHERE lead_id = $1 AND converted_by = $2 AND status = 'done' AND undone_at IS NULL \
+            AND converted_at > now() - make_interval(hours => $3::int) \
+          ORDER BY converted_at DESC LIMIT 1",
+    )
+    .bind(lead)
+    .bind(user)
+    .bind(UNDO_HOURS as i32)
+    .fetch_optional(&state.base.db)
+    .await
+    .map_err(AppError::internal)
+}
+
 /// The preview (see the module doc).
 pub async fn preview(
     state: &EngineState,
@@ -287,6 +306,7 @@ pub async fn preview(
         hidden_matches: accounts.hidden + contacts.hidden,
         account_matches: accounts.visible,
         contact_matches: contacts.visible,
+        undoable: undoable(state, lead_id, ctx.user_id).await?,
     })
 }
 

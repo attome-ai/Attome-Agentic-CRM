@@ -932,3 +932,67 @@ fn resumed_csv_import_cannot_link_or_apply_a_chunk_twice() {
         );
     })
 }
+
+/// A file goes into one entity, which its project names. A connected system
+/// fills several, which the project's model mapping names later.
+#[test]
+fn a_file_names_its_target_and_a_connected_system_has_none() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let (_, _, admin_cookie) = seed_user(&system, true).await;
+        let app = full_app(system);
+        let entity = provision_entity(&app, &admin_cookie, "movetarget").await;
+        let projects = "/api/v1/admin/migration-projects";
+
+        for (project, expected) in [
+            (json!({ "name": "File", "source_kind": "csv" }), 422),
+            (
+                json!({ "name": "File", "source_kind": "csv", "target_entity": entity }),
+                201,
+            ),
+            (json!({ "name": "System", "source_kind": "connector" }), 422),
+            (
+                json!({ "name": "System", "source_kind": "connector", "source_ref": "erp",
+                        "target_entity": entity }),
+                422,
+            ),
+            (
+                json!({ "name": "System", "source_kind": "connector", "source_ref": "erp" }),
+                201,
+            ),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(req("POST", projects, &admin_cookie, Some(&project)))
+                .await
+                .unwrap();
+            let status = res.status().as_u16();
+            let body = body_json(res).await;
+            assert_eq!(status, expected, "{project}: {body}");
+            if status == 201 {
+                let target = project.get("target_entity").cloned();
+                assert_eq!(body["target_entity"], target.unwrap_or(Value::Null));
+                assert_eq!(body["load_status"], Value::Null, "nothing was loaded yet");
+            }
+        }
+
+        let res = app
+            .clone()
+            .oneshot(req(
+                "GET",
+                &format!("{projects}?source_kind=connector"),
+                &admin_cookie,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let listed = body_json(res).await;
+        let items = listed["items"].as_array().unwrap();
+        assert!(!items.is_empty(), "{listed}");
+        assert!(
+            items.iter().all(|item| item["source_kind"] == "connector"),
+            "{listed}"
+        );
+    });
+}

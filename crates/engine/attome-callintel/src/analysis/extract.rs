@@ -101,27 +101,39 @@ pub fn parse_reply(reply: &str, spans: &[(u64, u64)], keys: &[String]) -> Option
     Some(out)
 }
 
-/// The scorecard's question keys: a JSON array of `{key}` objects or of
-/// strings, else one key per line before a colon. Pure.
-pub fn scorecard_keys(questions: &str) -> Vec<String> {
+/// The scorecard's questions, each as its key and its words: a JSON array of
+/// `{key, text}` objects or of strings, else one `key: words` per line. A
+/// question without words has none. Pure.
+pub fn scorecard_questions(questions: &str) -> Vec<(String, Option<String>)> {
     if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(questions) {
+        let text =
+            |item: &Value, name: &str| item.get(name).and_then(Value::as_str).map(str::to_owned);
         return items
             .iter()
-            .filter_map(|i| {
-                i.get("key")
-                    .and_then(Value::as_str)
-                    .or_else(|| i.as_str())
-                    .map(str::to_owned)
+            .filter_map(|item| {
+                let key = text(item, "key").or_else(|| item.as_str().map(str::to_owned))?;
+                Some((key, text(item, "text")))
             })
             .collect();
     }
     questions
         .lines()
-        .filter_map(|l| l.split(':').next())
-        .map(str::trim)
-        .filter(|k| !k.is_empty())
-        .map(str::to_owned)
+        .map(|line| line.split_once(':').unwrap_or((line, "")))
+        .map(|(key, words)| (key.trim(), words.trim()))
+        .filter(|(key, _)| !key.is_empty())
+        .map(|(key, words)| {
+            (
+                key.to_owned(),
+                (!words.is_empty()).then(|| words.to_owned()),
+            )
+        })
         .collect()
+}
+
+/// The keys of the scorecard's questions. Pure.
+pub fn scorecard_keys(questions: &str) -> Vec<String> {
+    let questions = scorecard_questions(questions);
+    questions.into_iter().map(|(key, _)| key).collect()
 }
 
 type ScorecardRow = (Uuid, Option<f64>, Option<String>);
@@ -335,6 +347,23 @@ mod tests {
         assert_eq!(
             scorecard_keys("greeted: Did they greet?\nasked_budget: Budget?"),
             vec!["greeted", "asked_budget"]
+        );
+        let words = |key: &str, words: Option<&str>| (key.to_owned(), words.map(str::to_owned));
+        assert_eq!(
+            scorecard_questions("greeted: Did they greet: by name?\n\nasked_budget"),
+            vec![
+                words("greeted", Some("Did they greet: by name?")),
+                words("asked_budget", None)
+            ]
+        );
+        assert_eq!(
+            scorecard_questions(
+                r#"[{"key": "greeted", "text": "Did they greet?"}, "asked_budget"]"#
+            ),
+            vec![
+                words("greeted", Some("Did they greet?")),
+                words("asked_budget", None)
+            ]
         );
     }
 }

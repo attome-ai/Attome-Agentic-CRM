@@ -659,10 +659,10 @@ fn simulate_node(
         NodeType::CreateRecord | NodeType::UpdateRecord => {
             simulate_entity_write(state, node, node_type, input)
         }
-        NodeType::RestoreRecord => simulate_restore_record(state, node),
+        NodeType::RestoreRecord => simulate_restore_record(state, node, input),
         // M11-T1: a dry run picks nobody and writes nothing.
         NodeType::Assign => Ok(SimOutcome::Succeeded {
-            output: input.get("record_id").cloned().unwrap_or(Value::Null),
+            output: serde_json::json!({ "id": scheduler::wired_record("assign", input).ok() }),
             would_have: Some(format!(
                 "would assign the record by {}",
                 node.config
@@ -896,10 +896,7 @@ fn simulate_entity_write(
     ));
     // M4-T1: the record and the computed values, so the reading wrapper can
     // put the current ones beside them.
-    let record_id = input
-        .get("record_id")
-        .and_then(|v| v.as_str().or_else(|| v.get("id").and_then(Value::as_str)))
-        .map(str::to_owned);
+    let record_id = scheduler::wired_record("update_record", input).ok();
     let output = serde_json::json!({
         "would_write": true,
         "entity": entity_name,
@@ -912,7 +909,11 @@ fn simulate_entity_write(
 
 /// A18-T8: names what a `restore_record` node would bring back; nothing is
 /// restored.
-fn simulate_restore_record(state: &EngineState, node: &GraphNode) -> Result<SimOutcome, AppError> {
+fn simulate_restore_record(
+    state: &EngineState,
+    node: &GraphNode,
+    input: &Value,
+) -> Result<SimOutcome, AppError> {
     let entity_name = node
         .config
         .get("entity")
@@ -924,7 +925,11 @@ fn simulate_restore_record(state: &EngineState, node: &GraphNode) -> Result<SimO
         )));
     }
     Ok(SimOutcome::Succeeded {
-        output: serde_json::json!({ "would_restore": true, "entity": entity_name }),
+        output: serde_json::json!({
+            "would_restore": true,
+            "entity": entity_name,
+            "id": scheduler::wired_record("restore_record", input).ok(),
+        }),
         would_have: Some(format!(
             "would restore a deleted {entity_name:?} record — never restored in a dry run"
         )),

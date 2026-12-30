@@ -108,6 +108,10 @@ const BASELINE: &[&str] = &[
     "approval_process",
     // Z10-T6: the `queue:<uuid>` approver token, resolved to a queue's members.
     "approval_queue_resolver",
+    // What a request would change, in words: read by the request page, the
+    // approval email and the page behind its link (approval_process,
+    // approval_email), over the entity registry and attome-approval.
+    "approval_words",
     // Y7-T7: the AsyncAPI document reads every engine's live registry and
     // the published business events at once, like deployment_openapi.
     "asyncapi",
@@ -119,6 +123,9 @@ const BASELINE: &[&str] = &[
     // reindexed over the entity registry, beside the entity admin routes.
     "base_index_routes",
     "bootstrap_admin",
+    // The emergency window of the production authoring gate: attome-server's
+    // gate, the `metadata.break_glass` approval and the audit event together.
+    "break_glass",
     "bulk_transform",
     "bundle",
     // Y7-T5: business events are a model kind, whose cooked definitions only
@@ -183,6 +190,9 @@ const BASELINE: &[&str] = &[
     // Y10 extensions: the job and webhook kinds, beside the dispatcher.
     "extension_kinds",
     "features_admin",
+    // What a caller may do with one attribute, asked by the entity schema and
+    // by a form's plan (schema, model_admin), so that both say the same.
+    "field_access",
     "field_changes",
     "field_hooks",
     // A12-T4: form load and change hooks over the record engine and the forms.
@@ -219,6 +229,9 @@ const BASELINE: &[&str] = &[
     // through attome-integration's source connectors and the generic record
     // update beside migration_run: composition across both.
     "migration_files",
+    // The order of a wave's imports and the links set at its end, beside
+    // migration_run: attome-document, attome-records and the project's rows.
+    "migration_links",
     // A24-T3: a migration project's model mapping.
     "migration_model",
     // A24-T4: running a migration project's waves.
@@ -226,8 +239,14 @@ const BASELINE: &[&str] = &[
     "model_admin",
     "model_health",
     "my_work",
+    // A person's own open activities as a my_work provider; no engine owns
+    // `activity`.
+    "my_work_activities",
     "my_work_approvals",
     "my_work_decisions",
+    // The names a work list shows, shared by the my_work providers, mentions
+    // and approvals.
+    "my_work_names",
     "my_work_project",
     "my_work_service",
     "my_work_workflow",
@@ -238,6 +257,9 @@ const BASELINE: &[&str] = &[
     // T3-T2: a custom component's manifest and its installed package file,
     // beside bundle::package (the installed-package store) and model_admin.
     "package_files",
+    // What opening any page needs: one table over the routes of every engine,
+    // which sidebar and sidebar_seed hold the platform and the packs to.
+    "page_access",
     "profiler_admin",
     // L2-T2/L2-T3: quality dimensions and the incremental sweep, beside quality_score.
     "quality",
@@ -250,6 +272,9 @@ const BASELINE: &[&str] = &[
     // Q20-T5: the bans live in attome-server's rate limiter; belongs in
     // attome-security's admin routes, kept here until it moves.
     "ratelimit_admin",
+    // The names of any record a page knows by id, the rows of the platform's
+    // own tables included: over every engine's tables at once.
+    "record_names",
     // B8-T2: applying record templates.
     "record_template_routes",
     "registry",
@@ -286,6 +311,8 @@ const BASELINE: &[&str] = &[
     "storage_local",
     "system",
     "system_health",
+    // What a row of the platform's own tables is called, for record_names.
+    "system_names",
     // Y2-T8: reads the statistics views for every entity table, which needs
     // the registry this crate composes; no engine crate owns table storage.
     "table_health",

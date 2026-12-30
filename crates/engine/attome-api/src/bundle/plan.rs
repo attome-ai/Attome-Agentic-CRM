@@ -1541,7 +1541,13 @@ mod tests {
         d.entities[0].attributes[0].field_type = "number".to_owned();
         let diff = diff_bundles(&l, &d, allow());
         let b = find(&diff.blocked, COMPONENT_ATTRIBUTE, "account.email");
-        assert!(b.reason.as_deref().unwrap_or("").contains("D-055"), "{b:?}");
+        assert!(
+            b.reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("has no migration path"),
+            "{b:?}"
+        );
         assert!(!diff.entries.iter().any(|e| e.key == "account.email"));
     }
 

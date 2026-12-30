@@ -155,7 +155,12 @@ pub(crate) async fn visible_record(
     if !attome_records::entity_crud::referenced_record_visible(state, ctx, entity, id).await? {
         return Err(AppError::NotFound);
     }
-    Ok((entity.to_owned(), id))
+    // Whoever may read everything is told yes for an id that nothing has.
+    let (_, entity, _, is_append_only) =
+        attome_records::entity_crud::resolve_entity(state, entity).await?;
+    attome_records::entity_crud::timeline::require_live_record(state, &entity, is_append_only, id)
+        .await?;
+    Ok((entity, id))
 }
 
 /// The record a consent is about, when one is named; 404 unless the caller

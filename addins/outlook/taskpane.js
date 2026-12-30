@@ -209,6 +209,8 @@ if (typeof Office !== 'undefined') {
           subject: typeof item.subject === 'string' ? item.subject : '',
           direction: typeof item.subject === 'string' ? 'inbound' : 'outbound',
           body: result.status === Office.AsyncResultStatus.Succeeded ? result.value : '',
+          // Of a message being written, `from` is read later, and is the writer.
+          from: M.emailOf(item.from && item.from.emailAddress),
           to: Array.isArray(item.to)
             ? item.to.map(function (r) {
                 return r.emailAddress;

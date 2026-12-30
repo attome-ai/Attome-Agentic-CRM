@@ -1,0 +1,58 @@
+{
+  "author": "packs",
+  "checksum": "sha256:311c8d081599a78b0706acf9998f0ea9791615d497b4d47ecda23b41655397e3",
+  "closed_at": "2026-12-30T00:00:00Z",
+  "description": "A phone call is one kind of activity everywhere, and a visit is one too, as on the platform's own list. The pack's list had left both out, so the calls and visits the platform writes down were refused.",
+  "format": "attome-changeset/v1",
+  "id": "01a2c6a4-e314-7782-96f6-90dec4ab7cff",
+  "layer": "product",
+  "name": "crm-activity-kinds",
+  "opened_at": "2026-12-30T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "Activity Type",
+          "field_type": "choice",
+          "is_customized": true,
+          "is_filterable": true,
+          "is_required": false,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "activity_type",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": {
+            "choices": [
+              "task",
+              "phone_call",
+              "meeting",
+              "visit",
+              "email"
+            ],
+            "multi": false
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "activity",
+        "field": "activity_type"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "crm",
+  "seq": 19,
+  "title": "Pack: crm activity kinds"
+}

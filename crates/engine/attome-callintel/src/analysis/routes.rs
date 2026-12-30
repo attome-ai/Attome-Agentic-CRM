@@ -3,9 +3,10 @@
 //! `callintel` module on.
 //!
 //! - `GET /api/v1/callintel/calls/{activity_id}`: the call's latest analysis,
-//!   its findings, scorecard answers and redacted transcript; the talk patterns only for the
-//!   call's owner and their managers. The caller must be able to read the
-//!   call (`activity`) itself.
+//!   its findings, scorecard answers, comments and redacted transcript; the
+//!   talk patterns and other people's comments only for the call's owner and
+//!   their managers. The caller must be able to read the call (`activity`)
+//!   itself.
 //! - `GET /api/v1/callintel/calls/{activity_id}/recording`: a short-lived
 //!   download URL of the call's recording (the J6 `attome_document` file),
 //!   and one audit event (an export: the recording leaves the system) per
@@ -48,8 +49,15 @@ pub struct CallPage {
     pub talk: Option<Value>,
     #[schema(value_type = Vec<Object>)]
     pub findings: Vec<Value>,
+    /// `[{id, question_key, question, proposed_value, confirmed_value, row_version}]`;
+    /// `question` is its words, when the scorecard gives any.
     #[schema(value_type = Vec<Object>)]
     pub scorecard: Vec<Value>,
+    /// Whether the caller may confirm an answer: the managers of the call's owner.
+    pub may_confirm: bool,
+    /// In the order of the moments they are about. The call's owner and their
+    /// managers see all of them, anybody else their own.
+    pub comments: Vec<super::coach::CallComment>,
     /// D22-T12: the redacted transcript, `[{start_ms, end_ms, speaker, text}]`.
     #[schema(value_type = Vec<Object>)]
     pub transcript: Vec<Value>,
@@ -63,8 +71,16 @@ type FindingRow = (
     Option<f64>,
     Option<String>,
 );
-/// One `call_scorecard_answer` row: id, key, proposed, confirmed, version.
-type AnswerRow = (Uuid, Option<String>, Option<String>, Option<String>, i64);
+/// One `call_scorecard_answer` row: id, key, proposed, confirmed, version, and
+/// its scorecard's questions.
+type AnswerRow = (
+    Uuid,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    i64,
+    Option<String>,
+);
 
 type AnalysisRow = (
     Uuid,
@@ -104,8 +120,8 @@ async fn analysis_of(
 
 /// A call's analysis
 ///
-/// D22-T8: the latest analysis of a call with its findings and scorecard answers; talk patterns only
-/// for the call's owner and their managers.
+/// D22-T8: the latest analysis of a call with its findings, scorecard answers and comments; talk
+/// patterns and other people's comments only for the call's owner and their managers.
 #[utoipa::path(
     get,
     path = "/api/v1/callintel/calls/{activity_id}",
@@ -126,12 +142,11 @@ async fn call_page(
 ) -> Result<Json<CallPage>, AppError> {
     let (id, status, owner, share, monologue, story, interruptions, staff_q, customer_q, wpm) =
         analysis_of(&state, &ctx, activity).await?;
-    let sees_talk = match owner {
-        Some(owner) => {
-            owner == ctx.user_id || super::coach::is_manager_of(&state, ctx.user_id, owner).await?
-        }
+    let manages = match owner {
+        Some(owner) => super::coach::is_manager_of(&state, ctx.user_id, owner).await?,
         None => false,
     };
+    let sees_talk = manages || owner == Some(ctx.user_id);
     let talk = sees_talk.then(|| {
         json!({
             "staff_talk_share": share, "longest_monologue_s": monologue,
@@ -150,10 +165,12 @@ async fn call_page(
     .await
     .map_err(AppError::internal)?;
     let answers: Vec<AnswerRow> = sqlx::query_as(
-        "SELECT id, question_key, proposed_value::text, confirmed_value::text, row_version \
-               FROM call_scorecard_answer \
-              WHERE analysis_ref = $1 AND (is_active IS NULL OR is_active = true) \
-              ORDER BY question_key, id",
+        "SELECT a.id, a.question_key, a.proposed_value::text, a.confirmed_value::text, \
+                a.row_version, s.questions \
+           FROM call_scorecard_answer a \
+           LEFT JOIN call_scorecard s ON s.id = a.scorecard_ref \
+          WHERE a.analysis_ref = $1 AND (a.is_active IS NULL OR a.is_active = true) \
+          ORDER BY a.question_key, a.id",
     )
     .bind(id)
     .fetch_all(&state.base.db)
@@ -169,8 +186,11 @@ async fn call_page(
         Some(Value::Array(segments)) => segments,
         _ => Vec::new(),
     };
+    let comments = super::coach::comments(&state, &ctx, id).await?;
     Ok(Json(CallPage {
         transcript,
+        comments,
+        may_confirm: manages,
         activity_id: activity,
         analysis_id: id,
         status,
@@ -183,9 +203,14 @@ async fn call_page(
             .collect(),
         scorecard: answers
             .into_iter()
-            .map(|(id, key, proposed, confirmed, version)| {
-                json!({ "id": id, "question_key": key, "proposed_value": proposed,
-                        "confirmed_value": confirmed, "row_version": version })
+            .map(|(id, key, proposed, confirmed, version, questions)| {
+                let words = super::extract::scorecard_questions(questions.as_deref().unwrap_or(""))
+                    .into_iter()
+                    .find(|(known, _)| Some(known) == key.as_ref())
+                    .and_then(|(_, words)| words);
+                json!({ "id": id, "question_key": key, "question": words,
+                        "proposed_value": proposed, "confirmed_value": confirmed,
+                        "row_version": version })
             })
             .collect(),
     }))

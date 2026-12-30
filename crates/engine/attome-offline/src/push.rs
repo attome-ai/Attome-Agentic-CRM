@@ -37,7 +37,7 @@ use attome_records::entity_mutation::{DeleteKind, DeleteOrigin};
 use attome_security::SecurityContextExt;
 use attome_server::authz::{Authorized, SelfService};
 use attome_server::security::SecurityContext;
-use attome_types::{AppError, ErrorResponse};
+use attome_types::{AppError, ErrorResponse, FieldError};
 use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -98,7 +98,7 @@ pub struct OpResult {
     #[schema(value_type = Option<Object>)]
     pub server_values: Option<Value>,
     /// Why it was rejected: `forbidden`, `not_found`, `invalid`,
-    /// `depends_on_failed`, …
+    /// `unavailable` (it can be tried again as it is), `depends_on_failed`, …
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -194,19 +194,29 @@ pub fn refusal_code(error: &AppError) -> &'static str {
     match error {
         AppError::Forbidden => "forbidden",
         AppError::NotFound => "not_found",
-        AppError::VersionConflict => "version_conflict",
+        AppError::VersionConflict | AppError::VersionConflictAt { .. } => "version_conflict",
         AppError::Conflict(_) => "conflict",
+        // Nothing is wrong with the change itself: it can be tried again.
+        AppError::Internal(_)
+        | AppError::Overloaded(_)
+        | AppError::ServerTimeout
+        | AppError::QueryTimeout
+        | AppError::ReadOnly => "unavailable",
         _ => "invalid",
     }
 }
 
 fn refuse(op: &PushOp, error: &AppError) -> OpResult {
+    let code = refusal_code(error);
     let message = match error {
-        AppError::Validation(m) => m.clone(),
+        AppError::Validation(m) | AppError::Translated { message: m, .. } => m.clone(),
+        AppError::FieldValidation(fields) => FieldError::summary(fields),
         AppError::Conflict(m) => (*m).to_owned(),
-        _ => refusal_code(error).replace('_', " "),
+        // What was refused says why; what went wrong here is not for the device.
+        other if code == "invalid" => other.to_string(),
+        _ => code.replace('_', " "),
     };
-    OpResult::rejected(op, refusal_code(error), message)
+    OpResult::rejected(op, code, message)
 }
 
 async fn current_values(
@@ -491,6 +501,18 @@ mod tests {
         );
         assert!(!OpResult::new(&op, "merged").blocks());
         assert_eq!(refusal_code(&AppError::Forbidden), "forbidden");
+        // A refused field says which one and why, and a failure of ours says nothing about itself.
+        let field = |name: &str, message: &str| FieldError {
+            field: name.into(),
+            code: "invalid".into(),
+            message: message.into(),
+        };
+        let refused = AppError::FieldValidation(vec![field("amount", "amount must be positive")]);
+        let told = refuse(&op, &refused).message;
+        assert_eq!(told.as_deref(), Some("amount must be positive"));
+        let ours = refuse(&op, &AppError::Internal("connection reset".into()));
+        assert_eq!(ours.code.as_deref(), Some("unavailable"));
+        assert_eq!(ours.message.as_deref(), Some("unavailable"));
         assert_eq!(privilege("archive"), None);
         // A stored result reads back the same.
         let back: OpResult = serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
