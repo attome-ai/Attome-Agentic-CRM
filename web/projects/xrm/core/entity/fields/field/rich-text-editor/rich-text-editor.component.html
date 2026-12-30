@@ -56,6 +56,6 @@
        binding that would reset the caret on every keystroke. -->
   <div #surface class="rte-surface rich-text" contenteditable="true"
        role="textbox" aria-multiline="true" tabindex="0"
-       [id]="fieldName()" [attr.aria-label]="label()"
+       [id]="fieldName()" [attr.aria-label]="label()" [attr.aria-required]="required() || null" [attr.aria-invalid]="invalid() || null"
        (input)="sync()" (blur)="onBlur()"></div>
 </div>

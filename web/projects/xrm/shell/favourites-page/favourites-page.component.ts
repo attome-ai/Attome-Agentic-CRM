@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { TranslatePipe } from '@attome/base';
 import { MessageComponent, PageHeaderComponent } from '@attome/base/ui';
 import { MenuService, humanise } from '@attome/xrm/core/admin/data';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
 import { FavouritesService, MAX_PINNED } from '@attome/xrm/shell';
 import type { FavouriteItem, FavouriteList, RecentItem } from '@attome/xrm/shell';
 
@@ -23,6 +24,7 @@ import type { FavouriteItem, FavouriteList, RecentItem } from '@attome/xrm/shell
 export class FavouritesPageComponent {
   protected readonly favourites = inject(FavouritesService);
   private readonly menu = inject(MenuService);
+  private readonly names = inject(RecordNames);
 
   /** The list and index being dragged. */
   readonly dragging = signal<{ listId: string; index: number } | null>(null);
@@ -45,7 +47,7 @@ export class FavouritesPageComponent {
 
   /** What kind of record it is, in the menu's words. */
   typeName(entity: string): string {
-    return this.menu.listName(entity) ?? humanise(entity);
+    return this.menu.listName(entity) ?? this.names.type(entity)?.name ?? humanise(entity);
   }
 
   icon(item: Pick<FavouriteItem, 'kind'>): string {

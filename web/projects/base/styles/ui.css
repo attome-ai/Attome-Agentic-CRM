@@ -796,7 +796,7 @@ td.actions > * + * { margin-inline-start: .375rem; }
 .notice > :is(p, div) { flex: 1; min-inline-size: 0; margin: 0; }
 .notice ul { margin: .25rem 0 0; padding-inline-start: 1.125rem; }
 .notice > div > :is(p, form) { margin-block: .375rem 0; }
-.notice :is(p, div, li) a:not([class]) { color: inherit; text-decoration: underline; }
+.notice :is(p, div, li) :is(a:not([class]), .btn-link) { color: inherit; text-decoration: underline; }
 .notice > :is(button, a) { flex: none; margin-block: -.25rem; }
 .notice > .icon-btn { inline-size: 1.75rem; block-size: 1.75rem; color: inherit; }
 .notice[data-tone='good'] { background: var(--color-success-soft); color: var(--color-success); }

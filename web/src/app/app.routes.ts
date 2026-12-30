@@ -92,20 +92,6 @@ export const routes: Routes = [
     loadChildren: () => loadXrmShellRoutes(),
   },
   {
-    // Solution 7 Phase 2 (design §10.5): the post-apply notification's route
-    // is `/admin/release-reports/{id}` (`attome_api::changeset::report::
-    // report_route`), and the notification bell navigates to it verbatim.
-    // The page lives under `/xrm/admin`; without these redirects the link
-    // would fall through to the Content Management catch-all below.
-    path: 'admin/release-reports',
-    pathMatch: 'full',
-    redirectTo: '/xrm/admin/release-reports',
-  },
-  {
-    path: 'admin/release-reports/:id',
-    redirectTo: '/xrm/admin/release-reports/:id',
-  },
-  {
     // F5-T15: the hosted payment page a payment link opens. Public, no
     // session; ahead of the Content Management catch-all below.
     path: 'pay/:token',

@@ -159,15 +159,23 @@
           <div data-testid="field-failures">
             {{ 'xrmForm.fixFields' | translate }}
             <ul>
-              @for (failure of fieldFailures(); track failure.label) { <li><strong>{{ failure.label }}:</strong> {{ failure.message }}</li> }
+              @for (failure of fieldFailures(); track failure.name) {
+                <li><button type="button" class="btn-link" (click)="showField(failure.name)">{{ failure.label }}</button>: {{ failure.message }}</li>
+              }
             </ul>
           </div>
         } @else { <p>{{ f.error() }}</p> }
       </div>
     } @else if (f.validationError()) {
-      <p class="notice" data-tone="danger" role="alert" data-testid="entity-validation-alert">
-        <i class="las la-exclamation-circle" aria-hidden="true"></i>{{ 'xrmForm.validationRequired' | translate }}
-      </p>
+      <div class="notice" data-tone="danger" role="alert" data-testid="entity-validation-alert">
+        <i class="las la-exclamation-circle" aria-hidden="true"></i>
+        @if (faultyFields().length) {
+          <div class="btn-row">
+            {{ 'xrmForm.fixFields' | translate }}
+            @for (field of faultyFields(); track field.name) { <button type="button" class="btn-link" (click)="showField(field.name)">{{ field.label }}</button>&ngsp;}
+          </div>
+        } @else { <p>{{ 'xrmForm.validationRequired' | translate }}</p> }
+      </div>
     }
 
     <!-- D-791 rule 6: what the rules warned about on the last save. It went through; these never block. -->

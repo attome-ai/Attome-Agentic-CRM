@@ -1,7 +1,7 @@
 <!-- A rule may hide this field (nothing is drawn) or lock it; a field this
      person may not change shows its value in place of a box. -->
 @if (!policyHidden()) {
-<div class="xf-field" [class.xf-field-locked]="locked()">
+<div class="xf-field" [class.xf-field-locked]="locked()" [attr.data-field]="field().name" [attr.data-invalid]="isRefused() || null">
   <div class="xf-label-row">
     @if (locked() || calculated() || holdsParts()) { <span class="xf-field-caption" [id]="captionId()">{{ caption() }}</span> }
     @else { <label [for]="field().name" [id]="captionId()">{{ caption() }}</label> }
@@ -65,20 +65,19 @@
       @if (polymorphic(); as poly) {
         <!-- An id whose record type is in a second field: one box finds the record. -->
         <xrm-any-record-picker [among]="poly.targets" [value]="polyValue()" [inputId]="field().name" [required]="field().is_required"
-                               (valueChange)="onPolyPicked($event)" />
+                               [invalid]="isRefused()" (valueChange)="onPolyPicked($event)" />
       } @else if (zone()) {
         <base-combo [inputId]="field().name" [options]="zones" [free]="!zones.length" [text]="ctrl.value" [formControlName]="field().name"
-                    [placeholder]="'fieldInput.chooseZone' | translate" />
+                    [required]="field().is_required" [invalid]="isRefused()" [placeholder]="'fieldInput.chooseZone' | translate" />
       } @else if (ofCurrency()) {
         <base-combo [inputId]="field().name" [options]="currencyChoices()" [text]="ctrl.value" [formControlName]="field().name"
                     [required]="field().is_required" [invalid]="isRefused()" />
       } @else if (long()) {
-        <textarea class="xf-input" dir="auto" rows="4" [id]="field().name" [attr.maxlength]="field().max_length || null"
-                  [attr.aria-invalid]="isRefused() || null" [formControlName]="field().name"></textarea>
+        <textarea xfBox class="xf-input" dir="auto" rows="4" [attr.maxlength]="field().max_length || null" [formControlName]="field().name"></textarea>
       } @else {
         <div class="with-buttons">
-          <input class="xf-input" dir="auto" [id]="field().name" [type]="textType()" [attr.maxlength]="field().max_length || null"
-                 [attr.aria-invalid]="isRefused() || null" [formControlName]="field().name" [placeholder]="textPlaceholder()" />
+          <input xfBox class="xf-input" dir="auto" [type]="textType()" [attr.maxlength]="field().max_length || null"
+                 [formControlName]="field().name" [placeholder]="textPlaceholder()" />
           @if (encrypted()) {
             <button type="button" class="icon-btn" data-testid="reveal-button" [attr.aria-pressed]="revealed()"
                     [attr.aria-label]="(revealed() ? 'fieldInput.hideValue' : 'fieldInput.showValue') | translate" (click)="toggleReveal()">
@@ -102,7 +101,7 @@
 
     @case ('number') {
       <div class="with-buttons">
-        <input type="number" class="xf-input" [id]="field().name" [formControlName]="field().name" />
+        <input xfBox type="number" class="xf-input" [formControlName]="field().name" />
         <ng-container [ngTemplateOutlet]="scanButton" />
       </div>
     }
@@ -121,11 +120,11 @@
       @if (currencyBaseHint(); as hint) { <p class="hint">{{ hint }}</p> }
     }
 
-    @case ('time') { <input type="time" step="60" class="xf-input" [id]="field().name" [formControlName]="field().name" /> }
+    @case ('time') { <input xfBox type="time" step="60" class="xf-input" [formControlName]="field().name" /> }
 
     @case ('geolocation') {
       <div class="with-buttons">
-        <input type="text" dir="ltr" inputmode="decimal" class="xf-input" [id]="field().name"
+        <input xfBox type="text" dir="ltr" inputmode="decimal" class="xf-input"
                [placeholder]="'fieldInput.geoPlaceholder' | translate" [value]="geoText()" (change)="setGeo($any($event.target).value)" />
         <button type="button" class="icon-btn" data-testid="geo-check-in"
                 [attr.aria-label]="'fieldInput.checkIn' | translate" [title]="'fieldInput.checkIn' | translate" (click)="checkIn()">
@@ -136,21 +135,21 @@
     }
 
     @case ('json') {
-      <textarea dir="ltr" rows="6" class="xf-input mono-input" [id]="field().name"
+      <textarea xfBox dir="ltr" rows="6" class="xf-input mono-input"
                 [value]="jsonText()" (change)="setJson($any($event.target).value)"></textarea>
       @if (jsonError()) { <p class="field-error" role="alert">{{ 'fieldInput.jsonInvalid' | translate }}</p> }
     }
 
     @case ('date_time') {
       @if (holdsDay()) {
-        <input type="date" class="xf-input" [id]="field().name" [value]="dayValue()" (change)="setDay($any($event.target).value)" />
+        <input xfBox type="date" class="xf-input" [value]="dayValue()" (change)="setDay($any($event.target).value)" />
       } @else {
-        <input type="datetime-local" class="xf-input" [id]="field().name" [value]="localDateTime()" (change)="setDateTime($any($event.target).value)" />
+        <input xfBox type="datetime-local" class="xf-input" [value]="localDateTime()" (change)="setDateTime($any($event.target).value)" />
       }
     }
 
     @case ('date') {
-      <input type="date" class="xf-input" [id]="field().name" [formControlName]="field().name" />
+      <input xfBox type="date" class="xf-input" [formControlName]="field().name" />
       @if (hijriEntry()) {
         <div class="hijri-entry" role="group" [attr.aria-label]="'fieldInput.hijriDate' | translate" data-testid="hijri-entry">
           <input type="number" class="xf-input hijri-day" min="1" max="30" [attr.aria-label]="'fieldInput.hijriDay' | translate"
@@ -182,10 +181,10 @@
         </div>
       } @else if (choices().length > longList) {
         <base-combo [formControlName]="field().name" [options]="choiceOptions()" [inputId]="field().name" [required]="field().is_required"
-                    [placeholder]="'fieldInput.choose' | translate" />
+                    [invalid]="isRefused()" [placeholder]="'fieldInput.choose' | translate" />
       } @else {
         <div class="xf-select-wrap">
-          <select class="xf-input" [id]="field().name" [formControlName]="field().name">
+          <select xfBox class="xf-input" [formControlName]="field().name">
             <option value="">{{ 'fieldInput.choose' | translate }}</option>
             @for (c of choices(); track c) { <option [value]="c">{{ choiceLabel(c) }}</option> }
           </select>
@@ -196,7 +195,7 @@
     @case ('lookup') {
       <div class="with-buttons">
         <xrm-record-picker class="grow" [formControlName]="field().name" [entity]="target()" [inputId]="field().name"
-                           [required]="field().is_required" />
+                           [required]="field().is_required" [invalid]="isRefused()" />
         @if (ctrl.value) {
           <a class="icon-btn" [routerLink]="['/xrm/entity', target(), 'form']" [queryParams]="{ id: ctrl.value }"
              [attr.aria-label]="'fieldInput.openNamed' | translate: { field: caption() }" [title]="'fieldInput.openNamed' | translate: { field: caption() }">
@@ -208,8 +207,7 @@
 
     @case ('icon') {
       <div class="with-buttons">
-        <input type="text" dir="ltr" class="xf-input" placeholder="la-star" [id]="field().name"
-               [attr.aria-invalid]="isRefused() || null" [formControlName]="field().name" />
+        <input xfBox type="text" dir="ltr" class="xf-input" placeholder="la-star" [formControlName]="field().name" />
         @if (ctrl.value) { <i class="las {{ ctrl.value }} icon-preview" aria-hidden="true"></i> }
       </div>
     }
@@ -217,7 +215,7 @@
     @case ('color') {
       <div class="with-buttons">
         <input type="color" class="color-swatch-input" [attr.aria-label]="caption()" [formControlName]="field().name" />
-        <input type="text" dir="ltr" class="xf-input" placeholder="#8b5cf6" [id]="field().name"
+        <input xfBox type="text" dir="ltr" class="xf-input" placeholder="#8b5cf6"
                [value]="ctrl.value ?? ''" (input)="ctrl.setValue($any($event.target).value); ctrl.markAsDirty()" />
       </div>
     }
@@ -228,21 +226,20 @@
 
     @case ('rich_text') {
       <!-- Cleaned by the server on every write, and by Angular when shown. -->
-      <xrm-rich-text-editor [fieldName]="field().name" [label]="caption()" />
+      <xrm-rich-text-editor [fieldName]="field().name" [label]="caption()" [required]="field().is_required" [invalid]="isRefused()" />
     }
 
     @case ('image') {
       <xrm-image-upload [fieldName]="field().name" [entityName]="entityName()" [recordId]="recordId()" [label]="caption()" />
     }
 
-    @default { <input type="text" dir="auto" class="xf-input" [id]="field().name" [formControlName]="field().name" /> }
+    @default { <input xfBox type="text" dir="auto" class="xf-input" [formControlName]="field().name" /> }
   }
-  @if (hint(); as text) { <p class="hint">{{ text }}</p> }
+  @if (hint(); as text) { <p class="hint" [id]="hintId()">{{ text }}</p> }
   @if (scanError(); as e) { <p class="field-error" role="alert" data-testid="scan-error">{{ e | translate }}</p> }
   @if (suggestionNote(); as note) {
     <p [class]="note.failed ? 'field-error' : 'hint'" [attr.role]="note.failed ? 'alert' : 'status'" data-testid="field-suggest-note">{{ note.text }}</p>
   }
-  @if (showRequiredError()) { <p class="field-error" role="alert">{{ 'fieldInput.isRequired' | translate: { field: caption() } }}</p> }
   }
 
   @if (requiredLocked()) {
@@ -251,8 +248,8 @@
       {{ (lock()?.ruleName ? 'fieldPolicy.requiredLocked' : 'fieldPolicy.requiredReadOnly') | translate: { field: caption(), rule: lock()?.ruleName ?? '' } }}
     </p>
   }
-  @if (checkError(); as failure) {
-    <p class="field-error" role="alert" data-testid="field-check-error">{{ failure.key | translate: failure.params }}</p>
+  @if (fault(); as wrong) {
+    <p class="field-error" role="alert" data-testid="field-check-error" [id]="faultId()">{{ wrong.key | translate: wrong.params }}</p>
   }
   @if (clearedNote(); as note) {
     <p class="field-error" role="status" data-testid="field-cleared-note">

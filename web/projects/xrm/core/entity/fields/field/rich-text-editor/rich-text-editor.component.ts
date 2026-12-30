@@ -47,6 +47,8 @@ export class RichTextEditorComponent implements OnInit, OnDestroy {
   readonly fieldName = input.required<string>();
   /** Accessible name of the editing surface. */
   readonly label     = input('');
+  readonly required  = input(false);
+  readonly invalid   = input(false);
 
   private readonly surface   = viewChild.required<ElementRef<HTMLDivElement>>('surface');
   private readonly cc        = inject(ControlContainer);

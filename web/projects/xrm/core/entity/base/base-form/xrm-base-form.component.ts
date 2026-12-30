@@ -215,7 +215,14 @@ export class XrmBaseFormComponent {
   readonly mergedFields = computed(() => inRow(this.form().mergedOver().map(this.labelOf), this.lang));
   /** What a refused save said of each field, under the names on the form. */
   readonly fieldFailures = computed(() =>
-    [...this.form().serverFieldErrors()].map(([field, message]) => ({ label: this.labelOf(field), message })));
+    [...this.form().serverFieldErrors()].map(([name, message]) => ({ name, label: this.labelOf(name), message })));
+  /** The fields that keep it from being saved. The controls are no signals; `recordValue` changes with them. */
+  protected readonly faultyFields = computed(() => {
+    const form = this.form();
+    form.recordValue();
+    if (!form.validationError()) return [];
+    return (form.schema()?.fields ?? []).filter(({ name }) => form.form().get(name)?.invalid).map(({ name }) => ({ name, label: this.labelOf(name) }));
+  });
 
   constructor() {
     inject(UnsavedWork).watch(() => this.form().hasUnsavedChanges());
@@ -301,16 +308,21 @@ export class XrmBaseFormComponent {
   protected readAgain(): void { this.form().readAgain(); }
 
   private showFirstFault(): void {
-    this.afterRender(() => this.goTo(this.host.nativeElement.querySelector<HTMLElement>(
-      '.xf-tab-panel :is(input, select, textarea, button, [role=combobox]):is([aria-invalid="true"], .ng-invalid)')));
+    this.afterRender(() => {
+      const first = this.host.nativeElement.querySelector<HTMLElement>(
+        '.xf-tab-panel :is(.xf-field[data-invalid], :is(input, select, textarea, button, [role=combobox]):is([aria-invalid="true"], .ng-invalid))');
+      this.goTo(first?.matches('.xf-field') ? boxOf(first) : first);
+    });
   }
 
   /** Goes to a field by its name, or to the first one that can be changed. */
-  private showField(name: string | null): void {
+  protected showField(name: string | null): void {
     this.afterRender(() => {
       const root = this.host.nativeElement;
-      this.goTo((name && root.querySelector<HTMLElement>(`#${CSS.escape(name)}`))
-        || root.querySelector<HTMLElement>('.xf-tab-panel:not([hidden]) :is(input, select, textarea):not(:disabled, [type=hidden], [readonly])'));
+      const named = JSON.stringify(name);
+      const [box, field] = name ? [root.querySelector<HTMLElement>(`[id=${named}]`), root.querySelector(`[data-field=${named}]`)] : [];
+      this.goTo(box ?? (field ? boxOf(field) : null)
+        ?? root.querySelector<HTMLElement>('.xf-tab-panel:not([hidden]) :is(input, select, textarea):not(:disabled, [type=hidden], [readonly])'));
     });
   }
 
@@ -329,6 +341,12 @@ export class XrmBaseFormComponent {
   private afterRender(then: () => void): void {
     afterNextRender(then, { injector: this.injector });
   }
+}
+
+/** Where one types or chooses in a field: the box that is marked as wrong, or the first one. */
+function boxOf(field: Element): HTMLElement | null {
+  return field.querySelector<HTMLElement>('[aria-invalid="true"]')
+    ?? field.querySelector<HTMLElement>(':is(input, select, textarea, [contenteditable="true"]):not(:disabled, [type=hidden])');
 }
 
 /** The host form, read lazily: it is bound after its parts exist. */

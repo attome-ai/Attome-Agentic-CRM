@@ -115,6 +115,46 @@ describe('a value that is not accepted', () => {
     expect([said(), box.getAttribute('aria-invalid')]).toEqual([[], null]);
   });
 
+  // regression: after "Save", an empty date and time, link or list of choices looked like the fields that are fine.
+  const many = Array.from({ length: 40 }, (_, i) => `c${i}`);
+  it.each<[string, FieldSchema['field_type'], unknown, string | null]>([
+    ['a text', 'text', null, 'input'], ['a long text', 'text', null, 'textarea'], ['a number', 'number', null, 'input'], ['an amount', 'currency', null, 'input'],
+    ['a day', 'date', null, 'input'], ['a moment', 'date_time', null, 'input'], ['a time', 'time', null, 'input'], ['a place', 'geolocation', null, 'input'],
+    ['a document', 'json', null, 'textarea'], ['a choice', 'choice', { choices: ['a', 'b'] }, 'select'], ['a choice of many', 'choice', { choices: many }, 'input'],
+    ['several choices', 'choice', { choices: ['a', 'b'], multi: true }, null], ['a link', 'lookup', { target_entity_name: 'account' }, 'input'],
+    ['a link to one of several types', 'text', { polymorphic: { pair: 'about_entity', targets: ['account'] } }, 'input'],
+    ['a formatted text', 'rich_text', null, '.rte-surface'], ['a file', 'file', null, null], ['a picture', 'image', null, null],
+  ])('is marked and said for %s that is missing', (kind, type, options, box) => {
+    const { fixture, el, form } = draw(field('about', type, { is_required: true, options: options as never, max_length: kind === 'a long text' ? 4000 : null }));
+    const wrapper = el.querySelector('.xf-field')!;
+    form.controls['about'].addValidators(Validators.required);
+    form.controls['about'].updateValueAndValidity();
+    fixture.detectChanges();
+    expect([wrapper.hasAttribute('data-invalid'), el.querySelector('.field-error')], 'nothing before somebody tries to save').toEqual([false, null]);
+    form.markAllAsTouched();
+    fixture.detectChanges();
+    expect(wrapper.hasAttribute('data-invalid')).toBe(true);
+    expect(el.querySelector('.field-error')?.textContent?.trim()).toBe('fieldInput.isRequired about');
+    if (box) expect(el.querySelector(`${box}#about`)?.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('is read out with the box, and so is what helps to fill it in', () => {
+    const { fixture, el, form } = draw(field('email', 'text'), 'nobody');
+    const box = () => el.querySelector('#email')!.getAttribute('aria-describedby');
+    expect(box()).toBeNull();
+    form.controls['email'].addValidators(Validators.email);
+    form.controls['email'].updateValueAndValidity();
+    form.markAllAsTouched();
+    fixture.detectChanges();
+    expect(el.querySelector(`#${box()}`)?.textContent?.trim()).toBe('xrmForm.check.format.email');
+  });
+
+  it('is also what the server refuses', () => {
+    refused.set('Taken by another account');
+    const { el } = draw(field('email', 'text'), 'somebody@example.com');
+    expect(el.querySelector('#email')?.getAttribute('aria-invalid')).toBe('true');
+  });
+
   // regression: "10x" in an amount was marked, and the record was saved with the old amount.
   it('is an amount that is no number', () => {
     const { fixture, el, form } = draw(field('price', 'currency'), 10);

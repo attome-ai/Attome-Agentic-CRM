@@ -63,7 +63,7 @@ export function committeeRoots(map: DealMap): OrgNode[] {
     @if (picked(); as who) {
       <div class="notice" role="status" data-testid="picking">
         <i class="las la-hand-pointer" aria-hidden="true"></i><p>{{ 'salesCommittee.choose' | translate: { name: nameOf(who) } }}</p>
-        <button type="button" class="btn-sm" data-testid="stop" (click)="picked.set(null)">{{ 'common.cancel' | translate }}</button>
+        <button type="button" class="btn-sm" data-testid="stop" (click)="picked.set(null)">{{ 'xrmForm.cancel' | translate }}</button>
       </div>
     } @else if (made(); as link) {
       <div class="notice" data-tone="good" role="status" data-testid="linked">

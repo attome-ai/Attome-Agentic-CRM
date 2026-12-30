@@ -1,6 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
-  ChangeDetectionStrategy, Component, ElementRef, OnDestroy, OnInit, computed, inject, input, signal, viewChild,
+  ChangeDetectionStrategy, Component, Directive, ElementRef, OnDestroy, OnInit, computed, inject, input, signal, viewChild,
 } from '@angular/core';
 import { AbstractControl, ControlContainer, FormGroup, FormGroupDirective, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -32,12 +32,27 @@ import { ScanFieldOptions, scanToValues } from './scan-to-values';
 /** A list this long is searched, not scrolled. */
 const LONG_LIST = 12;
 
+/** What the box of a field tells a screen reader: that it must be filled in, that it is not accepted, and why. */
+@Directive({
+  selector: '[xfBox]',
+  standalone: true,
+  host: {
+    '[id]': 'of.field().name',
+    '[attr.aria-required]': 'of.field().is_required || null',
+    '[attr.aria-invalid]': 'of.isRefused() || null',
+    '[attr.aria-describedby]': 'of.describedBy()',
+  },
+})
+export class FieldBoxDirective {
+  readonly of = inject(FieldInputComponent);
+}
+
 @Component({
   selector: 'attome-field-input',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    AmountComponent, AnyRecordPickerComponent, AttachmentComponent, ComboComponent, FieldHistoryComponent, FieldValueComponent, ImageUploadComponent,
+    AmountComponent, AnyRecordPickerComponent, AttachmentComponent, ComboComponent, FieldBoxDirective, FieldHistoryComponent, FieldValueComponent, ImageUploadComponent,
     NgTemplateOutlet, ReactiveFormsModule, RecordPickerComponent,
     RichTextEditorComponent, RollupExplainComponent, RouterLink, TranslatePipe,
   ],
@@ -133,6 +148,8 @@ export class FieldInputComponent implements OnInit, OnDestroy {
 
   captionId(): string { return `${this.field().name}-name`; }
   lockNoteId(): string { return `${this.field().name}-lock`; }
+  hintId(): string { return `${this.field().name}-hint`; }
+  faultId(): string { return `${this.field().name}-fault`; }
 
   // ── A suggestion from the assistant ───────────────────────────────────────
   readonly suggesting = signal(false);
@@ -501,21 +518,24 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     return Array.isArray(v) ? v.includes(c) : v === c;
   }
 
-  showRequiredError(): boolean {
-    return !!this.ctrl?.touched && this.ctrl.hasError('required');
-  }
+  /** Counts what happens to the control, which is no signal: somebody left it, its value changed, a save looked at it. */
+  private readonly turn = signal(0);
+  private turnSub?: Subscription;
 
-  /** What stands in the field is not accepted; the text below it says why. */
-  protected isRefused(): boolean {
-    return this.showRequiredError() || !!this.checkError();
-  }
-
-  /** A3-T7: a failed pattern, format or range check, once the field was
-   * touched; `required` shows on its own. */
-  checkError(): { key: string; params: Record<string, unknown> } | null {
-    if (!this.ctrl || !(this.ctrl.touched || this.ctrl.dirty)) return null;
-    return checkFailure(this.ctrl.errors);
-  }
+  /** What is wrong with the value (A3-T7), once somebody was here or tried to save; null while nothing is.
+   * An empty field nobody here can fill in says so in words of its own (`requiredLocked`). */
+  readonly fault = computed((): { key: string; params: Record<string, unknown> } | null => {
+    this.turn();
+    const control = this.ctrl as AbstractControl | null;
+    if (control?.touched && control.hasError('required')) {
+      return this.locked() ? null : { key: 'fieldInput.isRequired', params: { field: this.caption() } };
+    }
+    return control?.touched || control?.dirty ? checkFailure(control.errors) : null;
+  });
+  /** What stands in the field is not accepted, here or by the server; the text below it says why. */
+  readonly isRefused = computed(() => !!this.fault() || !!this.serverError());
+  /** The lines under the box that are read out with it. */
+  readonly describedBy = computed(() => [this.hint() && this.hintId(), this.fault() && this.faultId()].filter(Boolean).join(' ') || null);
 
   toggleChoice(c: string): void {
     if (!this.isMulti()) { this.ctrl.setValue(c); return; }
@@ -625,6 +645,7 @@ export class FieldInputComponent implements OnInit, OnDestroy {
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
   ngOnInit(): void {
+    this.turnSub = this.ctrl?.events.subscribe(() => this.turn.update(n => n + 1));
     const value = this.ctrl?.value;
     if (this.field().field_type === 'currency') {
       const companion = this.moneyCompanion('_currency');
@@ -643,6 +664,7 @@ export class FieldInputComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.closeScan();
+    this.turnSub?.unsubscribe();
     this.currencyCodeSub?.unsubscribe();
     this.formulaCtrlValueSub?.unsubscribe();
   }

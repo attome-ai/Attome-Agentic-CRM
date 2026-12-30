@@ -6,6 +6,7 @@ import { CommandRegistry, LangService, TranslatePipe } from '@attome/base';
 import { MessageComponent, closeModalDialog, showModalDialog } from '@attome/base/ui';
 import { MenuService, humanise } from '@attome/xrm/core/admin/data';
 import { entityFormRoute } from '@attome/xrm/core/entity/data';
+import { RecordNames } from '@attome/xrm/core/shipped-names';
 import {
   DEBOUNCE_MS, MIN_QUERY_LENGTH, SearchHit, SearchPassage, SearchPassageComponent, SearchService, groupHits,
 } from '@attome/xrm/search/omni';
@@ -62,6 +63,7 @@ const MAX_RECENT = 8;
 export class CommandPaletteComponent {
   private readonly registry = inject(CommandRegistry);
   private readonly menu = inject(MenuService);
+  private readonly names = inject(RecordNames);
   private readonly search = inject(SearchService);
   private readonly favourites = inject(FavouritesService);
   private readonly uses = inject(PaletteUses);
@@ -283,7 +285,7 @@ export class CommandPaletteComponent {
   }
 
   private typeName(entity: string): string {
-    return this.menu.listName(entity) ?? humanise(entity);
+    return this.menu.listName(entity) ?? this.names.type(entity)?.name ?? humanise(entity);
   }
 
   private typeIcon(entity: string): string {

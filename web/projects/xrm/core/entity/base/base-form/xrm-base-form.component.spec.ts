@@ -281,6 +281,28 @@ describe('XrmBaseFormComponent (D-773)', () => {
     expect(document.activeElement).toBe(part('name-input'));
   });
 
+  it('names every field that keeps it from being saved, marks each, and leads to it', () => {
+    const missing = { is_custom: true, is_required: true };
+    const { fixture, host, el, part, say } = render(null, { fields: [
+      ...FIELDS, testLink('keeper_ref', 'user_account', { ...missing, display_name: 'Keeper' }), testField('checked_at', 'date_time', { ...missing, display_name: 'Checked' }),
+    ] });
+    const redraw = () => { fixture.detectChanges(); fixture.detectChanges(); };
+    host.save();
+    redraw();
+    expect(say('entity-validation-alert')).toBe('xrmForm.fixFields Keeper Checked');
+    expect([...el.querySelectorAll('[data-invalid]')].map(field => field.getAttribute('data-field'))).toEqual(['keeper_ref', 'checked_at']);
+    expect(document.activeElement?.id).toBe('keeper_ref');
+    part('entity-validation-alert')!.querySelectorAll('button')[1].click();
+    redraw();
+    expect(document.activeElement?.id).toBe('checked_at');
+    host.form().patchValue({ keeper_ref: 'u1' });
+    redraw();
+    expect(say('entity-validation-alert')).toBe('xrmForm.fixFields Checked');
+    host.form().patchValue({ checked_at: '2027-01-04T09:00:00Z' });
+    redraw();
+    expect(part('entity-validation-alert')).toBeNull();
+  });
+
   it('applies the form\'s extra save guard and its own words on the button', () => {
     const { fixture, host, part, say } = render();
     expect(part<HTMLButtonElement>('entity-edit-submit')!.disabled).toBe(false);

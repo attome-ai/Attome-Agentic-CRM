@@ -87,18 +87,6 @@ export const xrmShellRoutes: Routes = [
                 loadComponent: () => import('@attome/xrm/core/admin/entity-metadata').then(m => m.EntityEditorComponent),
               },
               {
-                // Every entity's editor URL was `/xrm/admin/entities/:id` until
-                // this rename, and those are in bookmarks and in the browser
-                // history of anyone who used the old Item Manager. A functional
-                // `redirectTo` is the only form that can move a *path* parameter
-                // into a *query* parameter — the string form cannot express that.
-                path: 'entities/:id',
-                redirectTo: ({ params }) =>
-                  inject(Router).createUrlTree(['/xrm/admin/entity'], {
-                    queryParams: { id: params['id'] },
-                  }),
-              },
-              {
                 path: 'queries',
                 canActivate: [authGuard],
                 loadComponent: () => import('@attome/xrm/core/query').then(m => m.QueryListComponent),
@@ -365,9 +353,7 @@ export const xrmShellRoutes: Routes = [
                 // Solution 7 Phase 2 (D-788, design §10) — the release report.
                 // `:id` is bound to the detail page's `id` input
                 // (`withComponentInputBinding()`); the post-apply notification
-                // links to `/admin/release-reports/{id}`, which app.routes.ts
-                // redirects here. The sidebar is seeded server-side, so it has
-                // no entry from this file.
+                // links to it.
                 path: 'release-reports',
                 canActivate: [authGuard],
                 loadComponent: () => import('@attome/xrm/core/admin/release-reports').then(m => m.ReleaseReportListComponent),
@@ -533,17 +519,6 @@ export const xrmShellRoutes: Routes = [
                 path: 'audit/search',
                 canActivate: [authGuard],
                 loadComponent: () => import('@attome/xrm/audit').then(m => m.AuditSearchComponent),
-              },
-              {
-                // Workflows are browsed through the generic entity list now
-                // (workflow_definition is a registered entity — see
-                // `attome_workflow::seed`), so the old bespoke admin list is gone.
-                // Kept as a redirect rather than deleted outright: the sidebar
-                // seed's previous URL, bookmarks, and the definition editor's
-                // breadcrumb all pointed here.
-                path: 'workflow/definitions',
-                pathMatch: 'full',
-                redirectTo: '/xrm/entity/workflow_definition/list',
               },
               {
                 path: 'workflow/definitions/new',

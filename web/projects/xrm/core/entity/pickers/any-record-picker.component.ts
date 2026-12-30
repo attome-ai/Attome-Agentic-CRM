@@ -25,8 +25,8 @@ const EACH = 5;
   imports: [ComboComponent, TranslatePipe],
   template: `
     <base-combo remote [options]="options()" [value]="key()" [text]="name()" [loading]="loading()" [disabled]="disabled()"
-                [required]="required()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
-                [placeholder]="'pickers.record' | translate" (searched)="look($event)" (chosen)="choose($event)" />
+                [required]="required()" [invalid]="invalid()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
+                [placeholder]="placeholder() || ('pickers.record' | translate)" (searched)="look($event)" (chosen)="choose($event)" />
   `,
   styles: ':host { display: block; min-inline-size: 0; }',
 })
@@ -40,6 +40,8 @@ export class AnyRecordPickerComponent {
   readonly among = input<readonly string[]>([]);
   readonly disabled = input(false, { transform: booleanAttribute });
   readonly required = input(false, { transform: booleanAttribute });
+  readonly invalid = input(false);
+  readonly placeholder = input('');
   readonly label = input('');
   readonly inputId = input('');
   readonly testId = input('');

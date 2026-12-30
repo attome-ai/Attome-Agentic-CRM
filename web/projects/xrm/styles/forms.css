@@ -112,6 +112,9 @@ summary.xf-section-header + .xf-section-body { padding-block-start: .25rem; }
 /* The value of a field this person reads and does not change: text, not a box. */
 .xf-value { display: grid; align-content: center; min-block-size: var(--control-height); }
 .xf-field > :is(.hint, .field-error, .btn-link) { margin-block-start: .25rem; }
+/* A field that is not accepted shows it on its box; these are not one input. */
+.xf-field[data-invalid] :is(.rte, .file-drop, .photo) { border-color: var(--color-danger); }
+.xf-field[data-invalid] > .pick-list { border-radius: var(--radius); box-shadow: 0 0 0 1px var(--color-danger); }
 .xf-field > .btn-link { justify-self: start; align-self: flex-start; font-size: var(--text-note); }
 .xf-label-inline { display: inline-flex; align-items: center; gap: .375rem; }
 /* `.xf-field-caption` heads a group or a value that cannot be edited; a <label> there would point at nothing. */

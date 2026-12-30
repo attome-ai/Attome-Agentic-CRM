@@ -25,8 +25,8 @@ export function testChoice(name: string, choices: string[], multi = false): Fiel
 }
 
 /** A link to records of `target`. */
-export function testLink(name: string, target: string): FieldSchema {
-  return testField(name, 'lookup', { options: { target_entity_id: 't1', target_entity_name: target, display_field: 'name' } as FieldSchema['options'] });
+export function testLink(name: string, target: string, part: Partial<FieldSchema> = {}): FieldSchema {
+  return testField(name, 'lookup', { options: { target_entity_id: 't1', target_entity_name: target, display_field: 'name' } as FieldSchema['options'], ...part });
 }
 
 export function testColumn(name: string, data_type = 'text', part: Partial<QueryColumnDef> = {}): QueryColumnDef {
