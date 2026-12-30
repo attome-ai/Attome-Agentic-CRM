@@ -17,11 +17,9 @@ const PUBLIC = ['/xrm/login', '/register', '/forgot-password'];
 /** The built-in screens behind sign-in. */
 const SIGNED_IN = [
   '/xrm/dashboard',
-  '/xrm/settings',
+  '/xrm/me/settings',
   '/xrm/search',
-  '/xrm/security',
-  '/xrm/security/mfa',
-  '/xrm/security/sessions',
+  '/xrm/me/security',
   '/xrm/admin/entities',
   '/xrm/admin/queries',
   '/xrm/admin/views',

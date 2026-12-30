@@ -21,6 +21,7 @@ const schema = {
   id: ENTITY_ID,
   name: 'Contact',
   plural_name: 'Contacts',
+  primary_name_attribute: 'full_name',
   fields: FIELDS.map(([name, display_name, is_required], i) => ({
     id: `01a205b1-26ca-775e-b702-7f37b36c00${10 + i}`,
     entity_id: ENTITY_ID,
@@ -62,6 +63,8 @@ interface Row {
 /** The record store and the calls that change it. */
 export class Store {
   readonly rows = new Map<string, Row>();
+  /** The recycle bin, by the operation a record was deleted in. */
+  private readonly bin = new Map<string, Row[]>();
   readonly writes: string[] = [];
   readonly ifMatch: string[] = [];
   private next = 1;
@@ -100,6 +103,16 @@ export class Store {
     if (call.method === 'POST' && call.path === `/api/v1/${ENTITY}/delete-impact`) {
       return { body: { cascades: [], blocked_by: [], orphaned: [], hidden_dependents: false, reason_required: false } };
     }
+    const undone = /^\/api\/v1\/bin\/operations\/([0-9a-f-]{36})\/restore$/.exec(call.path);
+    if (undone && call.method === 'POST') {
+      const back = this.bin.get(undone[1]) ?? [];
+      this.bin.delete(undone[1]);
+      for (const row of back) {
+        this.rows.set(row.id, row);
+        this.writes.push(`restore ${String(row.data['full_name'])}`);
+      }
+      return { body: { restored: back.length, failed: [] } };
+    }
     if (one) {
       const row = this.rows.get(one[1]);
       if (!row) return { status: 404, body: { code: 'not_found', status: 404 } };
@@ -111,10 +124,10 @@ export class Store {
         this.writes.push(`update ${String(row.data['full_name'])}`);
         return { body: this.record(row) };
       }
-      // The form's Delete moves the record to the recycle bin; the list's
-      // "Delete selected" deletes it permanently (`/hard-delete`).
+      // A delete moves the record to the recycle bin; only `/hard-delete` is for good.
       if (call.method === 'DELETE') {
         this.rows.delete(row.id);
+        if (call.operation && !one[2]) this.bin.set(call.operation, [...(this.bin.get(call.operation) ?? []), row]);
         this.writes.push(`${one[2] ? 'purge' : 'delete'} ${String(row.data['full_name'])}`);
         return { status: 204 };
       }

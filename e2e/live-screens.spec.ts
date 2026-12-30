@@ -68,7 +68,7 @@ test.describe('the web app on a real server', () => {
   test('the shared inbox opens at its own address', async ({ page }) => {
     const problems = await watch(page);
     await page.goto('/xrm/service/inbox');
-    await expect(page).toHaveURL(/\/xrm\/admin\/service\/inbox$/);
+    await expect(page).toHaveURL(/\/xrm\/service\/inbox$/);
     await expectContent(page);
     expect(problems).toEqual([]);
   });
@@ -78,10 +78,10 @@ test.describe('the web app on a real server', () => {
     const title = `Live check ${Date.now().toString(36)}`;
     await page.goto('/xrm/entity/work_order/form');
     await page.getByLabel(/^Title/).first().fill(title);
-    await page.locator('button[type="submit"]').first().click();
+    await page.getByTestId('entity-edit-submit').click();
     await expect(page).toHaveURL(/form\?id=[0-9a-f-]{36}/, { timeout: 20_000 });
     await page.reload();
-    await expect(page.getByLabel(/^Title/).first()).toHaveValue(title, { timeout: 20_000 });
+    await expect(page.getByTestId('record-title')).toHaveText(title, { timeout: 20_000 });
     expect(problems).toEqual([]);
   });
 });

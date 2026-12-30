@@ -23,6 +23,7 @@ const schema = {
   id: '01a205b1-2596-769d-ab6b-bb1454800003',
   name: 'Contact',
   plural_name: 'Contacts',
+  primary_name_attribute: 'full_name',
   fields: [
     ['full_name', 'Full name'],
     ['email', 'Email'],
@@ -171,6 +172,14 @@ async function navigateInApp(page: Page, url: string): Promise<void> {
   }, url);
 }
 
+/** An open record is read until somebody presses Edit. */
+async function change(page: Page, field: string, value: string): Promise<void> {
+  await expect(page.getByTestId('record-title')).toHaveText('Amina Haddad');
+  await page.getByTestId('entity-edit').click();
+  await page.locator(`#${field}`).fill(value);
+  await page.getByTestId('entity-edit-submit').click();
+}
+
 /** Only a sign while everything is sent; it counts the changes that wait. */
 const syncStatus = (page: Page) => page.locator('[data-testid="sync-status"]');
 
@@ -182,11 +191,9 @@ test('edit offline then sync', async ({ page, context }) => {
   const server = new Server();
   await journeyApi(page, server.handle);
   await openSynced(page, server, `/xrm/entity/${ENTITY}/form?id=${AMINA}`);
-  await expect(page.locator('#full_name')).toHaveValue('Amina Haddad');
 
   await context.setOffline(true);
-  await page.locator('#job_title').fill('Head of buying');
-  await page.locator('[data-testid="entity-edit-submit"]').click();
+  await change(page, 'job_title', 'Head of buying');
   await expect(syncStatus(page)).toContainText('1');
   expect(server.rows.get(AMINA)!['job_title']).toBe('Buyer');
 
@@ -202,11 +209,9 @@ test('conflict shows both values', async ({ page, context }) => {
   const server = new Server();
   await journeyApi(page, server.handle);
   await openSynced(page, server, `/xrm/entity/${ENTITY}/form?id=${AMINA}`);
-  await expect(page.locator('#full_name')).toHaveValue('Amina Haddad');
 
   await context.setOffline(true);
-  await page.locator('#job_title').fill('Head of buying');
-  await page.locator('[data-testid="entity-edit-submit"]').click();
+  await change(page, 'job_title', 'Head of buying');
   await expect(syncStatus(page)).toContainText('1');
   // Meanwhile someone else changes the same attribute on the server.
   server.edit(AMINA, { job_title: 'Procurement director' });
@@ -248,7 +253,7 @@ test('lost access removes record', async ({ page, context }) => {
   // Offline, the list is the device's: Omar is gone from it, Amina stays.
   await context.setOffline(true);
   await navigateInApp(page, `/xrm/entity/${ENTITY}/form?id=${AMINA}`);
-  await expect(page.locator('#full_name')).toHaveValue('Amina Haddad');
+  await expect(page.getByTestId('record-title')).toHaveText('Amina Haddad');
   await navigateInApp(page, `/xrm/entity/${ENTITY}/list`);
   await expect(page.getByText('Amina Haddad')).toBeVisible();
   await expect(page.getByText('Omar Saleh')).toHaveCount(0);

@@ -22,9 +22,18 @@ for (const mode of ['new', 'open'] as const) {
   test(`${mode === 'new' ? 'a new' : 'an open'} record form has no horizontal scroll`, async ({ page }) => {
     const { aminaId } = await seeded(page);
     await page.goto(mode === 'new' ? `/xrm/entity/${ENTITY}/form` : `/xrm/entity/${ENTITY}/form?id=${aminaId}`);
+    const fits = async () => {
+      const { scrollWidth, innerWidth, wide } = await overflow(page);
+      expect(scrollWidth, `wider than the window: ${wide.join(', ')}`).toBeLessThanOrEqual(innerWidth);
+    };
+    if (mode === 'open') {
+      // First as it is read, then as it is changed.
+      await expect(page.getByTestId('record-title')).toHaveText('Amina Haddad');
+      await fits();
+      await page.getByTestId('entity-edit').click();
+      await expect(page.locator('#full_name')).toHaveValue('Amina Haddad');
+    }
     await expect(page.locator('#full_name')).toBeVisible();
-    if (mode === 'open') await expect(page.locator('#full_name')).toHaveValue('Amina Haddad');
-    const { scrollWidth, innerWidth, wide } = await overflow(page);
-    expect(scrollWidth, `wider than the window: ${wide.join(', ')}`).toBeLessThanOrEqual(innerWidth);
+    await fits();
   });
 }

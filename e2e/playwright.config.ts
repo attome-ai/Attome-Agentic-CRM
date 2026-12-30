@@ -9,7 +9,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env['CI'],
   reporter: [['list']],
-  use: { baseURL: 'http://localhost:4199', trace: 'retain-on-failure' },
+  // The built app has a service worker, and a request that goes through it never reaches the API's stand-in.
+  use: { baseURL: 'http://localhost:4199', trace: 'retain-on-failure', serviceWorkers: 'block' },
   projects: [
     {
       name: 'chromium-en',

@@ -17,9 +17,9 @@ test('a contact is created, edited and deleted from its form', async ({ page }) 
 
   // Create: a required field left empty is not sent; filled, it is.
   await page.goto(`/xrm/entity/${ENTITY}/form`);
-  const submit = page.locator('[data-testid="entity-edit-submit"]');
+  const submit = page.getByTestId('entity-edit-submit');
   await expect(submit).toBeVisible();
-  await expect(page.locator('[data-testid="entity-delete"]')).toHaveCount(0);
+  await expect(page.getByTestId('record-more')).toHaveCount(0);
   await page.locator('#email').fill('omar@example.test');
   await submit.click();
   await expect(page.locator('#full_name')).toBeVisible();
@@ -31,8 +31,11 @@ test('a contact is created, edited and deleted from its form', async ({ page }) 
   const omar = [...store.rows.values()].find(r => r.data['full_name'] === 'Omar Saleh');
   expect(omar?.data).toMatchObject({ email: 'omar@example.test', job_title: 'Engineer' });
 
-  // Edit: the form opens the stored values and sends the change with the row version.
+  // Edit: an open record is read until somebody presses Edit; the change goes out with the row version.
   await page.goto(`/xrm/entity/${ENTITY}/form?id=${aminaId}`);
+  await expect(page.getByTestId('record-title')).toHaveText('Amina Haddad');
+  await expect(submit).toHaveCount(0);
+  await page.getByTestId('entity-edit').click();
   await expect(page.locator('#full_name')).toHaveValue('Amina Haddad');
   await page.locator('#job_title').fill('Head of buying');
   await submit.click();
@@ -40,10 +43,15 @@ test('a contact is created, edited and deleted from its form', async ({ page }) 
   expect(store.rows.get(aminaId)?.data['job_title']).toBe('Head of buying');
   expect(store.ifMatch).toEqual(['"0"']);
 
-  // Delete from the record: confirm, it goes to the bin, and the list no longer shows it.
+  // Saved, the record is read again.
+  await expect(page.getByTestId('record-saved')).toBeVisible();
+  await expect(submit).toHaveCount(0);
+
+  // Delete from the record's menu: confirm, it goes to the bin, and the list no longer shows it.
   await page.goto(`/xrm/entity/${ENTITY}/form?id=${omar!.id}`);
-  await expect(page.locator('#full_name')).toHaveValue('Omar Saleh');
-  await page.locator('[data-testid="entity-delete"]').click();
+  await expect(page.getByTestId('record-title')).toHaveText('Omar Saleh');
+  await page.getByTestId('record-more').click();
+  await page.getByTestId('entity-delete').click();
   await page.locator('.attome-dialog-card .btn-danger-fill').click();
   await expect.poll(() => store.writes.at(-1)).toBe('delete Omar Saleh');
   await expect(page).toHaveURL(new RegExp(`/xrm/entity/${ENTITY}/list`));
@@ -51,17 +59,21 @@ test('a contact is created, edited and deleted from its form', async ({ page }) 
   await expect(page.getByText('Omar Saleh')).toHaveCount(0);
 });
 
-test('selected contacts are deleted from the list', async ({ page, isMobile }) => {
+test('chosen contacts are deleted from the list, and brought back', async ({ page, isMobile }) => {
   test.skip(isMobile, 'a phone list has no selection; its delete is on the record');
   const { store, aminaId } = await seeded(page);
   await page.goto(`/xrm/entity/${ENTITY}/list`);
-  await expect(page.getByText('Amina Haddad')).toBeVisible();
-  await page.locator(`[id="check-${aminaId}"]`).check();
-  const deleteSelected = page.locator('button.btn-danger');
-  await expect(deleteSelected).toBeVisible();
-  await deleteSelected.click();
+  const row = page.locator(`tr[data-record-id="${aminaId}"]`);
+  await expect(row).toContainText('Amina Haddad');
+  await row.locator('input[type="checkbox"]').check();
+  await page.getByTestId('delete-chosen').click();
   await page.locator('.attome-dialog-card .btn-danger-fill').click();
-  await expect.poll(() => store.writes).toEqual(['purge Amina Haddad']);
+  await expect.poll(() => store.writes).toEqual(['delete Amina Haddad']);
   // The list reloads after the delete; under a full parallel run that can take a while.
-  await expect(page.getByText('Amina Haddad')).toHaveCount(0, { timeout: 15_000 });
+  await expect(row).toHaveCount(0, { timeout: 15_000 });
+
+  // A delete is offered back for a moment.
+  await page.getByTestId('undo-delete').getByRole('button').first().click();
+  await expect.poll(() => store.writes).toEqual(['delete Amina Haddad', 'restore Amina Haddad']);
+  await expect(row).toContainText('Amina Haddad', { timeout: 15_000 });
 });

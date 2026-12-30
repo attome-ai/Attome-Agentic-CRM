@@ -13,13 +13,6 @@ const KINDS: [string, string][] = [
   ['scatter_plot', 'chart_scatter'], ['bubble_chart', 'chart_bubble'], ['range_area_chart', 'chart_range_area'],
 ];
 
-/** The app shell reading the mock's generic list as its own shapes. */
-const MOCK_SHAPE_ERRORS = [
-  'items.map is not a function',
-  'this.apps(...).find is not a function',
-  "Cannot read properties of undefined (reading 'timezone')",
-];
-
 function widgetId(index: number): string {
   return `00000000-0000-7000-8000-1${String(index).padStart(11, '0')}`;
 }
@@ -67,7 +60,7 @@ function result(widgetType: string, renderKind: string, index: number) {
 
 test('every chart type draws in a real browser, in the page direction', async ({ page }) => {
   const problems: string[] = [];
-  page.on('pageerror', e => { if (!MOCK_SHAPE_ERRORS.includes(e.message)) problems.push(e.message); });
+  page.on('pageerror', e => problems.push(e.message));
 
   await mockApi(page, {
     [`/api/v1/attome-dashboard/${DASHBOARD}/published`]: {

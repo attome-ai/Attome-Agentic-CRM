@@ -24,6 +24,7 @@ const schema = {
   id: ENTITY_ID,
   name: 'Contact',
   plural_name: 'Contacts',
+  primary_name_attribute: 'full_name',
   fields: FIELDS.map(([name, display_name], i) => ({
     id: `01a205b1-26ca-775e-b702-7f37b36c01${10 + i}`, entity_id: ENTITY_ID, name, display_name,
     field_type: 'text', options: null, sort_order: i, is_required: false, is_sensitive: false,
@@ -121,9 +122,13 @@ function listApi(queries: QueryBody[]) {
   };
 }
 
-const rows = (page: Page) => page.locator('table.data-table tbody tr');
-const names = (page: Page) => page.locator('table.data-table tbody tr').evaluateAll(trs =>
-  trs.map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent?.trim() ?? '').find(t => / /.test(t)) ?? ''));
+const rows = (page: Page) => page.getByTestId('record-table').locator('tbody tr');
+const names = async (page: Page) => (await rows(page).locator('td.lead').allTextContents()).map(name => name.trim());
+/** Opens the views and chooses one by its id. */
+const choose = async (page: Page, view: string) => {
+  await page.getByTestId('view-picker').click();
+  await page.locator(`[data-view="${view}"]`).click();
+};
 
 test('a list switches views, sorts and filters', async ({ page, isMobile }) => {
   test.skip(isMobile, 'a phone shows the list as cards; this checks the desktop table');
@@ -135,17 +140,15 @@ test('a list switches views, sorts and filters', async ({ page, isMobile }) => {
   expect(queries.at(-1)?.view_id).toBe(ALL);
 
   // Another view: its own condition decides the rows.
-  await page.locator('.view-picker-trigger').click();
-  await page.locator('.view-picker-option', { hasText: 'Buyers' }).click();
+  await choose(page, BUYERS);
   await expect(rows(page)).toHaveCount(2);
   expect(queries.at(-1)?.view_id).toBe(BUYERS);
-  await expect(page.locator('.view-picker-trigger')).toContainText('Buyers');
+  await expect(page.getByTestId('view-picker')).toContainText('Buyers');
 
   // Back to all; sort by name, then the other way.
-  await page.locator('.view-picker-trigger').click();
-  await page.locator('.view-picker-option', { hasText: 'All contacts' }).click();
+  await choose(page, ALL);
   await expect(rows(page)).toHaveCount(6);
-  const sortByName = page.locator('th.column-header', { hasText: 'Full name' }).locator('.sort-button');
+  const sortByName = page.locator('th[data-column="full_name"] button');
   await sortByName.click();
   await expect.poll(() => queries.at(-1)?.order_by).toBe('full_name');
   const ascending = [...PEOPLE.map(p => p[0])].sort((a, b) => a.localeCompare(b));
@@ -154,14 +157,21 @@ test('a list switches views, sorts and filters', async ({ page, isMobile }) => {
   await expect.poll(() => queries.at(-1)?.order_dir).toBe('desc');
   await expect.poll(() => names(page)).toEqual([...ascending].reverse());
 
-  // A column filter by one value.
-  await page.locator('th.column-header', { hasText: 'Job title' }).locator('.column-trigger').click();
-  const popover = page.locator('.column-filter-popover');
-  await popover.locator('input[type="text"]').fill('Engineer');
-  await popover.locator('.btn-primary').click();
+  // A filter on one field: chosen by its name, said in a chip above the list, kept in the address.
+  await page.getByTestId('filter-toggle').click();
+  await page.getByTestId('filter-field').fill('Job');
+  await page.getByRole('option', { name: 'Job title' }).click();
+  await page.locator('fieldset[data-field="job_title"] [data-value]').fill('Engineer');
+  await page.getByTestId('filter-apply').click();
   await expect(rows(page)).toHaveCount(2);
+  await expect(page.getByTestId('list-conditions')).toContainText('Engineer');
   expect(queries.at(-1)?.filters).toEqual(
     expect.arrayContaining([expect.objectContaining({ field: 'job_title', value: 'Engineer' })]),
   );
+  // Still sorted by name, the last first.
   await expect.poll(() => names(page)).toEqual(['Omar Saleh', 'Basel Odeh']);
+  await page.reload();
+  await expect(rows(page)).toHaveCount(2, { timeout: 20_000 });
+  await page.getByTestId('filter-clear-all').click();
+  await expect(rows(page)).toHaveCount(6);
 });

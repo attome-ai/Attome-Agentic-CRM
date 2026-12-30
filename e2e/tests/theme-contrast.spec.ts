@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { mockApi } from '../helpers/mock-api';
 
 /** B12-T2: text contrast of key screens in each theme, public and signed in. */
-const SCREENS = ['/xrm/login', '/register', '/forgot-password', '/xrm/dashboard', '/xrm/settings'];
+const SCREENS = ['/xrm/login', '/register', '/forgot-password', '/xrm/dashboard', '/xrm/me/settings'];
 
 for (const theme of ['light', 'dark']) {
   for (const path of SCREENS) {

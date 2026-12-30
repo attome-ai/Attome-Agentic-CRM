@@ -9,7 +9,9 @@ npx playwright install chromium
 npx playwright test
 ```
 
-The config starts the web app on port 4199, or uses one already running there.
+The config starts the web app on port 4199, or uses one already running there. That may also be the built
+app (`web/dist/attome-website/browser`) on any small file server that answers an unknown address with
+`index.html`: it needs far less memory than the dev server.
 
 `live-screens.spec.ts` is the one browser run against the real server and its built web app rather than
 a stand-in, so it sees what only the two together show: the server's content security policy, and
@@ -36,12 +38,18 @@ record the person lost access to leaves the device.
 `tests/accessibility.spec.ts` runs axe (WCAG 2.2 A and AA) on the public pages and on every built-in
 screen behind sign-in, in every project: the screens are read from the route tree itself
 (`helpers/xrm-routes.ts` walks `web/src/app/xrm-shell.routes.ts`), so a new screen is checked without
-being listed. They run over the API mock with empty data; a screen that reads a response of its own
-shape, which an empty list body would break, gets sample data of that shape in the spec's `SAMPLE`.
+being listed. They run over the API mock, for a person with every right. The mock answers in the shapes of
+`openapi.json` with nothing in them (`helpers/api-shapes.ts`); a screen that needs something real to show
+gets it in `helpers/samples.ts`.
+
+`tests/every-page.spec.ts` opens the same screens and checks what holds for all of them: one title, at most
+one main button, words instead of text keys, nothing that scrolls sideways or goes on loading, no script
+error. Then the server fails every request, and the screen has to say so: a list that says "Nothing here
+yet" when it could not be loaded is a fault.
 
 `tests/journey-*.spec.ts` are journeys that change data: signing in (a wrong password, then the
-second factor), a contact created, edited and deleted, in English, Arabic and at phone size; a
-list's views, sort and column filter; and an approval request approved, rejected, refused to its
+second factor), a contact created, edited, deleted and brought back, in English, Arabic and at phone size; a
+list's views, sort and filter; and an approval request approved, rejected, refused to its
 own requester, and reached from an emailed link; a portal customer signing in, accepting the
 terms and submitting a request; and a record form at phone width with no horizontal scroll. Their
 API is `helpers/journey-api.ts`, a stateful stand-in: each spec answers the calls it cares about

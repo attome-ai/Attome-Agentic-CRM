@@ -48,6 +48,8 @@ function portalApi(state: Portal) {
       state.signedIn = true;
       return { body: { ok: true } };
     }
+    // A guest sees the pages for everybody; this portal has none, so it asks to sign in.
+    if (!state.signedIn && path === '/pages') return { body: { items: [], total: 0, page: 1, page_size: 50 } };
     if (!state.signedIn) return unauthorized;
     switch (`${call.method} ${path}`) {
       case 'GET /me':

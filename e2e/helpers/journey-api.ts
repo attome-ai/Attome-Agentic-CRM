@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { ME, SHELL } from './mock-api';
 
 /**
  * AC5-T5: a stateful stand-in for the API, for journeys that change data. A
@@ -8,7 +9,7 @@ import type { Page, Route } from '@playwright/test';
  * requests the screens send and what they do with the answers, never the
  * server.
  */
-export const ME = '00000000-0000-7000-8000-000000000001';
+export { ME };
 
 export interface Call {
   method: string;
@@ -17,6 +18,8 @@ export interface Call {
   body: unknown;
   /** The `If-Match` header, when sent. */
   ifMatch?: string;
+  /** The `Attome-Operation-Id` header, when sent: what an undo names. */
+  operation?: string;
 }
 
 export interface Answer {
@@ -25,19 +28,6 @@ export interface Answer {
 }
 
 export type Handler = (call: Call) => Answer | undefined;
-
-/** The shell's own reads, in their real shapes. */
-const SHELL: Record<string, unknown> = {
-  '/api/v1/sidebar/get': [],
-  '/api/v1/apps': [],
-  [`/api/v1/user_account/${ME}`]: { id: ME, row_version: 1, data: { id: ME, timezone: null } },
-  '/api/v1/system/status': { read_only: false, degraded: [] },
-  '/api/v1/ops/status/banner': null,
-  '/api/v1/auth/oidc/providers': [],
-  // Arrays where the screens expect them; the default list body is an object.
-  '/api/v1/views': [],
-  '/api/v1/currencies': [],
-};
 
 function corsHeaders(route: Route): Record<string, string> {
   return {
@@ -76,6 +66,7 @@ export async function journeyApi(page: Page, handle: Handler, signedIn: () => bo
       query: url.searchParams,
       body,
       ifMatch: request.headers()['if-match'],
+      operation: request.headers()['attome-operation-id'],
     };
     let answer = handle(call);
     if (!answer && call.path === '/api/v1/auth/session') {

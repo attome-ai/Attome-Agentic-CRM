@@ -11,8 +11,8 @@ import { mockApi } from '../../helpers/mock-api';
 
 const VIEW_ID = '00000000-0000-7000-8000-0000000000a1';
 const TASKS = [
-  { id: '00000000-0000-7000-8000-0000000000b1', subject: 'Call the supplier', status: 'open', due_date: '2026-11-02' },
-  { id: '00000000-0000-7000-8000-0000000000b2', subject: 'Send the quote', status: 'open', due_date: '2026-11-03' },
+  { id: '00000000-0000-7000-8000-0000000000b1', row_version: 1, subject: 'Call the supplier', status: 'open', due_date: '2026-11-02' },
+  { id: '00000000-0000-7000-8000-0000000000b2', row_version: 1, subject: 'Send the quote', status: 'open', due_date: '2026-11-03' },
 ];
 const column = (name: string, display_name: string) => ({
   name, display_name, data_type: 'text', is_visible: true, is_sortable: true,
@@ -28,7 +28,12 @@ async function taskList(page: Page): Promise<void> {
     }],
     '/api/v1/schema/task': {
       id: '00000000-0000-7000-8000-0000000000c1', name: 'Task', plural_name: 'Tasks',
-      fields: [], relationships: [], allowed_actions: ['read', 'update'],
+      // What a finished task is called comes from the field's own choices.
+      fields: [{
+        id: '00000000-0000-7000-8000-0000000000c2', entity_id: '00000000-0000-7000-8000-0000000000c1', name: 'status', display_name: 'Status',
+        field_type: 'choice', options: { choices: ['open', 'completed'], multi: false }, sort_order: 1, is_required: false, is_sensitive: false,
+      }],
+      relationships: [], allowed_actions: ['read', 'update'],
     },
     '/api/v1/query/execute': {
       metadata: {
@@ -83,7 +88,7 @@ test('arabic phone layout is rtl', async ({ page }) => {
   const card = page.getByTestId('list-card').first();
   await expect(card).toBeVisible();
   // A card's text starts at its right edge.
-  const align = await card.locator('.lc-open').evaluate(e => getComputedStyle(e).textAlign);
+  const align = await card.getByRole('link').evaluate(e => getComputedStyle(e).textAlign);
   expect(['start', 'right']).toContain(align);
   const direction = await card.evaluate(e => getComputedStyle(e).direction);
   expect(direction).toBe('rtl');

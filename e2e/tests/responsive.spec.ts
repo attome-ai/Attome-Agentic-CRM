@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mockApi } from '../helpers/mock-api';
 
 /** B19-T3: no sideways scrolling at a phone, a tablet and a desktop width. */
-const SCREENS = ['/xrm/dashboard', '/xrm/settings', '/xrm/login', '/register', '/forgot-password'];
+const SCREENS = ['/xrm/dashboard', '/xrm/me/settings', '/xrm/login', '/register', '/forgot-password'];
 const WIDTHS = [390, 820, 1440];
 
 for (const width of WIDTHS) {
@@ -21,16 +21,19 @@ for (const width of WIDTHS) {
   }
 }
 
-test('the sidebar leaves a phone its width, and opens over the page', async ({ page }) => {
+test('a phone gives the page its whole width, and the menu opens over it', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await mockApi(page);
   await page.goto('/xrm/dashboard');
   const main = page.locator('.xrm-main');
   await expect(main).toBeVisible();
-  expect((await main.boundingBox())!.width).toBeGreaterThan(300);
-  await page.locator('.expand-btn').click();
-  await expect(page.locator('.sidebar')).not.toHaveClass(/collapsed/);
-  expect((await main.boundingBox())!.width).toBeGreaterThan(300);
+  await expect(page.locator('.sidebar')).toHaveCount(0);
+  expect((await main.boundingBox())!.width).toBe(390);
+  await page.getByTestId('menu-open').click();
+  await expect(page.getByTestId('menu-sheet')).toBeVisible();
+  expect((await main.boundingBox())!.width).toBe(390);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('menu-sheet')).toBeHidden();
 });
 
 test('a page prints', async ({ page, browserName }) => {
