@@ -4,7 +4,12 @@ import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import { AddressPipe, StatusComponent } from '@attome/base/ui';
 
-import type { CanvasComponent } from './canvas.component';
+/** The thing in the middle, as far as the frame needs it: what was done there can be taken back. */
+export interface DesignSurface {
+  stack(): { canUndo(): boolean; canRedo(): boolean };
+  undo(): void;
+  redo(): void;
+}
 
 /** The screen sizes a designer can draw its thing for. */
 export type DesignDevice = 'desktop' | 'tablet' | 'phone';
@@ -150,7 +155,7 @@ export class DesignerComponent {
   readonly lead = input('');
   readonly back = input.required<string>();
   readonly backLabel = input.required<string>();
-  readonly canvas = input<CanvasComponent | undefined>();
+  readonly canvas = input<DesignSurface | undefined>();
   /** `draft` or `published`. */
   readonly state = input<string | null>(null);
   readonly dirty = input(false);

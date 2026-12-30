@@ -1,0 +1,85 @@
+@if (drawn(); as doc) {
+  <xrm-designer wide [heading]="flow()?.name ?? ''" [lead]="'flowDesigner.kind.' + kind() | translate" [back]="back()" [backLabel]="'flowDesigner.back' | translate" [canvas]="canvas()"
+                [state]="version()?.status ?? null" [version]="version()?.version_number ?? null" [dirty]="dirty()" [busy]="busy()" [error]="error()" [notice]="notice()" [publishable]="!readonly()"
+                (save)="save()" (publish)="publish()">
+
+    <ng-container designerTools>
+      <div class="seg" role="group" [attr.aria-label]="'flowDesigner.shown' | translate">
+        <button type="button" data-view="drawing" [attr.aria-pressed]="view() === 'drawing'" (click)="view.set('drawing')">{{ 'flowDesigner.drawing' | translate }}</button>
+        <button type="button" data-view="steps" [attr.aria-pressed]="view() === 'steps'" (click)="view.set('steps')">{{ 'flowDesigner.steps' | translate }}</button>
+      </div>
+      <button type="button" class="btn" data-testid="flow-open-try" [attr.aria-pressed]="panel() === 'try'" (click)="toggle('try')"><i class="las la-play" aria-hidden="true"></i>{{ 'flowDesigner.try.title' | translate }}</button>
+      <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn" [label]="'ui.moreActions' | translate" testId="flow-more">
+        <button type="button" role="menuitem" data-open="tests" (click)="open('tests')">{{ 'flowDesigner.tests.title' | translate }}</button>
+        <button type="button" role="menuitem" data-open="compare" (click)="comparing.set(true)">{{ 'flowDesigner.diff.title' | translate }}</button>
+        @if (journey()) { <button type="button" role="menuitem" data-open="person" (click)="open('person')">{{ 'flowDesigner.person' | translate }}</button> }
+      </base-menu>
+    </ng-container>
+
+    @if (readonly()) {
+      <div designerNote class="notice" data-tone="info" data-testid="flow-readonly"><i class="las la-lock" aria-hidden="true"></i>
+        <div><p>{{ 'flowDesigner.locked' | translate }}</p>
+          <button type="button" class="btn btn-sm" data-testid="flow-new-version" [disabled]="busy()" (click)="draftIt()">{{ (draft() ? 'flowDesigner.openDraft' : 'flowDesigner.newVersion') | translate }}</button></div>
+      </div>
+    }
+
+    <div designerParts class="field-stack">
+      @if (readonly()) { <p class="muted">{{ 'flowDesigner.nothingToAdd' | translate }}</p> }
+      @else {
+        @for (group of tools(); track group.key) {
+          <section class="field-stack" [attr.data-palette]="group.key">
+            <h2>{{ 'flowSteps.group.' + group.key | translate }}</h2>
+            <xrm-tool-list [tools]="group.tools" [canvas]="canvas()" [searchLabel]="'ui.search' | translate" [refusal]="refused()" />
+          </section>
+        }
+        @if (lists.apps.error()) { <p class="muted">{{ 'flowDesigner.appsFailed' | translate }}</p> }
+      }
+    </div>
+
+    <div class="field-stack">
+      <!-- The drawing holds what was done to the flow, also while its steps are shown as a list. -->
+      <xrm-graph-canvas framed [hidden]="view() !== 'drawing'" [style.--drawing-height]="panel() ? '45vh' : null" [doc]="doc" [kinds]="kinds()" [wordsOf]="words.card" [readonly]="readonly()"
+                        [nodeMarks]="marks()" [litEdges]="lit()" [edgeNames]="ways()" (changed)="onChanged($event)" (openSubflow)="openSubflow($event)">
+        @if (journey(); as id) {
+          @defer { <xrm-journey-counts-overlay [journeyId]="id" [versionId]="versionId()" [nodes]="current().nodes" /> }
+        }
+      </xrm-graph-canvas>
+      @if (view() === 'steps') { <xrm-step-list [doc]="current()" [names]="names()" [marks]="marks()" [chosen]="canvas()?.selectedNodes()?.at(-1) ?? null" (picked)="canvas()?.selectNode($event)" /> }
+
+      @if (panel(); as shown) {
+        <section class="card field-stack" [attr.data-panel]="shown">
+          <div class="section-header"><h2>{{ (shown === 'person' ? 'flowDesigner.person' : 'flowDesigner.' + shown + '.title') | translate }}</h2>
+            <button type="button" class="icon-btn" data-testid="flow-panel-close" [attr.aria-label]="'ui.close' | translate" (click)="close()"><i class="las la-times" aria-hidden="true"></i></button></div>
+          @switch (shown) {
+            @case ('try') { <xrm-flow-try [definitionId]="definitionId()" [versionId]="versionId()" [doc]="current()" [names]="names()" [ready]="ready" [(result)]="result" (picked)="show($event)" /> }
+            @case ('tests') { <xrm-flow-tests [definitionId]="definitionId()" [versionId]="versionId()" [names]="names()" [ready]="ready" [(coverage)]="coverage" (picked)="show($event)" /> }
+            @case ('person') {
+              @if (journey(); as id) {
+                @defer (on immediate) { <xrm-person-path [journeyId]="id" [names]="names()" (shown)="person.set($event)" (picked)="show($event)" /> } @placeholder { <base-message kind="loading" /> }
+              }
+            }
+          }
+        </section>
+      }
+    </div>
+
+    <div designerSettings class="field-stack">
+      @if (canvas(); as drawing) {
+        <xrm-flow-settings [canvas]="drawing" [doc]="current()" [kinds]="kinds()" [names]="names()" [problems]="wrong()" [readonly]="readonly()" />
+        @if (nothingChosen()) {
+          @if (checks().length) { <xrm-design-checks [checks]="checks()" /> }
+          @else { <p class="muted" data-testid="flow-nothing-chosen">{{ (readonly() ? 'flowDesigner.chooseToRead' : 'flowDesigner.chooseToSet') | translate }}</p> }
+        }
+      }
+    </div>
+  </xrm-designer>
+
+  @if (comparing()) { <xrm-version-diff [definitionId]="definitionId()" [versionId]="versionId()" [versions]="flow()?.versions ?? []" [doc]="current()" (closed)="comparing.set(false)" /> }
+  @if (moving() && journey(); as id) {
+    @defer (on immediate) { <xrm-version-move-dialog [journeyId]="id" [versionId]="versionId()" [names]="names()" (published)="moved($event)" (closed)="moving.set(false)" /> }
+  }
+} @else {
+  <div class="page-stack">
+    @if (found.error(); as message) { <base-message kind="error" [text]="message" (retry)="turn.set(turn() + 1)" /> } @else { <base-message kind="loading" /> }
+  </div>
+}

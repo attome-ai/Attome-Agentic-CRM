@@ -1,14 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
 
-/** One step of an `integration.rpa` node, as the browser service runs it. */
-export interface RpaStep {
-  kind: string;
-  url?: string;
-  selector?: string;
-  value?: string;
-  key?: string;
-}
+import { ROBOT_STEPS, type RobotPart, type RpaStep, describeStep } from './robot-words';
 
 /** What a recorder call answers. */
 export interface RecordFrame {
@@ -28,17 +21,6 @@ export interface DraftedSteps {
 /** The recorder's view, in the browser service's pixels. */
 export const RECORD_VIEW = { width: 1280, height: 800 };
 
-/** A step in one line, for the list. Pure. */
-export function describeStep(step: RpaStep): string {
-  switch (step.kind) {
-    case 'goto': return `goto ${step.url ?? ''}`;
-    case 'fill': return `fill ${step.selector ?? ''} = ${step.value ?? ''}`;
-    case 'press': return `press ${step.key ?? ''} in ${step.selector ?? ''}`;
-    case 'screenshot': return 'screenshot';
-    default: return `${step.kind} ${step.selector ?? ''}`.trim();
-  }
-}
-
 /** Where a click on the shown frame lands in the recorded page. Pure. */
 export function framePoint(
   clientX: number, clientY: number, box: { left: number; top: number; width: number; height: number },
@@ -51,7 +33,7 @@ export function framePoint(
 }
 
 /**
- * M16-T3: the step list of an `integration.rpa` node, edited by hand or
+ * M16-T3: the step list of an `integration.rpa` node, written by hand or
  * recorded by showing. The recorder opens a live page in the node's browser
  * service (`/api/v1/admin/integrations/rpa/{system}/record`), shows its
  * screenshot, and turns each click on it, text typed for the last clicked
@@ -59,97 +41,100 @@ export function framePoint(
  * text is typed into the page but recorded as the secret named `password`.
  * Steps can also be described: `rpa.draft_steps` drafts them, and the
  * person reviews the draft before it joins the list.
- * Logical CSS only.
  */
 @Component({
   selector: 'xrm-rpa-editor',
   standalone: true,
   imports: [TranslatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'with-aside', 'data-testid': 'rpa-editor' },
   template: `
-    <section class="rpa" data-testid="rpa-editor">
-      <h5>{{ 'rpaEditor.title' | translate }}</h5>
-      @if (steps().length === 0) {
-        <p class="muted">{{ 'rpaEditor.none' | translate }}</p>
-      } @else {
-        <ol class="rpa-steps">
-          @for (s of steps(); track $index; let i = $index; let last = $last) {
-            <li data-testid="rpa-step">
-              <code dir="ltr">{{ describe(s) }}</code>
-              @if (!readonly()) {
-                <span class="rpa-step-actions">
-                  <button type="button" (click)="move(i, -1)" [disabled]="i === 0">{{ 'rpaEditor.up' | translate }}</button>
-                  <button type="button" (click)="move(i, 1)" [disabled]="last">{{ 'rpaEditor.down' | translate }}</button>
-                  <button type="button" (click)="remove(i)">{{ 'rpaEditor.remove' | translate }}</button>
-                </span>
-              }
-            </li>
-          }
-        </ol>
-      }
-
-      @if (!readonly()) {
-        <h6>{{ 'rpaEditor.record' | translate }}</h6>
+    <div class="field-stack">
+      <section class="field-stack">
+        <h3>{{ 'rpaEditor.record' | translate }}</h3>
         @if (!system()) {
           <p class="muted">{{ 'rpaEditor.noSystem' | translate }}</p>
         } @else if (!session()) {
-          <form class="rpa-row" (submit)="$event.preventDefault(); start(url.value)">
-            <input #url type="url" dir="ltr" [attr.aria-label]="'rpaEditor.url' | translate"
-                   [placeholder]="'rpaEditor.url' | translate" />
-            <button type="submit" [disabled]="busy()">{{ 'rpaEditor.start' | translate }}</button>
+          <p class="muted">{{ 'rpaEditor.recordLead' | translate }}</p>
+          <form class="field" (submit)="$event.preventDefault(); start(url.value)">
+            <label for="rpa-url">{{ 'rpaEditor.url' | translate }}</label>
+            <div class="with-buttons"><input #url id="rpa-url" type="url" class="mono-input" dir="ltr" autocomplete="off" placeholder="https://" />
+              <button type="submit" class="btn" [disabled]="busy()">{{ 'rpaEditor.start' | translate }}</button></div>
           </form>
         } @else {
           @if (frame(); as src) {
-            <button type="button" class="btn-link" [attr.aria-label]="'rpaEditor.view' | translate"
-                    [disabled]="busy()" (click)="clickFrame($event)">
-              <img [src]="src" alt="" width="1280" height="800" />
-            </button>
-            <p class="rpa-hint">{{ 'rpaEditor.clickHint' | translate }}</p>
+            <button type="button" class="shown" [attr.aria-label]="'rpaEditor.view' | translate" [disabled]="busy()" (click)="clickFrame($event)"><img [src]="src" alt="" width="1280" height="800" /></button>
+            <p class="hint">{{ 'rpaEditor.clickHint' | translate }}</p>
           }
-          @if (password()) {
-            <p class="rpa-hint" data-testid="rpa-password">{{ 'rpaEditor.passwordNote' | translate }}</p>
-          }
-          <form class="rpa-row" (submit)="$event.preventDefault(); typeText(text.value); text.value = ''">
-            <input #text dir="auto" [type]="password() ? 'password' : 'text'"
-                   [attr.aria-label]="'rpaEditor.typeLabel' | translate"
-                   [placeholder]="'rpaEditor.typeLabel' | translate" />
-            <button type="submit" [disabled]="busy()">{{ 'rpaEditor.type' | translate }}</button>
-            <button type="button" (click)="press('Enter')" [disabled]="busy()">{{ 'rpaEditor.pressEnter' | translate }}</button>
-            <button type="button" (click)="addScreenshot()">{{ 'rpaEditor.screenshot' | translate }}</button>
-            <button type="button" (click)="stop()">{{ 'rpaEditor.stop' | translate }}</button>
+          @if (password()) { <p class="notice" data-tone="info" data-testid="rpa-password"><i class="las la-key" aria-hidden="true"></i>{{ 'rpaEditor.passwordNote' | translate }}</p> }
+          <form class="field" (submit)="$event.preventDefault(); typeText(text.value); text.value = ''">
+            <label for="rpa-text">{{ 'rpaEditor.typeLabel' | translate }}</label>
+            <div class="with-buttons"><input #text id="rpa-text" dir="auto" autocomplete="off" [type]="password() ? 'password' : 'text'" />
+              <button type="submit" class="btn" [disabled]="busy()">{{ 'rpaEditor.type' | translate }}</button></div>
           </form>
-        }
-        <h6>{{ 'rpaEditor.describe' | translate }}</h6>
-        <form class="rpa-row" (submit)="$event.preventDefault(); draft(said.value)">
-          <textarea #said dir="auto" rows="2" [attr.aria-label]="'rpaEditor.describe' | translate"
-                    [placeholder]="'rpaEditor.describeHint' | translate"></textarea>
-          <button type="submit" [disabled]="busy() || allowedHosts().length === 0">{{ 'rpaEditor.draft' | translate }}</button>
-        </form>
-        @if (proposal(); as p) {
-          <div class="rpa-proposal" data-testid="rpa-proposal">
-            @if (p.issue) { <p class="error-msg">{{ p.issue }}</p> }
-            <ol class="rpa-steps">
-              @for (s of p.steps; track $index) { <li><code dir="ltr">{{ describe(s) }}</code></li> }
-            </ol>
-            <span class="rpa-row">
-              <button type="button" (click)="useProposal()" [disabled]="!p.valid">{{ 'rpaEditor.useDraft' | translate }}</button>
-              <button type="button" (click)="proposal.set(null)">{{ 'rpaEditor.discard' | translate }}</button>
-            </span>
+          <div class="btn-row-inline">
+            <button type="button" class="btn" [disabled]="busy()" (click)="press('Enter')">{{ 'rpaEditor.pressEnter' | translate }}</button>
+            <button type="button" class="btn" (click)="addScreenshot()">{{ 'rpaEditor.screenshot' | translate }}</button>
+            <button type="button" class="btn" data-testid="rpa-stop" (click)="stop()">{{ 'rpaEditor.stop' | translate }}</button>
           </div>
         }
-        @if (error(); as e) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p> }
-      }
+      </section>
+      <section class="field-stack">
+        <h3>{{ 'rpaEditor.describe' | translate }}</h3>
+        @if (allowedHosts().length) {
+          <form class="field-stack" (submit)="$event.preventDefault(); draft(said.value)">
+            <textarea #said dir="auto" rows="2" [attr.aria-label]="'rpaEditor.describe' | translate" [placeholder]="'rpaEditor.describeHint' | translate"></textarea>
+            <div><button type="submit" class="btn" [disabled]="busy()">{{ 'rpaEditor.draft' | translate }}</button></div>
+          </form>
+        } @else { <p class="muted">{{ 'rpaEditor.noHosts' | translate }}</p> }
+        @if (proposal(); as drafted) {
+          <div class="card field-stack" data-testid="rpa-proposal">
+            <ol>@for (step of drafted.steps; track $index) { <li>{{ describe(step) }}</li> }</ol>
+            @if (!drafted.valid) { <p class="field-error">{{ drafted.issue || ('rpaEditor.badDraft' | translate) }}</p> }
+            <div class="btn-row-inline">
+              <button type="button" class="btn-primary" [disabled]="!drafted.valid" (click)="useProposal()">{{ 'rpaEditor.useDraft' | translate }}</button>
+              <button type="button" class="btn" (click)="proposal.set(null)">{{ 'rpaEditor.discard' | translate }}</button>
+            </div>
+          </div>
+        }
+      </section>
+    </div>
+    <section class="field-stack">
+      <h3>{{ 'rpaEditor.title' | translate }}</h3>
+      @if (steps().length) {
+        <ol class="row-list card">
+          @for (step of steps(); track $index; let i = $index; let last = $last) {
+            <li data-testid="rpa-step">
+              <div class="row-text">
+                <button type="button" class="btn-text" [attr.aria-expanded]="open() === i" [disabled]="!asks(step).length" (click)="open.set(open() === i ? null : i)">{{ i + 1 }}. {{ describe(step) }}</button>
+                @if (open() === i) {
+                  @for (part of asks(step); track part) {
+                    <label class="field"><span>{{ 'rpaEditor.ask.' + part | translate }}</span>
+                      <input type="text" autocomplete="off" spellcheck="false" [attr.dir]="part === 'value' ? 'auto' : 'ltr'" [class.mono-input]="part !== 'value'" [attr.data-part]="part" [value]="step[part] ?? ''" (change)="rewrite(i, part, $any($event.target).value)" /></label>
+                  }
+                }
+              </div>
+              <button type="button" class="icon-btn icon-btn-small" data-move="up" [disabled]="i === 0" [attr.aria-label]="'canvas.earlier' | translate" (click)="move(i, -1)"><i class="las la-arrow-up" aria-hidden="true"></i></button>
+              <button type="button" class="icon-btn icon-btn-small" data-move="down" [disabled]="last" [attr.aria-label]="'canvas.later' | translate" (click)="move(i, 1)"><i class="las la-arrow-down" aria-hidden="true"></i></button>
+              <button type="button" class="icon-btn icon-btn-small" data-move="out" [attr.aria-label]="'canvas.remove' | translate" (click)="remove(i)"><i class="las la-times" aria-hidden="true"></i></button>
+            </li>
+          }
+        </ol>
+      } @else { <p class="muted">{{ 'rpaEditor.none' | translate }}</p> }
+      <label class="field"><span>{{ 'rpaEditor.add' | translate }}</span>
+        <select data-testid="rpa-add" (change)="add($any($event.target))">
+          <option value="" selected>{{ 'rpaEditor.which' | translate }}</option>
+          @for (kind of kinds; track kind) { <option [value]="kind">{{ 'rpaEditor.does.' + kind | translate }}</option> }
+        </select>
+      </label>
+      @if (error(); as words) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ words }}</p> }
     </section>
   `,
   styles: [`
-    .rpa { display: grid; gap: 0.5rem; margin-block-start: 0.75rem; }
-    .rpa-steps { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 0.25rem; }
-    .rpa-steps li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-    .rpa-step-actions { display: inline-flex; gap: 0.25rem; }
-    .rpa-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-    .rpa-hint { margin: 0; color: var(--color-text-secondary); }
-    .rpa-row textarea { flex: 1 1 16rem; }
-    .rpa-proposal { display: grid; gap: 0.25rem; padding: 0.5rem; border: 1px dashed var(--color-border); }
+    .row-text .field { margin-block-start: .5rem; }
+    .shown { inline-size: 100%; padding: 0; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius); background: none; cursor: crosshair; }
+    .shown img { display: block; inline-size: 100%; block-size: auto; }
+    ol:not([class]) { margin: 0; padding-inline-start: 1.25rem; }
   `],
 })
 export class RpaEditorComponent {
@@ -160,8 +145,11 @@ export class RpaEditorComponent {
   readonly system = input('');
   readonly allowedHosts = input<string[]>([]);
   readonly steps = input<RpaStep[]>([]);
-  readonly readonly = input(false);
   readonly stepsChange = output<RpaStep[]>();
+
+  protected readonly kinds = Object.keys(ROBOT_STEPS);
+  /** The step whose details are open. */
+  protected readonly open = signal<number | null>(null);
 
   readonly session = signal<string | null>(null);
   /** The recorded page's last screenshot, as a data URL. */
@@ -172,8 +160,19 @@ export class RpaEditorComponent {
   /** Steps drafted from a description, waiting for the person's review. */
   readonly proposal = signal<DraftedSteps | null>(null);
 
-  describe(step: RpaStep): string {
-    return describeStep(step);
+  protected describe(step: RpaStep): string { return describeStep(this.lang, step); }
+  protected asks(step: RpaStep): readonly RobotPart[] { return ROBOT_STEPS[step.kind] ?? []; }
+
+  protected add(select: HTMLSelectElement): void {
+    const kind = select.value;
+    select.value = '';
+    if (!kind) return;
+    this.open.set(ROBOT_STEPS[kind].length ? this.steps().length : null);
+    this.stepsChange.emit([...this.steps(), { kind }]);
+  }
+
+  protected rewrite(at: number, part: RobotPart, value: string): void {
+    this.stepsChange.emit(this.steps().map((step, i) => (i === at ? { ...step, [part]: value.trim() } : step)));
   }
 
   private base(): string {
@@ -230,6 +229,7 @@ export class RpaEditorComponent {
   }
 
   remove(index: number): void {
+    this.open.set(null);
     this.stepsChange.emit(this.steps().filter((_, i) => i !== index));
   }
 
@@ -238,6 +238,7 @@ export class RpaEditorComponent {
     const to = index + delta;
     if (to < 0 || to >= steps.length) return;
     [steps[index], steps[to]] = [steps[to], steps[index]];
+    if (this.open() !== null) this.open.set(null);
     this.stepsChange.emit(steps);
   }
 
@@ -257,7 +258,7 @@ export class RpaEditorComponent {
       next: outcome => {
         this.busy.set(false);
         if (outcome.status === 'completed' && outcome.result) this.proposal.set(outcome.result);
-        else this.error.set(outcome.status);
+        else this.error.set(this.lang.translate('rpaEditor.noDraft'));
       },
       error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
     });

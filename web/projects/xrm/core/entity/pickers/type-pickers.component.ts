@@ -1,6 +1,4 @@
-import {
-  ChangeDetectionStrategy, Component, DestroyRef, Injector, afterNextRender, booleanAttribute, computed, effect, inject, input, model, output, signal, untracked, viewChild,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, booleanAttribute, computed, effect, inject, input, model, output, signal, untracked } from '@angular/core';
 import { ApiError, LangService, TranslatePipe } from '@attome/base';
 import { ChoosesValue, ComboComponent, ComboOption, choosesValue } from '@attome/base/ui';
 import type { FieldSchema } from '@attome/xrm';
@@ -22,7 +20,7 @@ import { Subscription } from 'rxjs';
   providers: [choosesValue(() => TypePickerComponent)],
   template: `
     <base-combo [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="value()" [loading]="loading()"
-                [disabled]="isDisabled()" [required]="required()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
+                [disabled]="isDisabled()" [required]="required()" [adds]="adds()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
                 [placeholder]="placeholder() || ('pickers.type' | translate)" (chosen)="chosen.emit($event)" />
   `,
   styles: ':host { display: block; min-inline-size: 0; }',
@@ -35,6 +33,8 @@ export class TypePickerComponent extends ChoosesValue {
   /** Only these record types, by API name; all of them when not given. */
   readonly only = input<readonly string[] | null>(null);
   readonly required = input(false, { transform: booleanAttribute });
+  /** Each choice is added to something else; the field itself is empty again. */
+  readonly adds = input(false, { transform: booleanAttribute });
   readonly placeholder = input('');
   readonly label = input('');
   readonly inputId = input('');
@@ -91,25 +91,22 @@ export class TypePickerComponent extends ChoosesValue {
         }
       </ul>
     }
-    <xrm-type-picker required [label]="label()" [inputId]="inputId()" [testId]="testId()" (chosen)="add($event)" />
+    <xrm-type-picker adds [required]="required()" [label]="label()" [inputId]="inputId()" [testId]="testId()" (chosen)="add($event)" />
   `,
   styles: ':host { display: grid; gap: .5rem; min-inline-size: 0; }',
 })
 export class TypesPickerComponent {
   protected readonly types = inject(EntityNames);
-  private readonly injector = inject(Injector);
 
   readonly names = model<readonly string[]>([]);
+  /** At least one is needed. */
+  readonly required = input(false, { transform: booleanAttribute });
   readonly label = input('');
   readonly inputId = input('');
   readonly testId = input('');
-  private readonly picker = viewChild(TypePickerComponent);
 
   protected add(option: ComboOption | null): void {
-    if (!option) return;
-    this.names.update(names => names.includes(option.value) ? names : [...names, option.value]);
-    // The field is emptied for the next one once it has shown this choice.
-    afterNextRender(() => this.picker()?.value.set(null), { injector: this.injector });
+    if (option && !this.names().includes(option.value)) this.names.update(names => [...names, option.value]);
   }
 
   protected remove(name: string): void { this.names.update(names => names.filter(one => one !== name)); }
@@ -124,7 +121,7 @@ export class TypesPickerComponent {
   providers: [choosesValue(() => FieldPickerComponent)],
   template: `
     <base-combo [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="value()" [loading]="loading()"
-                [disabled]="isDisabled() || !entity()" [required]="required()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
+                [disabled]="isDisabled() || !entity()" [required]="required()" [adds]="adds()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
                 [placeholder]="placeholder() || ('pickers.field' | translate)" (chosen)="chosen.emit($event)" />
   `,
   styles: ':host { display: block; min-inline-size: 0; }',
@@ -139,6 +136,8 @@ export class FieldPickerComponent extends ChoosesValue {
   /** Fields that are not offered. */
   readonly except = input<readonly string[]>([]);
   readonly required = input(false, { transform: booleanAttribute });
+  /** Each choice is added to something else; the field itself is empty again. */
+  readonly adds = input(false, { transform: booleanAttribute });
   readonly placeholder = input('');
   readonly label = input('');
   readonly inputId = input('');
@@ -194,16 +193,17 @@ export class FieldPickerComponent extends ChoosesValue {
         }
       </ul>
     }
-    <xrm-field-picker required [entity]="entity()" [types]="types()" [except]="except()" [label]="label()" [inputId]="inputId()" [testId]="testId()" (chosen)="add($event)" />
+    <xrm-field-picker adds [required]="required()" [entity]="entity()" [types]="types()" [except]="except()" [label]="label()" [inputId]="inputId()" [testId]="testId()" (chosen)="add($event)" />
   `,
   styles: ':host { display: grid; gap: .5rem; min-inline-size: 0; }',
 })
 export class FieldsPickerComponent {
   protected readonly fields = inject(FieldNames);
-  private readonly injector = inject(Injector);
 
   readonly entity = input.required<string>();
   readonly names = model<readonly string[]>([]);
+  /** At least one is needed. */
+  readonly required = input(false, { transform: booleanAttribute });
   /** Only fields of these types; all of them when not given. */
   readonly types = input<readonly string[] | null>(null);
   /** Fields that are not offered. */
@@ -211,12 +211,9 @@ export class FieldsPickerComponent {
   readonly label = input('');
   readonly inputId = input('');
   readonly testId = input('');
-  private readonly picker = viewChild(FieldPickerComponent);
 
   protected add(option: ComboOption | null): void {
-    if (!option) return;
-    this.names.update(names => names.includes(option.value) ? names : [...names, option.value]);
-    afterNextRender(() => this.picker()?.value.set(null), { injector: this.injector });
+    if (option && !this.names().includes(option.value)) this.names.update(names => [...names, option.value]);
   }
 
   protected remove(name: string): void { this.names.update(names => names.filter(one => one !== name)); }

@@ -19,8 +19,7 @@ const keyOf = (move: Move) => edgeKey({ from_node: move.from_state, from_port: O
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [GraphCanvasComponent],
   template: `
-    <ng-template #nameOnly />
-    <xrm-graph-canvas [allowCycles]="true" [edgesOnly]="true" [nodeTemplate]="nameOnly" [doc]="doc()" [kinds]="kinds()" [nodeMarks]="marks()" [edgeNames]="names()"
+    <xrm-graph-canvas [allowCycles]="true" [edgesOnly]="true" [doc]="doc()" [kinds]="kinds()" [nodeMarks]="marks()" [edgeNames]="names()"
                       (changed)="onChanged($event)" (edgeOpened)="open($event)" />
   `,
   styles: ':host { display: block; min-inline-size: 0; }',

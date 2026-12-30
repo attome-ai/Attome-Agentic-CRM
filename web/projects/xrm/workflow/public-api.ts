@@ -1,28 +1,17 @@
-// The workflow *list* is no longer bespoke: workflow_definition is a
-// registered XRM entity (`attome_workflow::seed`), so browsing it goes through
-// the generic /xrm/workflow/definition/list page, with thin list/form
-// overrides registered by `registerWorkflowEntityForms`
-// (`@attome/xrm/workflow/registration` — a separate, lighter entry point so
-// registering the override doesn't force the graph editor below into the
-// same eager chunk; see that entry's public-api.ts doc comment). What lives
-// here is what the generic pages cannot express — creating a workflow, its
-// versions, and the node canvas.
-export { WorkflowAdminService }              from './services/workflow-admin.service';
-export { WorkflowCreatePageComponent }       from './workflow-definition/page/workflow-create-page/workflow-create-page.component';
-export { WorkflowGraphEditorComponent }      from './workflow-definition/editor/workflow-graph-editor/workflow-graph-editor.component';
-// M2-T1: the flow designer on the canvas engine's graph mode.
-export { WorkflowDesignerComponent, paletteMatches, placedGraph } from './workflow-designer/workflow-designer.component';
-export { FlowRunsComponent }                 from './runs/flow-runs.component';
-export { FlowRunComponent }                  from './runs/flow-run.component';
-export { FlowTemplatesComponent }            from './templates/flow-templates.component';
-export { FlowWords }                         from './flow-words';
+// @attome/xrm/workflow: flows beyond what the pages of any record type can do:
+// starting one, its designer, the templates it can start from, and its runs.
+// The list and the record of a flow are generic pages with a few parts of
+// their own (`@attome/xrm/workflow/registration`, a lighter entry point that
+// does not bring the designer along).
+export { WorkflowAdminService }        from './services/workflow-admin.service';
+export { WorkflowCreatePageComponent } from './workflow-definition/page/workflow-create-page/workflow-create-page.component';
+export { WorkflowDesignerComponent }   from './workflow-designer/workflow-designer.component';
+export { FlowRunsComponent }           from './runs/flow-runs.component';
+export { FlowRunComponent }            from './runs/flow-run.component';
+export { FlowTemplatesComponent }      from './templates/flow-templates.component';
+export { FlowWords }                   from './flow-words';
 export type {
   DefinitionListItem, DefinitionDetail, VersionSummary, VersionDetail,
   CreateDefinitionBody, UpdateDefinitionBody, CreateVersionBody, UpdateVersionGraphBody,
-  Graph, GraphNode, GraphEdge, NodeTypeSpec, NodeTypePort,
-  NodeConfigField, NodeConfigKind, StepHandlerInfo,
-  FlowRun, FlowRunDetail, FlowStepRun, StartInstanceBody,
-} from './services/workflow-admin.service';
-export {
-  NODE_TYPES, nodeTypeSpec, NODE_CONFIG_SCHEMA, nodeConfigFields, schemaFields,
+  StepHandlerInfo, FlowRun, FlowRunDetail, FlowStepRun, StartInstanceBody,
 } from './services/workflow-admin.service';

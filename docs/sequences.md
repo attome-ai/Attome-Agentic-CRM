@@ -57,7 +57,7 @@ has one, else the zone of their `country_code` from the regions pack, else the d
 `/xrm/sales/sequences` lists the published sequences with how many contacts are in each and what
 ends them. A rep picks one and a marketing list of contacts and enrols the list. An administrator
 starts a new sequence there: its name and what ends it create the workflow (kind `sequence`) with a
-first version holding the trigger and a sending window, and open it in the workflow editor to add
+first version holding the trigger and a sending window, and open it in the flow designer to add
 the steps and publish it.
 
 `GET /api/v1/workflow/sequences` is that list (published, active sequences, one page at a time),

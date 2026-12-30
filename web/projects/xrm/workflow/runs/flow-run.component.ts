@@ -11,9 +11,9 @@ import { AccessService } from '@attome/xrm/core/access/data';
 import { answerTo } from '@attome/xrm/core/query/data';
 import { PERSON, RecordNameComponent } from '@attome/xrm/core/shipped-names';
 
+import { placedGraph } from '../flow-graph';
 import { FlowWords } from '../flow-words';
 import { type FlowRunDetail, WorkflowAdminService } from '../services/workflow-admin.service';
-import { placedGraph } from '../workflow-designer/workflow-designer.component';
 import { inOrder, marksOf, pathOf, spanOf, untilThen } from './run-record';
 
 /** How often a run that still goes on is read again. */
@@ -71,7 +71,7 @@ export class FlowRunComponent {
     const version = this.version.value();
     return version ? placedGraph(version.graph) : EMPTY;
   });
-  protected readonly kinds = computed(() => this.words.drawn());
+  protected readonly kinds = computed(() => this.words.kinds());
   protected readonly ways = computed(() => this.words.ways(this.graph()));
 
   /** The place in the run that is being looked at; `null` is now. */

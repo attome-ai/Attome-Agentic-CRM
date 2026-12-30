@@ -76,7 +76,7 @@ const MANY = 9;
                 @case ('attribute') { <xrm-field-picker required [entity]="text(one.of)" [inputId]="'given-' + one.name" [value]="text(one.name)" (valueChange)="give(one.name, $event)" /> }
                 @case ('user') { <xrm-record-picker required [inputId]="'given-' + one.name" [value]="text(one.name)" (valueChange)="give(one.name, $event)" /> }
                 @case ('record') { <xrm-record-picker required [entity]="one.entity" [inputId]="'given-' + one.name" [value]="text(one.name)" (valueChange)="give(one.name, $event)" /> }
-                @case ('users') { <xrm-people-picker [inputId]="'given-' + one.name" [ids]="people(one.name)" (idsChange)="give(one.name, $event)" /> }
+                @case ('users') { <xrm-people-picker required [inputId]="'given-' + one.name" [ids]="people(one.name)" (idsChange)="give(one.name, $event)" /> }
                 @case ('number') { <input type="number" step="any" required [id]="'given-' + one.name" [value]="given()[one.name] ?? ''" (input)="count(one.name, $any($event.target))"> }
                 @case ('seconds') {
                   <input type="number" min="0" step="1" required [id]="'given-' + one.name" [value]="given()[one.name] ?? ''" (input)="count(one.name, $any($event.target))">
@@ -211,7 +211,7 @@ export class FlowTemplatesComponent {
     }
     // A flow whose first version could not be made is there all the same; its own page offers to make one.
     void (version
-      ? this.router.navigate(['/xrm/admin/workflow/definitions', flow, 'versions', version.id, 'design'])
+      ? this.router.navigate(['/xrm/admin/workflow/definitions', flow, 'versions', version.id])
       : this.router.navigate(['/xrm/entity/workflow_definition/form'], { queryParams: { id: flow } }));
   }
 

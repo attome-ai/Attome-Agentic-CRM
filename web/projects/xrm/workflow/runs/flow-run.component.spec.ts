@@ -32,10 +32,10 @@ describe('FlowRunComponent', () => {
     const page = await open();
     expect(page.text('h1')).toContain('Lead approval');
     expect(page.text('[data-testid="run-state"]')).toContain('flowWords.runs.failed');
-    expect(page.text('[data-testid="run-fault"]')).toMatch(/workflowNodeType\.webhook.*The address did not answer\./);
+    expect(page.text('[data-testid="run-fault"]')).toMatch(/Webhook.*The address did not answer\./);
     expect(page.text('[data-testid="run-facts"]')).toMatch(/name of l1.*flowRuns\.by\.update.*3 sec/);
     // The step that failed stands open.
-    expect(page.text('[data-testid="run-step"]')).toMatch(/workflowNodeType\.webhook.*flowRuns\.tries\s*3/);
+    expect(page.text('[data-testid="run-step"]')).toMatch(/Webhook.*flowRuns\.tries\s*3/);
     expect(page.text('[data-testid="step-input"]')).toContain('"from": "n2"');
   });
 
@@ -54,7 +54,7 @@ describe('FlowRunComponent', () => {
     await page.press('[data-go="back"]');
     expect(page.text('[data-testid="run-place"]')).toMatch(/1.*2/);
     expect([marks('n1'), marks('n2')]).toEqual([expect.stringContaining('ran'), '']);
-    expect(page.text('[data-testid="run-step"]')).toContain('workflowNodeType.trigger');
+    expect(page.text('[data-testid="run-step"]')).toContain('Trigger');
     await page.press('[data-go="on"]');
     expect(marks('n2')).toContain('failed');
     expect(page.has('[data-testid="graph-undo"]')).toBe(false);

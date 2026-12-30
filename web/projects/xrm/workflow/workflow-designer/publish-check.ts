@@ -2,7 +2,7 @@ import {
   outputsOf, portsCompatible, type GraphDoc, type GraphDocNode, type GraphNodeKind,
 } from '@attome/xrm/canvas';
 
-/** One thing publishing would refuse. `key` is under `workflowDesigner.problem`. */
+/** One thing publishing would refuse. `key` is under `flowDesigner.problem`. */
 export interface PublishProblem {
   /** The node to mark; `null` when the problem is the whole flow's. */
   node: string | null;

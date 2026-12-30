@@ -20,7 +20,7 @@ import { RecordSearch } from './record-search';
   providers: [choosesValue(() => RecordPickerComponent)],
   template: `
     <base-combo remote [options]="options()" [value]="value()" (valueChange)="take($event)" [text]="name()" [loading]="loading()"
-                [disabled]="isDisabled()" [required]="required()" [invalid]="invalid()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
+                [disabled]="isDisabled()" [required]="required()" [adds]="adds()" [invalid]="invalid()" [label]="label()" [inputId]="inputId()" [testId]="testId()"
                 [placeholder]="placeholder() || ((entity() === person ? 'pickers.person' : 'pickers.record') | translate)"
                 (searched)="look($event)" (chosen)="chosen.emit($event)" />
   `,
@@ -37,6 +37,8 @@ export class RecordPickerComponent extends ChoosesValue {
   /** Finds them in another way: among the products of a price list. */
   readonly find = input<((text: string) => Observable<ComboOption[]>) | null>(null);
   readonly required = input(false, { transform: booleanAttribute });
+  /** Each choice is added to something else; the field itself is empty again. */
+  readonly adds = input(false, { transform: booleanAttribute });
   readonly invalid = input(false);
   readonly placeholder = input('');
   readonly label = input('');

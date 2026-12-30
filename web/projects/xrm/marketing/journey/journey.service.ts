@@ -19,24 +19,13 @@ export interface NodeWaiting {
   movable_count: number;
 }
 
-/** The journey routes the workflow editor reads for a journey (E8-T13). */
+/** What the flow designer reads and does for a journey. */
 @Injectable({ providedIn: 'root' })
 export class JourneyService {
   private readonly sdk = inject(SdkService);
 
   private base(journey: string): string {
     return `/api/v1/marketing/journeys/${encodeURIComponent(journey)}`;
-  }
-
-  /** The marketing journey record whose workflow is `logicalname`, if any. */
-  forDefinition(logicalname: string): Observable<string | null> {
-    return this.sdk
-      .get<{ items: { id: string }[] }>('/api/v1/marketing_journey', { query: {
-        'filter[workflow_definition_logicalname][eq]': logicalname,
-        page_size: '1',
-        select: 'id',
-      } })
-      .pipe(map(page => page.items?.[0]?.id ?? null));
   }
 
   /** Each node's counts, per version, with the goal conversion. */

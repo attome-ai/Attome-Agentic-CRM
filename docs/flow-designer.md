@@ -1,64 +1,75 @@
 # Flow designer
 
-The flow designer edits a flow's draft version on the canvas
-(`/xrm/admin/workflow/definitions/{id}/versions/{version}/design`; the classic
-editor stays at the same address without `/design`, and each links to the
-other).
+A flow is designed in one place: open it under **Administration**, **Flows**, and choose one of its
+versions (`/xrm/admin/workflow/definitions/{id}/versions/{version}`). The page has the steps you can add on
+one side, the drawing in the middle and the settings of the chosen step on the other side. On a phone these
+three are shown one at a time, and the flow opens as a list of its steps instead of a drawing.
 
-- **Steps.** The palette lists every step type; type to search by name. A new
-  step is placed below the last one and selected.
-- **Connections.** Each step shows its inputs on one side and its outputs on
-  the other, each with its type (`any`, `json`, `record_id`, `text`). Drag
-  from an output to an input, or click an output and then an input (this
-  works from the keyboard too). While you drag, the inputs that accept the
-  connection are marked and the others are dimmed; a refused drop says why: the
-  types do not meet, a trigger takes no input, the two ports are already
-  connected, or the connection would make a loop. These are the checks the
-  engine makes when the version is published, so a flow that connects here
-  does not fail publishing on them. Every step but a trigger also has an
-  `on_error` output.
-- **Settings.** The selected step's settings form comes from its type, the
-  same fields the classic editor shows.
-- **Groups and notes.** Select steps (Ctrl or Cmd adds to the selection) and
-  choose Group to frame them under a name; Note adds a note to the canvas.
-  Both are saved with the flow and do not change how it runs.
-- **Sub-flows.** A sub-flow step has an open button that goes to the flow it
-  runs (its draft if it has one, else its latest version).
-- **Data mapping.** Below a selected step's settings, the panel lists the
-  step's inputs and what feeds each one, then the typed outputs of every earlier
-  step (those not connected to it yet are marked; steps after it are left out).
-  Drag an output onto an input, or choose an output and then an input. It makes
-  the same connection as the canvas, under the same checks, and a refusal says
-  why. A step's input is the value a connection carries; to reach inside a JSON
-  value, use a Map Fields step.
-- **Problems.** On a draft, what publishing would refuse is checked on every
-  change: each problem marks its step and is listed under the canvas, and
-  choosing one selects the step. Publishing stays the last word: a condition's
-  expression and a module step's settings are only checked there.
-- **Comparing versions.** Compare versions shows what differs from another
-  version of the flow, the one before by default: steps added and removed,
-  settings and connections changed. It compares the graph as it stands, saved or
-  not. Moving a step, groups and notes are no difference.
-- **Test run and coverage.** Test run simulates the saved version with an empty
-  trigger payload (nothing is written): the path it took lights up, each step is
-  marked as ran, failed or skipped, and the list gives each step's result. Test
-  coverage runs the flow's test cases and shades the steps none reached. Either
-  clears when the graph changes.
-- **A run on the graph.** The page of a run (**Flow runs** in Administration) draws
-  the flow as that version had it, each step marked by its state and the path taken
-  lit, kept up to date while the run goes on. Below it stand the steps: choosing one,
-  there or in the drawing, shows each of its runs (one a loop round): when, how
-  long, the error, and what went in and came out, with credentials masked. The
-  arrows above the drawing replay the run from its record, the graph as it stood at
-  each step. A large input and output kept in file storage are not shown here.
-- **Phones.** On a narrow screen the designer opens a list of the steps in
-  running order, with each step's problems; choosing one opens its settings.
-  Canvas and Steps switch between the two on any screen.
-- **Editing.** Drag a step's header to move it, or use the arrow keys (Alt
-  with an arrow moves it further). Delete removes the selected step with its
-  connections, or the selected connection. Undo and redo are unlimited.
-  Save stores the draft; Publish needs it saved first. A published version
-  opens read-only.
+A published version stays as it is. **Make a new version** starts a draft from it; **Open the draft** leads
+to the one that is there already.
 
-In Arabic the canvas mirrors: inputs on the right, the flow running to the
-left.
+## Steps
+
+- **Adding one.** Choose a step on the side, or drag it into the drawing. It goes behind the chosen step, into
+  the connection it is dropped on, or behind the dot you pressed last. Only steps that fit there are offered.
+  The steps that your apps bring stand below the others.
+- **Setting it up.** Each setting is asked for the way it is meant: a record type and its fields by name, a
+  time in minutes, hours or days, a person, a flow or a list from the ones there are. Settings that belong to
+  another one appear with it, and go with it.
+- **Compare or rule.** A condition either compares one value or follows a rule in the platform's
+  [rule language](rule-language.md).
+- **What comes in.** Below the settings stands what the step takes and which step gives it. Taking it from
+  another step there draws the same connection as in the drawing.
+- **Removing one.** The steps before and after it are connected with each other, where that fits.
+- **Technical.** Everything a step holds, as JSON, for what has no input of its own.
+
+## Connections
+
+Pull a line from the dot on the right of a step to the dot on the left of the next one, or choose the two dots
+one after the other (from the keyboard as well). While you pull, the dots where the line can go are marked; if
+it cannot go somewhere, the designer says why. A condition has the ways **Yes** and **No**, an approval
+**Approved** and **Rejected**, a wait for a change **It happened** and **Time is up**, and every step has a way
+for **When it fails**.
+
+A step hands on what it has: a start by a record change hands on the record, what happened to it and the fields
+that changed. A step that changes, assigns, restores or checks a record can take it straight from there.
+
+## Groups, notes and other flows
+
+Choose several steps (Ctrl or Cmd adds one) and **Group** frames them under a name. **Note** adds a note to the
+drawing. Neither changes how the flow runs. A step that runs another flow has a button that opens it.
+
+## Before publishing
+
+- **What is wrong** is marked on the step and listed beside the drawing when nothing is chosen. Mistakes keep the
+  flow from being published. A missing setting is only a warning, but the step would fail without it.
+- **Try it out** goes through the flow with a record of your choice, or with values you type in, and shows what
+  each step would do, which way it would take and where it would wait. You decide what is approved on the way.
+  Nothing is written or sent.
+- **Tests** runs the tests that are kept for the flow and shades the steps none of them reaches. A test is made
+  from a run: open the run and choose **Make a test of this run**.
+- **Compare with another version** lists the steps, settings and connections that differ.
+
+**Save** keeps the draft, **Publish** saves it and lets new runs follow it. Runs that are under way finish with
+the version they started. For a [journey](marketing-journeys.md), publishing first asks what becomes of the
+people who are in it.
+
+## From the keyboard
+
+| Keys | What they do |
+|---|---|
+| Arrow keys, with Alt further | Move what is chosen |
+| Delete | Remove what is chosen |
+| Ctrl+Z, Ctrl+Y | Undo and redo |
+| Ctrl+S | Save |
+| Escape | Let go of a line, or choose nothing |
+
+In Arabic the drawing is mirrored, and a flow runs from right to left.
+
+## A run in the drawing
+
+The page of a run (**Flow runs** in Administration) draws the flow as that version had it. Each step is marked by
+its state and the way it took is lit; both follow the run while it goes on. Below stand the steps: choosing one shows
+each time it ran, how long that took, what went wrong, and what went in and came out, with credentials masked. The
+arrows above the drawing go through the run step by step. What was too large for the record of the run, and is kept in
+the file storage, is not shown there.

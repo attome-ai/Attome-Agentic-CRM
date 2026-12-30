@@ -1,87 +1,55 @@
-import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
-import { LangService } from '@attome/base';
-import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { adminPage } from '../../testing/admin';
+import { openInTest } from '../../testing/page';
 import { COUNTS_POLL_MS, JourneyCountsOverlayComponent, countsFor } from './journey-counts-overlay.component';
-import { JourneyCounts, JourneyService } from './journey.service';
+import type { JourneyCounts } from './journey.service';
 
 const COUNTS: JourneyCounts = {
-  definition_id: 'd1',
-  enrolled: 1500,
-  converted: 30,
-  conversion: 0.02,
+  definition_id: 'd1', enrolled: 1500, converted: 30, conversion: 0.02,
   nodes: [
     { definition_version_id: 'v1', node_id: 'welcome', entered: 900, waiting: 0, passed: 900, blocked: 0, exited: 0 },
     { definition_version_id: 'v2', node_id: 'welcome', entered: 1200, waiting: 3, passed: 1190, blocked: 7, exited: 0 },
     { definition_version_id: 'v2', node_id: 'reminder', entered: 400, waiting: 40, passed: 300, blocked: 0, exited: 60 },
   ],
 };
+const NODES = [{ id: 'welcome', ports: { x: 40, y: 100 } }, { id: 'reminder', ports: { x: 260, y: 10 } }, { id: 'goal', ports: { x: 480, y: 100 } }];
 
-describe('JourneyCountsOverlayComponent (E8-T13)', () => {
-  const current = signal<'en' | 'ar'>('en');
-  const journeys = { counts: vi.fn(() => of(COUNTS)) };
-
-  beforeEach(() => {
-    current.set('en');
-    vi.clearAllMocks();
-    vi.useFakeTimers();
-    TestBed.configureTestingModule({
-      imports: [JourneyCountsOverlayComponent],
-      providers: [
-        { provide: JourneyService, useValue: journeys },
-        {
-          provide: LangService,
-          useValue: { current, translate: (k: string) => k, isRtl: () => current() === 'ar', intlLocale: () => 'en' },
-        },
-      ],
-    });
-  });
-
+describe('the counts of a journey (E8-T13)', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }));
   afterEach(() => vi.useRealTimers());
 
-  function render(version: string | null) {
-    const fixture = TestBed.createComponent(JourneyCountsOverlayComponent);
-    fixture.componentRef.setInput('journeyId', 'j1');
-    fixture.componentRef.setInput('versionId', version);
-    fixture.componentRef.setInput('nodes', [
-      { id: 'welcome', ports: { x: 40, y: 100 } },
-      { id: 'reminder', ports: { x: 260, y: 100 } },
-      { id: 'goal', ports: { x: 480, y: 100 } },
-    ]);
-    fixture.detectChanges();
-    return fixture;
+  async function open(answers: Record<string, unknown> = { counts: COUNTS }) {
+    const page = adminPage('/api/v1/marketing/journeys/j1/', answers);
+    const drawn = await openInTest(JourneyCountsOverlayComponent, { journeyId: 'j1', versionId: 'v2', nodes: NODES });
+    const wait = async (ms: number) => { vi.advanceTimersByTime(ms); await drawn.settle(); };
+    await wait(1);
+    return { ...page, ...drawn, wait };
   }
 
-  it("takes the version's own counts, else the newest version's", () => {
+  it('are those of the version that is drawn, else of the newest one', () => {
     expect(countsFor(COUNTS, 'v1').get('welcome')?.entered).toBe(900);
     expect(countsFor(COUNTS, 'draft').get('welcome')?.entered).toBe(1200);
     expect(countsFor(null, 'v1').size).toBe(0);
   });
 
-  it('draws each counted node above it, and reads the counts again every ten seconds', () => {
-    const fixture = render('v2');
-    const root: HTMLElement = fixture.nativeElement;
-    const badges = root.querySelectorAll<HTMLElement>('[data-testid="jc"]');
-    expect(badges.length).toBe(2);
-    expect(badges[0].style.left).toBe('40px');
-    expect(badges[0].style.top).toBe('78px');
-    expect(badges[0].textContent).toContain('1,200');
-    expect(badges[1].textContent).toContain('60');
-    expect(journeys.counts).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(COUNTS_POLL_MS);
-    expect(journeys.counts).toHaveBeenCalledTimes(2);
+  it('stand above their step, with what was held back or left only where there is any', async () => {
+    const { page, find } = await open();
+    const parts = (step: string) => [...page.querySelectorAll(`[data-step="${step}"] [data-count]`)].map(one => `${one.getAttribute('data-count')} ${one.textContent?.trim()}`);
+    expect([parts('welcome'), parts('reminder'), parts('goal')]).toEqual([['entered 1,200', 'waiting 3', 'blocked 7'], ['entered 400', 'waiting 40', 'exited 60'], []]);
+    expect(find('[data-step="welcome"]').style.insetBlockStart).toBe('74px');
+    // A step at the very top keeps its count in the drawing.
+    expect(find('[data-step="reminder"]').style.insetBlockStart).toBe('0px');
+    expect(find('[data-step="welcome"] .sr-only').textContent).toContain('journeyEditor.counts.blocked 7');
   });
 
-  it('outlines the highlighted node and renders right to left in Arabic', () => {
-    current.set('ar');
-    const fixture = render('v2');
-    fixture.componentRef.setInput('highlight', 'reminder');
-    fixture.detectChanges();
-    const badges = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('[data-testid="jc"]');
-    expect(badges[0].getAttribute('dir')).toBe('rtl');
-    expect(badges[1].classList.contains('jc-on')).toBe(true);
-    expect(badges[0].classList.contains('jc-on')).toBe(false);
+  it('are read again every ten seconds, and stay when that fails once', async () => {
+    const { all, asked, has, wait } = await open();
+    delete all['counts'];
+    await wait(COUNTS_POLL_MS);
+    expect([asked.length, has('[role="status"]'), has('[data-step="welcome"]')]).toEqual([2, true, true]);
+    all['counts'] = COUNTS;
+    await wait(COUNTS_POLL_MS);
+    expect([asked.length, has('[role="status"]')]).toEqual([3, false]);
   });
 });

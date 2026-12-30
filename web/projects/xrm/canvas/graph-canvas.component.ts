@@ -1,153 +1,142 @@
 import {
-  ChangeDetectionStrategy, Component, TemplateRef, computed, effect, input, output, signal, untracked,
+  ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, booleanAttribute, computed, effect, inject, input, output, signal, untracked, viewChild,
 } from '@angular/core';
-import { NgTemplateOutlet } from '@angular/common';
-import { TranslatePipe } from '@attome/base';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
 
+import type { CanvasNode } from './canvas.component';
 import { CommandStack } from './command-stack';
-import { EditCommand } from './commands';
+import type { EditCommand } from './commands';
 import {
-  CARD, GraphDoc, GraphDocEdge, GraphDocNode, GraphNodeKind, GraphNodeMark, PortRef, Refusal,
-  cardHeight, checkConnection, connectCommand, edgeKey, ensureLists, freshId, groupBox, moveNodeCommand,
-  outputsOf, portPoint, removeNodeCommands, wireMiddle, wirePath,
+  CARD, type GraphDoc, type GraphDocNode, type GraphNodeKind, type GraphNodeMark, type InsertAt, type NodeWords, type Point, type PortRef, type Refusal,
+  cardHeight, checkConnection, connectCommand, edgeKey, ensureLists, freshId, groupBox, insertCommands, moveNodeCommand, onGrid, outputsOf, portPoint, refusalText,
+  removeNodesCommands, wireMiddle, wirePath,
 } from './graph';
 
-interface Drag { id: string; index: number; startX: number; startY: number; dx: number; dy: number }
+/** What is being moved, by its places in the graph's list. */
+interface Drag { list: 'nodes' | 'notes'; indexes: readonly number[]; startX: number; startY: number; dx: number; dy: number }
 interface Pending { from: PortRef; x: number; y: number }
+interface Pan { x: number; y: number; left: number; top: number }
+
+const NOTE = { width: 200, height: 112 } as const;
+/** The sizes the drawing can be shown in. */
+const ZOOMS = [0.25, 0.4, 0.5, 0.67, 0.8, 0.9, 1, 1.25, 1.5] as const;
+const SYMBOLS: Record<GraphNodeMark['tone'], string> = { problem: '!', ran: '✓', active: '…', failed: '✕', skipped: '–', uncovered: '○', initial: '▸' };
 
 /**
- * M2-T1 — the canvas in graph mode. Nodes sit where the builder puts them;
- * each shows its typed input ports on its start edge and its outputs (with
- * the error port) on its end edge. Dragging from an output to an input makes
- * an edge only when `checkConnection` allows it; while dragging, every input
- * shows whether it accepts the connection, and a refused drop says why (the
- * reason is also announced). The same works by clicking an output, then an
- * input, so the keyboard can connect too.
+ * M2-T1 — a drawing of steps and what connects them. Steps sit where the
+ * builder puts them; each has its ways in at its start edge and its ways out
+ * (the one for a failure last) at its end edge, as dots. Pulling a line from
+ * a way out to a way in connects the two when `checkConnection` allows it;
+ * meanwhile every way in shows whether it takes the line, and a refusal says
+ * why. The same works by pressing one dot and then the other, so also from
+ * the keyboard.
  *
- * - Drag a card's header to move it (kept on an 8-unit grid); arrows move
- *   the selected node, Alt with an arrow moves it further.
- * - Click a wire to select it; Delete removes the selected wire or node (a
- *   node goes with its wires).
- * - Ctrl or Cmd adds nodes to the selection; "Group" frames them with a
- *   label; "Note" adds a note.
- * - A node whose type is in `subflowTypes` has an open button
- *   (`openSubflow`).
- * - Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes; Escape drops a pending
- *   connection and the selection.
+ * - A new step from the palette is put where it belongs (`insert`): behind
+ *   the pressed way out, into the chosen line, after the chosen step; or it
+ *   is dragged to its place or onto a line.
+ * - Drag a card by its head to move it, with the others that are chosen;
+ *   arrows do the same, Alt with an arrow in larger steps. Ctrl or Cmd adds
+ *   to the choice. Delete takes away what is chosen; a step that stood
+ *   between two others leaves these connected.
+ * - Steps can be framed as a group with a name, and notes put beside them.
+ * - The background is dragged to look at another part of a large drawing,
+ *   which can also be made smaller.
+ * - A step whose type is in `subflowTypes` has a button that opens its flow.
+ * - Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes; Escape drops a line that is
+ *   being pulled and the choice.
  *
- * Every change is an edit command on the shared `CommandStack`, so undo and
- * redo are unlimited and `save` hands over the commands since the last save.
- * In Arabic the whole diagram mirrors: inputs on the right, flow to the left.
+ * Every change is one step on the shared `CommandStack`. In Arabic the whole
+ * drawing is mirrored: ways in on the right, the flow running to the left.
  *
- * The designer around it can mark nodes (`nodeMarks`: a problem, a simulated
- * run's result, a coverage gap, each with its note) and light edges
- * (`litEdges`). A state model's canvas (M8-T4) passes `allowCycles`, and
- * `edgesOnly` when the nodes are not the builder's to add or remove. Wires
- * named in `edgeNames` show their name, which selects the wire and asks to
- * open it (`edgeOpened`), also from the keyboard.
+ * What is around it can mark steps (`nodeMarks`: a problem, how a run went, a
+ * gap in the tests, each with its note) and light lines (`litEdges`). A state
+ * model (M8-T4) passes `allowCycles`, and `edgesOnly` when the cards are not
+ * the builder's to add or remove. Lines named in `edgeNames` show their name,
+ * which chooses the line and asks to open it (`edgeOpened`).
  */
 @Component({
   selector: 'xrm-graph-canvas',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, TranslatePipe],
+  imports: [TranslatePipe],
   template: `
-    <div class="gc">
+    <div class="gc-bar">
       @if (!readonly()) {
-        <div class="gc-toolbar" role="toolbar" [attr.aria-label]="'canvas.toolbar' | translate">
-          <button type="button" data-testid="graph-undo" [disabled]="!stack().canUndo()" (click)="undo()">{{ 'canvas.undo' | translate }}</button>
-          <button type="button" data-testid="graph-redo" [disabled]="!stack().canRedo()" (click)="redo()">{{ 'canvas.redo' | translate }}</button>
-          @if (!edgesOnly()) {
-            <button type="button" data-testid="graph-group" [disabled]="selectedNodes().length === 0" (click)="groupSelection()">{{ 'graphCanvas.group' | translate }}</button>
-            <button type="button" data-testid="graph-note" (click)="addNote()">{{ 'graphCanvas.note' | translate }}</button>
-            <button type="button" data-testid="graph-save" [disabled]="!stack().dirty()" (click)="emitSave()">{{ 'canvas.save' | translate }}</button>
-          }
-        </div>
-        <p class="gc-status" role="status" aria-live="polite" data-testid="graph-status">
-          @if (refusal(); as r) { {{ r.key | translate: r.params }} }
-          @else if (pending()) { {{ 'graphCanvas.connecting' | translate }} }
-        </p>
+        @if (!framed() || !edgesOnly()) {
+          <div class="btn-row-inline" role="toolbar" [attr.aria-label]="'canvas.toolbar' | translate">
+            @if (!framed()) {
+              <button type="button" class="icon-btn" data-testid="graph-undo" [disabled]="!stack().canUndo()" [attr.aria-label]="'canvas.undo' | translate" [attr.title]="'canvas.undo' | translate" (click)="undo()"><i class="las la-undo" aria-hidden="true"></i></button>
+              <button type="button" class="icon-btn" data-testid="graph-redo" [disabled]="!stack().canRedo()" [attr.aria-label]="'canvas.redo' | translate" [attr.title]="'canvas.redo' | translate" (click)="redo()"><i class="las la-redo" aria-hidden="true"></i></button>
+            }
+            @if (!edgesOnly()) {
+              <button type="button" class="btn btn-sm" data-testid="graph-group" [disabled]="!selectedNodes().length" (click)="groupSelection()"><i class="las la-object-group" aria-hidden="true"></i>{{ 'graphCanvas.group' | translate }}</button>
+              <button type="button" class="btn btn-sm" data-testid="graph-note" (click)="addNote()"><i class="las la-sticky-note" aria-hidden="true"></i>{{ 'graphCanvas.note' | translate }}</button>
+            }
+          </div>
+        }
+        <p class="gc-status" role="status" data-testid="graph-status">{{ says() }}</p>
       }
-      <div class="gc-scroll" tabindex="0" data-testid="graph-surface" [attr.aria-label]="'graphCanvas.surface' | translate"
-           (pointermove)="onPointerMove($event)" (pointerup)="onPointerUp()" (click)="onBackground($event)"
-           (keydown)="onKey($event)">
-        <div class="gc-plane" [style.inline-size.px]="extent().width" [style.block-size.px]="extent().height">
+      <div class="seg" role="group" [attr.aria-label]="'graphCanvas.size' | translate">
+        <button type="button" data-zoom="out" [disabled]="zoom() <= smallest" [attr.aria-label]="'graphCanvas.smaller' | translate" [attr.title]="'graphCanvas.smaller' | translate" (click)="resize(-1)"><i class="las la-minus" aria-hidden="true"></i></button>
+        <button type="button" data-zoom="full" [attr.title]="'graphCanvas.fullSize' | translate" (click)="zoom.set(1)">{{ percent() }}</button>
+        <button type="button" data-zoom="in" [disabled]="zoom() >= largest" [attr.aria-label]="'graphCanvas.larger' | translate" [attr.title]="'graphCanvas.larger' | translate" (click)="resize(1)"><i class="las la-plus" aria-hidden="true"></i></button>
+        <button type="button" data-zoom="fit" [attr.aria-label]="'graphCanvas.showAll' | translate" [attr.title]="'graphCanvas.showAll' | translate" (click)="showAll()"><i class="las la-expand" aria-hidden="true"></i></button>
+      </div>
+    </div>
+    <div #surface class="gc-scroll" role="group" tabindex="0" data-testid="graph-surface" [attr.aria-label]="'graphCanvas.surface' | translate" [class.gc-panning]="pan()"
+         (pointerdown)="startPan($event)" (pointermove)="onPointerMove($event)" (pointerup)="onPointerUp()" (pointercancel)="onPointerUp()" (click)="onBackground($event)"
+         (dragover)="onDragOver($event)" (drop)="onDrop($event)" (keydown)="onKey($event)">
+      <div class="gc-room" [style.inline-size.px]="extent().width * zoom()" [style.block-size.px]="extent().height * zoom()">
+        <div #plane class="gc-plane" [style.inline-size.px]="extent().width" [style.block-size.px]="extent().height" [style.transform]="zoom() === 1 ? null : 'scale(' + zoom() + ')'">
           @for (g of groupBoxes(); track g.group.id) {
             <div class="gc-group" data-testid="graph-group-frame" [class.gc-group--selected]="selectedGroup() === g.group.id"
-                 [style.inset-inline-start.px]="g.box.x" [style.inset-block-start.px]="g.box.y"
-                 [style.inline-size.px]="g.box.width" [style.block-size.px]="g.box.height">
-              <button type="button" class="gc-group-label" dir="auto" (click)="selectGroup(g.group.id, $event)">{{ g.group.label }}</button>
+                 [style.inset-inline-start.px]="g.box.x" [style.inset-block-start.px]="g.box.y" [style.inline-size.px]="g.box.width" [style.block-size.px]="g.box.height">
+              <button type="button" class="gc-group-label" dir="auto" (pointerdown)="startDrag($event, 'nodes', g.members)" (click)="selectGroup(g.group.id, $event)">{{ g.group.label }}</button>
             </div>
           }
           <svg class="gc-wires" [attr.width]="extent().width" [attr.height]="extent().height" aria-hidden="true">
             @for (w of wires(); track w.key) {
-              <path class="gc-wire" [class.gc-wire--selected]="selectedEdge() === w.index"
-                    [class.gc-wire--lit]="litEdges().includes(w.key)" [attr.d]="w.d"
-                    data-testid="graph-wire" (click)="selectEdge(w.index, $event)" />
+              <path class="gc-wire" [class.gc-wire--selected]="selectedEdge() === w.index || lineOver() === w.index" [class.gc-wire--lit]="litEdges().includes(w.key)" [attr.d]="w.d" data-testid="graph-wire" />
+              <path class="gc-wire-reach" [attr.d]="w.d" [attr.data-line]="w.index" (click)="selectEdge(w.index, $event)" />
             }
             @if (pendingWire(); as d) { <path class="gc-wire gc-wire--pending" [attr.d]="d" /> }
           </svg>
           @for (w of namedWires(); track w.key) {
-            <button type="button" class="gc-wire-name" data-testid="graph-wire-name" dir="auto" [attr.data-wire]="w.key" [title]="w.name"
-                    [class.gc-wire-name--selected]="selectedEdge() === w.index"
+            <button type="button" class="gc-wire-name" data-testid="graph-wire-name" dir="auto" [attr.data-wire]="w.key" [title]="w.name" [class.gc-wire-name--selected]="selectedEdge() === w.index"
                     [style.inset-inline-start.px]="w.at.x" [style.inset-block-start.px]="w.at.y" (click)="openEdge(w.index, w.key, $event)">{{ w.name }}</button>
           }
           @for (n of cards(); track n.node.id) {
-            <div class="gc-card" data-testid="graph-node" [attr.data-node]="n.node.id"
-                 [class.gc-card--selected]="selectedNodes().includes(n.node.id)"
-                 [attr.data-marks]="tonesOf(n.node.id)"
-                 [style.inset-inline-start.px]="n.x" [style.inset-block-start.px]="n.y"
-                 [style.inline-size.px]="cardWidth" [style.block-size.px]="n.height"
-                 tabindex="0" [attr.aria-label]="cardLabel(n.kind?.label ?? n.node.type, n.node.id)"
+            <div class="gc-card" role="group" tabindex="0" data-testid="graph-node" [attr.data-node]="n.node.id" [attr.data-marks]="n.tones" [attr.aria-label]="n.label"
+                 [class.gc-card--selected]="selectedNodes().includes(n.node.id)" [attr.aria-current]="selectedNodes().includes(n.node.id) ? 'true' : null"
+                 [style.inset-inline-start.px]="n.x" [style.inset-block-start.px]="n.y" [style.inline-size.px]="cardWidth" [style.block-size.px]="n.height"
                  (click)="selectNode(n.node.id, $event)" (keydown.enter)="selectNode(n.node.id)">
-              <div class="gc-card-head" (pointerdown)="startDrag($event, n.node.id)">
-                <span class="gc-type">{{ n.kind?.label ?? n.node.type }}</span>
-                @if (nodeTemplate(); as tpl) {
-                  <ng-container [ngTemplateOutlet]="tpl" [ngTemplateOutletContext]="{ $implicit: n.node }" />
-                } @else if (n.node.id !== n.kind?.label) {
-                  <bdi class="gc-id" dir="ltr">{{ n.node.id }}</bdi>
-                }
-                @for (m of marksOf(n.node.id); track m.tone) {
-                  <span [class]="'gc-mark gc-mark--' + m.tone" data-testid="graph-mark"
-                        [attr.data-tone]="m.tone" [title]="m.note" aria-hidden="true">{{ symbol(m.tone) }}</span>
-                }
+              <div class="gc-card-head" (pointerdown)="startDrag($event, 'nodes', chosenWith(n.index))">
+                @if (n.words.icon; as icon) { <i [class]="icon" aria-hidden="true"></i> }
+                <span class="gc-words">
+                  <strong dir="auto" [attr.title]="n.words.name">{{ n.words.name }}</strong>
+                  @if (n.words.about; as about) { <small dir="auto" [attr.title]="about">{{ about }}</small> }
+                </span>
+                @for (m of n.marks; track m.tone) { <span [class]="'gc-mark gc-mark--' + m.tone" data-testid="graph-mark" [attr.data-tone]="m.tone" [title]="m.note" aria-hidden="true">{{ symbols[m.tone] }}</span> }
                 @if (subflowTypes().includes(n.node.type)) {
-                  <button type="button" class="gc-open" data-testid="graph-open-subflow"
-                          [attr.aria-label]="'graphCanvas.openSubflow' | translate"
-                          (click)="openSub(n.node, $event)">↗</button>
+                  <button type="button" class="icon-btn icon-btn-small" data-testid="graph-open-subflow" [attr.aria-label]="'graphCanvas.openSubflow' | translate" [attr.title]="'graphCanvas.openSubflow' | translate" (click)="openSub(n.node, $event)"><i class="las la-external-link-alt" aria-hidden="true"></i></button>
                 }
               </div>
               <div class="gc-ports">
-                <ul class="gc-in">
+                <ul>
                   @for (p of n.kind?.inputs ?? []; track p.name) {
                     <li>
-                      <button type="button" class="gc-port gc-port--in" data-testid="graph-port-in"
-                              [attr.data-port]="p.name" [disabled]="readonly()"
-                              [class.gc-port--ok]="pending() && accepts(n.node.id, p.name)"
-                              [class.gc-port--no]="pending() && !accepts(n.node.id, p.name)"
-                              [attr.aria-label]="p.title ?? ('graphCanvas.input' | translate: { port: p.name, type: p.portType })" [title]="p.title ?? ''"
-                              (pointerenter)="hoverInput(n.node.id, p.name)" (pointerleave)="refusal.set(null)"
-                              (pointerup)="finishAt(n.node.id, p.name, $event)" (click)="finishAt(n.node.id, p.name, $event)">
-                        <span class="gc-dot" aria-hidden="true"></span>
-                        @if (!p.title) {
-                          {{ p.name }}@if (p.required) {<span aria-hidden="true">*</span>}
-                          <span class="gc-ptype">{{ p.portType }}</span>
-                        }
-                      </button>
+                      <button type="button" class="gc-port gc-port--in" data-testid="graph-port-in" [attr.data-port]="p.name" [disabled]="readonly()" [attr.aria-label]="p.title ?? p.name" [title]="p.title ?? p.name"
+                              [class.gc-port--ok]="pending() && accepts(n.node.id, p.name)" [class.gc-port--no]="pending() && !accepts(n.node.id, p.name)"
+                              (pointerenter)="hoverInput(n.node.id, p.name)" (pointerleave)="leaveInput()"
+                              (pointerup)="finishAt(n.node.id, p.name, $event)" (click)="finishAt(n.node.id, p.name, $event)"><span class="gc-dot" aria-hidden="true"></span>{{ p.label }}</button>
                     </li>
                   }
                 </ul>
                 <ul class="gc-out">
-                  @for (p of outputs(n.kind); track p.name) {
+                  @for (p of n.outputs; track p.name) {
                     <li>
-                      <button type="button" class="gc-port gc-port--out" data-testid="graph-port-out"
-                              [attr.data-port]="p.name" [disabled]="readonly()"
-                              [class.gc-port--armed]="isArmed(n.node.id, p.name)"
-                              [attr.aria-label]="p.title ?? ('graphCanvas.output' | translate: { port: p.name, type: p.portType })" [title]="p.title ?? ''"
-                              (pointerdown)="arm(n.node.id, p.name, $event)" (click)="toggleArm(n.node.id, p.name, $event)">
-                        @if (!p.title) { <span class="gc-ptype">{{ p.portType }}</span>{{ p.name }} }
-                        <span class="gc-dot" aria-hidden="true"></span>
-                      </button>
+                      <button type="button" class="gc-port gc-port--out" data-testid="graph-port-out" [attr.data-port]="p.name" [disabled]="readonly()" [attr.aria-label]="p.title ?? p.name" [title]="p.title ?? p.name"
+                              [class.gc-port--armed]="isArmed(n.node.id, p.name)" (pointerdown)="arm(n.node.id, p.name, $event)" (click)="toggleArm(n.node.id, p.name, $event)">{{ p.label }}<span class="gc-dot" aria-hidden="true"></span></button>
                     </li>
                   }
                 </ul>
@@ -155,146 +144,158 @@ interface Pending { from: PortRef; x: number; y: number }
             </div>
           }
           @for (note of notes(); track note.id; let i = $index) {
-            <textarea class="gc-note" data-testid="graph-note-text" dir="auto" [readOnly]="readonly()"
-                      [attr.aria-label]="'graphCanvas.noteLabel' | translate"
-                      [style.inset-inline-start.px]="note.x" [style.inset-block-start.px]="note.y"
-                      [value]="note.text" (click)="$event.stopPropagation()"
-                      (change)="setNote(i, $event)"></textarea>
+            <div class="gc-note" [style.inset-inline-start.px]="note.x" [style.inset-block-start.px]="note.y">
+              @if (!readonly()) {
+                <div class="gc-note-head" (pointerdown)="startDrag($event, 'notes', [i])">
+                  <i class="las la-grip-lines" aria-hidden="true"></i>
+                  <button type="button" class="icon-btn icon-btn-small" data-testid="graph-note-remove" [attr.aria-label]="'graphCanvas.removeNote' | translate" [attr.title]="'graphCanvas.removeNote' | translate" (click)="removeNote(i)"><i class="las la-times" aria-hidden="true"></i></button>
+                </div>
+              }
+              <textarea data-testid="graph-note-text" dir="auto" rows="3" [readOnly]="readonly()" [attr.aria-label]="'graphCanvas.noteLabel' | translate" [value]="note.text" (change)="setNote(i, $event)"></textarea>
+            </div>
           }
+          <ng-content />
         </div>
       </div>
-      @if (selectedGroup(); as gid) {
-        @if (groupIndex(gid); as gi) {
-          <div class="gc-group-edit">
-            <label [attr.for]="'gc-group-' + gid">{{ 'graphCanvas.groupLabel' | translate }}</label>
-            <input [id]="'gc-group-' + gid" dir="auto" data-testid="graph-group-label" [value]="groupLabel(gi - 1)"
-                   [readOnly]="readonly()" (change)="renameGroup(gi - 1, $event)" />
-            @if (!readonly()) {
-              <button type="button" (click)="ungroup(gi - 1)">{{ 'graphCanvas.ungroup' | translate }}</button>
-            }
-          </div>
-        }
-      }
     </div>
   `,
   styles: [`
-    .gc { display: grid; gap: .5rem; }
-    .gc-toolbar { display: flex; gap: .5rem; flex-wrap: wrap; }
-    .gc-status { min-block-size: 1.25rem; margin: 0; font-size: var(--text-label); color: var(--color-text-secondary); }
-    .gc-scroll { overflow: auto; border: 1px solid var(--color-border); border-radius: var(--radius); max-block-size: 70vh;
-                 background: var(--color-bg-alt); }
-    .gc-scroll:focus-visible { outline: 2px solid var(--color-primary); }
-    .gc-plane { position: relative; }
+    :host { display: grid; gap: .5rem; min-inline-size: 0; }
+    .gc-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; }
+    .gc-status { flex: 1; min-inline-size: 10rem; margin: 0; color: var(--color-text-secondary); font-size: var(--text-label); }
+    .gc-scroll { overflow: auto; max-block-size: var(--drawing-height, 70vh); border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-bg); }
+    .gc-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+    .gc-panning { cursor: grabbing; }
+    .gc-room { overflow: hidden; }
+    .gc-plane { position: relative; transform-origin: 0 0; background: radial-gradient(circle, var(--color-border) 1px, transparent 1px) 0 0 / 24px 24px; }
+    :host-context([dir=rtl]) .gc-plane { transform-origin: 100% 0; }
     .gc-wires { position: absolute; inset-block-start: 0; inset-inline-start: 0; overflow: visible; }
     :host-context([dir=rtl]) .gc-wires { transform: scaleX(-1); }
-    .gc-wire { fill: none; stroke: var(--color-text-secondary); stroke-width: 2; cursor: pointer; pointer-events: stroke; }
-    .gc-wire--selected { stroke: var(--color-primary); stroke-width: 3; }
+    .gc-wire { fill: none; stroke: var(--color-text-secondary); stroke-width: 2; pointer-events: none; }
+    .gc-wire-reach { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; }
+    .gc-wire:has(+ .gc-wire-reach:hover), .gc-wire--selected { stroke: var(--color-accent); stroke-width: 3; }
     .gc-wire--lit { stroke: var(--color-success); stroke-width: 3; }
-    .gc-wire--pending { stroke-dasharray: 6 4; pointer-events: none; }
-    .gc-wire-name { position: absolute; transform: translate(-50%, -50%); max-inline-size: 9rem; min-block-size: 0; padding: 0 .375rem;
-                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: var(--radius);
-                    background: var(--color-bg-alt); color: var(--color-text-secondary); font-size: var(--text-note); font-weight: 500;
-                    line-height: 1.25rem; cursor: pointer; }
+    .gc-wire--pending { stroke: var(--color-accent); stroke-dasharray: 6 4; }
+    .gc-wire-name { position: absolute; transform: translate(-50%, -50%); max-inline-size: 9rem; min-block-size: 0; padding: 0 .375rem; overflow: hidden; border: 0; border-radius: var(--radius); background: var(--color-bg); color: var(--color-text-secondary); font-size: var(--text-note); font-weight: 500; line-height: 1.25rem; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
     :host-context([dir=rtl]) .gc-wire-name { transform: translate(50%, -50%); }
     .gc-wire-name:hover, .gc-wire-name--selected { background: var(--color-accent-soft); color: var(--color-accent); }
-    .gc-card { position: absolute; box-sizing: border-box; border: 1px solid var(--color-border); border-radius: var(--radius);
-               background: var(--color-bg); box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text-secondary) 15%, transparent); }
-    .gc-card--selected { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-accent-soft); }
-    .gc-card[data-marks~="problem"], .gc-card[data-marks~="failed"] { border-color: var(--color-danger); border-width: 2px; }
-    .gc-card[data-marks~="ran"] { border-color: var(--color-success); border-width: 2px; }
-    .gc-card[data-marks~="active"] { border-color: var(--color-warning); border-width: 2px; }
-    .gc-card[data-marks~="initial"] { border-color: var(--color-primary); border-width: 2px; }
-    .gc-card[data-marks~="skipped"] { opacity: .55; }
-    .gc-card[data-marks~="uncovered"] { background: repeating-linear-gradient(45deg, var(--color-bg), var(--color-bg) 6px,
-                                        var(--color-warning-soft) 6px, var(--color-warning-soft) 12px); }
-    .gc-mark { font-size: var(--text-note); font-weight: 700; inline-size: 1rem; text-align: center; flex: none; }
+    .gc-card { position: absolute; box-sizing: border-box; border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text-secondary) 15%, transparent); }
+    .gc-card--selected { border-color: var(--color-accent); box-shadow: 0 0 0 3px var(--color-accent-soft); }
+    .gc-card[data-marks~='problem'], .gc-card[data-marks~='failed'] { border-color: var(--color-danger); border-width: 2px; }
+    .gc-card[data-marks~='ran'] { border-color: var(--color-success); border-width: 2px; }
+    .gc-card[data-marks~='active'] { border-color: var(--color-warning); border-width: 2px; }
+    .gc-card[data-marks~='initial'] { border-color: var(--color-accent); border-width: 2px; }
+    .gc-card[data-marks~='skipped'] { opacity: .55; }
+    .gc-card[data-marks~='uncovered'] { background: repeating-linear-gradient(45deg, var(--color-surface), var(--color-surface) 6px, var(--color-warning-soft) 6px, var(--color-warning-soft) 12px); }
+    .gc-mark { flex: none; inline-size: 1rem; font-size: var(--text-note); font-weight: 700; text-align: center; }
     .gc-mark--problem, .gc-mark--failed { color: var(--color-danger); }
     .gc-mark--ran { color: var(--color-success); }
     .gc-mark--uncovered, .gc-mark--skipped { color: var(--color-text-secondary); }
     .gc-mark--active { color: var(--color-warning); }
-    .gc-mark--initial { color: var(--color-primary); }
-    .gc-card-head { display: flex; align-items: center; gap: .375rem; block-size: 32px; padding-inline: .5rem;
-                    border-block-end: 1px solid var(--color-border); cursor: grab; touch-action: none; }
-    .gc-type { font-weight: 600; font-size: var(--text-label); }
-    .gc-id { font-family: ui-monospace, monospace; font-size: var(--text-note); color: var(--color-text-secondary);
-             overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .gc-open { margin-inline-start: auto; border: none; background: none; cursor: pointer; }
-    .gc-ports { display: grid; grid-template-columns: 1fr 1fr; padding-block: 8px; }
-    .gc-in, .gc-out { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: 22px; }
+    .gc-mark--initial { color: var(--color-accent); }
+    .gc-card-head { display: flex; align-items: center; gap: .5rem; box-sizing: border-box; block-size: ${CARD.header}px; padding-inline: .625rem; border-block-end: 1px solid var(--color-border); cursor: grab; touch-action: none; }
+    .gc-card-head > i { flex: none; color: var(--color-accent); font-size: 1.125rem; }
+    .gc-words { display: grid; flex: 1; min-inline-size: 0; }
+    .gc-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gc-words strong { font-size: var(--text-label); font-weight: 600; line-height: 1.125rem; }
+    .gc-words small { color: var(--color-text-secondary); font-size: var(--text-note); line-height: 1rem; }
+    .gc-ports { display: grid; grid-template-columns: 1fr 1fr; padding-block: ${CARD.pad}px; }
+    .gc-ports > ul { display: grid; grid-auto-rows: ${CARD.row}px; min-inline-size: 0; margin: 0; padding: 0; list-style: none; }
+    .gc-ports li { display: grid; min-inline-size: 0; }
     .gc-out { justify-items: end; }
-    .gc-port { display: inline-flex; align-items: center; gap: .25rem; border: none; background: none; padding: 0;
-               font-size: var(--text-note); cursor: crosshair; color: inherit; }
-    .gc-port--in { margin-inline-start: -5px; }
-    .gc-port--out { margin-inline-end: -5px; }
-    .gc-dot { inline-size: 10px; block-size: 10px; border-radius: 50%; border: 2px solid var(--color-text-secondary);
-              background: var(--color-bg); box-sizing: border-box; }
-    .gc-ptype { font-family: ui-monospace, monospace; font-size: var(--text-note); color: var(--color-text-secondary); }
+    .gc-port { display: inline-flex; align-items: center; gap: .375rem; min-inline-size: 1.75rem; min-block-size: 0; padding: 0; border: 0; background: none; color: var(--color-text-secondary); font-size: var(--text-note); font-weight: 400; white-space: nowrap; cursor: crosshair; }
+    .gc-port:disabled { cursor: default; opacity: 1; }
+    .gc-port--in { justify-self: start; margin-inline-start: -7px; }
+    .gc-port--out { justify-content: flex-end; margin-inline-end: -7px; }
+    .gc-dot { box-sizing: border-box; flex: none; inline-size: 12px; block-size: 12px; border: 2px solid var(--color-text-secondary); border-radius: 50%; background: var(--color-surface); }
+    .gc-port[data-port='on_error'] .gc-dot { border-color: var(--color-danger); }
+    .gc-port:hover:not(:disabled) .gc-dot { border-color: var(--color-accent); background: var(--color-accent-soft); }
     .gc-port--ok .gc-dot { border-color: var(--color-success); background: var(--color-success-soft); }
     .gc-port--no { opacity: .45; }
-    .gc-port--armed .gc-dot { border-color: var(--color-primary); background: var(--color-primary); }
-    .gc-group { position: absolute; box-sizing: border-box; border: 1px dashed var(--color-text-secondary);
-                border-radius: var(--radius-card); background: color-mix(in srgb, var(--color-primary) 4%, transparent); }
-    .gc-group--selected { border-style: solid; border-color: var(--color-primary); }
-    .gc-group-label { position: absolute; inset-block-start: 2px; inset-inline-start: .5rem; border: none; background: none;
-                      font-size: var(--text-note); font-weight: 600; cursor: pointer; color: inherit; }
-    .gc-note { position: absolute; inline-size: 12rem; min-block-size: 4rem; resize: both; border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
-               background: var(--color-warning-soft); border-radius: var(--radius); padding: .375rem; font: inherit; font-size: var(--text-label); }
-    .gc-group-edit { display: flex; gap: .5rem; align-items: center; }
+    .gc-port--armed .gc-dot { border-color: var(--color-accent); background: var(--color-accent); }
+    .gc-group { position: absolute; box-sizing: border-box; border: 1px dashed var(--color-text-secondary); border-radius: var(--radius-card); background: color-mix(in srgb, var(--color-accent) 4%, transparent); }
+    .gc-group--selected { border-style: solid; border-color: var(--color-accent); }
+    .gc-group-label { position: absolute; inset-block-start: 2px; inset-inline-start: .5rem; min-block-size: 0; padding: 0; border: 0; background: none; color: inherit; font-size: var(--text-note); font-weight: 600; cursor: grab; touch-action: none; }
+    .gc-note { position: absolute; box-sizing: border-box; inline-size: ${NOTE.width}px; padding: .25rem .5rem .5rem; border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent); border-radius: var(--radius); background: var(--color-warning-soft); }
+    .gc-note-head { display: flex; align-items: center; justify-content: space-between; color: var(--color-text-secondary); cursor: grab; touch-action: none; }
+    .gc-note textarea { display: block; box-sizing: border-box; inline-size: 100%; min-block-size: 3rem; padding: 0; border: 0; background: none; color: var(--color-text-primary); font-size: var(--text-label); field-sizing: content; resize: none; }
   `],
 })
 export class GraphCanvasComponent {
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly injector = inject(Injector);
+  private readonly surface = viewChild.required<ElementRef<HTMLElement>>('surface');
+  private readonly plane = viewChild.required<ElementRef<HTMLElement>>('plane');
+
   /** The graph to edit. */
   readonly doc = input.required<GraphDoc>();
-  /** The node types and their typed ports. */
+  /** The node types and their ways in and out. */
   readonly kinds = input.required<readonly GraphNodeKind[]>();
-  /** The designer's rendering of a node's header detail, given `$implicit` (the node). */
-  readonly nodeTemplate = input<TemplateRef<unknown> | null>(null);
+  /** What a card says; without it, what its type is called. */
+  readonly wordsOf = input<(node: GraphDocNode) => NodeWords>();
   /** Node types that stand for another flow; they get an open button. */
-  readonly subflowTypes = input<readonly string[]>(['sub_workflow']);
+  readonly subflowTypes = input<readonly string[]>(['sub_workflow', 'for_each']);
   /** View only: no moves, connections or edits. */
   readonly readonly = input(false);
+  /** Undo and redo stand in the frame around it. */
+  readonly framed = input(false, { transform: booleanAttribute });
   /** Marks on node cards, by node id. */
   readonly nodeMarks = input<Readonly<Record<string, readonly GraphNodeMark[]>>>({});
   /** The edges to light (`edgeKey`), a simulated path. */
   readonly litEdges = input<readonly string[]>([]);
-  /** What a wire is called, by its `edgeKey`. */
+  /** What a line is called, by its `edgeKey`. */
   readonly edgeNames = input<Readonly<Record<string, string>>>({});
   /** Connections may go back to an earlier node (a state model). */
   readonly allowCycles = input(false);
-  /** Only connections are edited: no adding or removing nodes, groups or notes, no save. */
+  /** Only connections are edited: no adding or removing nodes, groups or notes. */
   readonly edgesOnly = input(false);
 
-  /** Save: the commands since the last save. */
-  readonly save = output<EditCommand[]>();
   /** The graph after every change. */
   readonly changed = output<GraphDoc>();
   /** The selected node, `null` when none. */
   readonly nodeSelected = output<string | null>();
   /** A sub-flow node's open button. */
   readonly openSubflow = output<GraphDocNode>();
-  /** The name of a wire was pressed: its `edgeKey`. */
+  /** The name of a line was pressed: its `edgeKey`. */
   readonly edgeOpened = output<string>();
 
-  readonly cardWidth = CARD.width;
+  protected readonly cardWidth = CARD.width;
+  protected readonly symbols = SYMBOLS;
+  protected readonly smallest = ZOOMS[0];
+  protected readonly largest = ZOOMS[ZOOMS.length - 1];
+
   readonly stack = signal(new CommandStack<GraphDoc>({ nodes: [], edges: [] }));
   readonly selectedNodes = signal<string[]>([]);
   readonly selectedEdge = signal<number | null>(null);
   readonly selectedGroup = signal<string | null>(null);
   readonly pending = signal<Pending | null>(null);
   readonly refusal = signal<Refusal | null>(null);
-  readonly drag = signal<Drag | null>(null);
+  readonly zoom = signal<number>(1);
+  private readonly drag = signal<Drag | null>(null);
+  protected readonly pan = signal<Pan | null>(null);
+  /** The background was dragged; the click that ends it chooses nothing. */
+  private panned = false;
+  /** The new step that is being dragged here, and the line it is held over. */
+  private readonly dragged = signal<CanvasNode | null>(null);
+  protected readonly lineOver = signal<number | null>(null);
 
   private readonly kindMap = computed(() => new Map(this.kinds().map(k => [k.type, k])));
 
-  readonly cards = computed(() => {
-    const d = this.drag();
-    return this.stack().doc().nodes.map(node => {
+  protected readonly cards = computed(() => {
+    const drag = this.drag();
+    return this.stack().doc().nodes.map((node, index) => {
       const kind = this.kindMap().get(node.type);
-      const moving = d && d.id === node.id;
+      const moving = drag?.list === 'nodes' && drag.indexes.includes(index) ? drag : null;
+      const words = this.wordsOf()?.(node) ?? { name: kind?.label ?? node.type };
+      const marks = this.nodeMarks()[node.id] ?? [];
       return {
-        node, kind,
-        x: node.ports.x + (moving ? d.dx : 0),
-        y: node.ports.y + (moving ? d.dy : 0),
+        node, index, kind, words, marks,
+        outputs: outputsOf(kind),
+        // The tones as one attribute (`[data-marks~=…]`), and as words for who does not see them.
+        tones: marks.map(mark => mark.tone).join(' ') || null,
+        label: [words.about ? `${words.name}, ${words.about}` : words.name, ...marks.map(mark => mark.note)].join('. '),
+        x: node.ports.x + (moving?.dx ?? 0), y: node.ports.y + (moving?.dy ?? 0),
         height: cardHeight(kind),
       };
     });
@@ -305,9 +306,9 @@ export class GraphCanvasComponent {
     c.node.id, { ...c.node, ports: { ...c.node.ports, x: c.x, y: c.y } } as GraphDocNode,
   ])));
 
-  readonly wires = computed(() => {
+  protected readonly wires = computed(() => {
     const drawn = this.drawn();
-    return this.stack().doc().edges.flatMap((e: GraphDocEdge, index: number) => {
+    return this.stack().doc().edges.flatMap((e, index) => {
       const a = drawn.get(e.from_node);
       const b = drawn.get(e.to_node);
       if (!a || !b) return [];
@@ -317,35 +318,44 @@ export class GraphCanvasComponent {
     });
   });
   /** The wires that have a name. */
-  readonly namedWires = computed(() => {
+  protected readonly namedWires = computed(() => {
     const names = this.edgeNames();
     return this.wires().flatMap(wire => (names[wire.key] ? [{ ...wire, name: names[wire.key] }] : []));
   });
 
-  readonly pendingWire = computed(() => {
+  protected readonly pendingWire = computed(() => {
     const p = this.pending();
-    if (!p) return null;
-    const a = this.drawn().get(p.from.node);
-    if (!a) return null;
-    return wirePath(portPoint(a, this.kindMap().get(a.type), 'out', p.from.port), { x: p.x, y: p.y });
+    const from = p && this.drawn().get(p.from.node);
+    return from ? wirePath(portPoint(from, this.kindMap().get(from.type), 'out', p.from.port), p) : null;
   });
 
-  readonly notes = computed(() => this.stack().doc().notes ?? []);
+  protected readonly notes = computed(() => {
+    const drag = this.drag();
+    return (this.stack().doc().notes ?? []).map((note, index) => (
+      drag?.list === 'notes' && drag.indexes.includes(index) ? { ...note, x: note.x + drag.dx, y: note.y + drag.dy } : note));
+  });
 
-  readonly groupBoxes = computed(() => {
-    const doc = { ...this.stack().doc(), nodes: [...this.drawn().values()] };
+  protected readonly groupBoxes = computed(() => {
+    const nodes = [...this.drawn().values()];
+    const doc = { ...this.stack().doc(), nodes };
     return (doc.groups ?? []).flatMap(group => {
       const box = groupBox(doc, this.kinds(), group);
-      return box ? [{ group, box }] : [];
+      return box ? [{ group, box, members: nodes.flatMap((node, index) => (group.nodes.includes(node.id) ? [index] : [])) }] : [];
     });
   });
 
-  readonly extent = computed(() => {
-    const cards = this.cards();
-    const notes = this.notes();
-    const width = Math.max(800, ...cards.map(c => c.x + CARD.width + 80), ...notes.map(n => n.x + 260));
-    const height = Math.max(480, ...cards.map(c => c.y + c.height + 80), ...notes.map(n => n.y + 160));
-    return { width, height };
+  /** What there is to see, with some room around it. */
+  private readonly content = computed(() => ({
+    width: Math.max(0, ...this.cards().map(c => c.x + CARD.width), ...this.notes().map(n => n.x + NOTE.width)) + 80,
+    height: Math.max(0, ...this.cards().map(c => c.y + c.height), ...this.notes().map(n => n.y + NOTE.height)) + 80,
+  }));
+  protected readonly extent = computed(() => ({ width: Math.max(800, this.content().width), height: Math.max(480, this.content().height) }));
+
+  protected readonly percent = computed(() => this.format.number(this.zoom(), { style: 'percent' }));
+  protected readonly says = computed(() => {
+    const refusal = this.refusal();
+    if (refusal) return refusalText(this.lang, refusal);
+    return this.pending() ? this.lang.translate(this.edgesOnly() ? 'graphCanvas.connecting' : 'graphCanvas.connectingOrNew') : '';
   });
 
   constructor() {
@@ -365,54 +375,15 @@ export class GraphCanvasComponent {
     return typeof document !== 'undefined' && document.documentElement.dir === 'rtl';
   }
 
-  outputs(kind: GraphNodeKind | undefined) {
-    return outputsOf(kind);
-  }
-
-  marksOf(id: string): readonly GraphNodeMark[] {
-    return this.nodeMarks()[id] ?? [];
-  }
-
-  /** The tones as one attribute (`[data-marks~=…]`), null when none. */
-  tonesOf(id: string): string | null {
-    return this.marksOf(id).map(m => m.tone).join(' ') || null;
-  }
-
-  /** A card's accessible name: its label and what its marks say. */
-  cardLabel(label: string, id: string): string {
-    return [label, ...this.marksOf(id).map(m => m.note)].join('. ');
-  }
-
-  /** A mark is never colour alone. */
-  symbol(tone: GraphNodeMark['tone']): string {
-    return { problem: '!', ran: '✓', active: '…', failed: '✕', skipped: '–', uncovered: '○', initial: '▸' }[tone];
-  }
-
   private connectionCheck(from: PortRef, to: PortRef): Refusal | null {
     return checkConnection(this.stack().doc(), this.kinds(), from, to, { allowCycles: this.allowCycles() });
   }
 
-  /** Applies one command and reports the change. */
-  exec(command: EditCommand): boolean {
-    if (this.readonly() || !this.stack().exec(command)) return false;
+  /** Applies one change, or several that are taken back together, and reports it. While a value is `typing`, each letter replaces the one step. */
+  exec(change: EditCommand | readonly EditCommand[], typing = false): boolean {
+    if (this.readonly() || !this.stack().exec(change, typing)) return false;
     this.changed.emit(this.stack().doc());
     return true;
-  }
-
-  /** Applies commands in order, stopping at the first that does not apply. */
-  execAll(commands: readonly EditCommand[]): boolean {
-    for (const c of commands) if (!this.exec(c)) return false;
-    return true;
-  }
-
-  /** Adds a node of `type` at (`x`, `y`); answers its id. */
-  addNode(type: string, x: number, y: number, config: Record<string, unknown> = {}): string | null {
-    const doc = this.stack().doc();
-    const id = freshId(doc, `${type}_`);
-    const ok = this.exec({ op: 'add', path: '/nodes/-', value: { id, type, config, ports: { x, y } } });
-    if (!ok) return null;
-    this.selectNode(id);
-    return id;
   }
 
   undo(): void {
@@ -423,212 +394,316 @@ export class GraphCanvasComponent {
     if (!this.readonly() && this.stack().redo()) this.afterHistory();
   }
 
-  emitSave(): void {
-    this.save.emit(this.stack().takeUnsaved());
-  }
+  // ── Choosing ──────────────────────────────────────────────────────────────
 
   selectNode(id: string, event?: MouseEvent): void {
     event?.stopPropagation();
     const add = !!event && (event.ctrlKey || event.metaKey);
-    this.selectedNodes.update(s => (add ? (s.includes(id) ? s.filter(n => n !== id) : [...s, id]) : [id]));
-    this.selectedEdge.set(null);
-    this.selectedGroup.set(null);
-    this.nodeSelected.emit(this.selectedNodes().at(-1) ?? null);
+    this.choose(add ? (this.selectedNodes().includes(id) ? this.selectedNodes().filter(n => n !== id) : [...this.selectedNodes(), id]) : [id]);
+  }
+
+  /** Chooses a node and brings it into view. */
+  reveal(id: string): void {
+    this.selectNode(id);
+    afterNextRender(() => this.plane().nativeElement.querySelector(`[data-node=${JSON.stringify(id)}]`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }), { injector: this.injector });
   }
 
   selectEdge(index: number, event: Event): void {
     event.stopPropagation();
-    this.selectedEdge.set(index);
-    this.selectedNodes.set([]);
-    this.selectedGroup.set(null);
-    this.nodeSelected.emit(null);
+    this.choose([], index);
   }
 
-  openEdge(index: number, key: string, event: Event): void {
+  protected openEdge(index: number, key: string, event: Event): void {
     this.selectEdge(index, event);
     this.edgeOpened.emit(key);
   }
 
-  selectGroup(id: string, event: Event): void {
+  protected selectGroup(id: string, event: Event): void {
     event.stopPropagation();
-    this.selectedGroup.set(id);
-    this.selectedEdge.set(null);
+    this.choose([], null, id);
   }
 
-  onBackground(event: MouseEvent): void {
-    if (event.target !== event.currentTarget && !(event.target as Element).classList?.contains('gc-plane')) return;
-    this.clearSelection();
-  }
-
-  private clearSelection(): void {
-    this.selectedNodes.set([]);
-    this.selectedEdge.set(null);
-    this.selectedGroup.set(null);
+  /** Nothing is chosen any more, and a line that is being pulled is dropped. */
+  clear(): void {
     this.pending.set(null);
+    this.choose([]);
+  }
+
+  private choose(nodes: string[], edge: number | null = null, group: string | null = null): void {
     this.refusal.set(null);
-    this.nodeSelected.emit(null);
+    this.selectedNodes.set(nodes);
+    this.selectedEdge.set(edge);
+    this.selectedGroup.set(group);
+    this.nodeSelected.emit(nodes.at(-1) ?? null);
   }
 
-  // ── Moving ────────────────────────────────────────────────────────────────
-
-  startDrag(event: PointerEvent, id: string): void {
-    if (this.readonly() || event.button !== 0) return;
-    const index = this.stack().doc().nodes.findIndex(n => n.id === id);
-    if (index < 0) return;
-    this.drag.set({ id, index, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0 });
+  protected onBackground(event: MouseEvent): void {
+    if (!this.panned && this.isBackground(event)) this.clear();
+    this.panned = false;
   }
 
-  onPointerMove(event: PointerEvent): void {
-    const d = this.drag();
-    if (d) {
-      const sx = (event.clientX - d.startX) * (this.rtl() ? -1 : 1);
-      this.drag.set({ ...d, dx: sx, dy: event.clientY - d.startY });
+  private isBackground(event: Event): boolean {
+    return event.target === event.currentTarget || event.target === this.plane().nativeElement;
+  }
+
+  /** Takes away what is chosen: a line, or nodes with their lines; a node that stood between two others leaves these connected. */
+  removeChosen(): void {
+    const edge = this.selectedEdge();
+    const nodes = this.selectedNodes();
+    const commands: EditCommand[] = edge !== null ? [{ op: 'remove', path: `/edges/${edge}` }]
+      : this.edgesOnly() ? [] : removeNodesCommands(this.stack().doc(), this.kinds(), nodes);
+    if (commands.length && this.exec(commands)) this.clear();
+  }
+
+  // ── New steps ─────────────────────────────────────────────────────────────
+
+  /**
+   * Puts a new step (`type`, `config`) where it belongs: behind the way out
+   * that is pressed, into the chosen line, after the chosen step, else below
+   * the others. `false` when it cannot go there; `refusal` says why.
+   */
+  insert(part: CanvasNode): boolean {
+    const [pressed, line, node] = [this.pending(), this.selectedEdge(), this.selectedNodes().at(-1)];
+    return this.put(part, pressed ? { after: pressed.from } : line !== null ? { line } : node ? { node } : null);
+  }
+
+  private put(part: CanvasNode, at: InsertAt): boolean {
+    if (this.readonly() || this.edgesOnly()) return false;
+    const doc = this.stack().doc();
+    const type = String(part['type']);
+    const id = freshId(doc, `${type}_`);
+    const { commands, refusal } = insertCommands(doc, this.kinds(), { id, type, config: { ...(part['config'] as Record<string, unknown> | undefined) } }, at);
+    const done = commands.length > 0 && this.exec(commands);
+    if (done) {
+      this.pending.set(null);
+      this.reveal(id);
+    }
+    this.refusal.set(refusal);
+    return done;
+  }
+
+  dragNew(part: CanvasNode, event?: DragEvent): void {
+    // Firefox starts no drag without data.
+    event?.dataTransfer?.setData('text/plain', this.kindMap().get(String(part['type']))?.label ?? '');
+    this.dragged.set(part);
+  }
+
+  dragEnd(): void {
+    this.dragged.set(null);
+    this.lineOver.set(null);
+  }
+
+  protected onDragOver(event: DragEvent): void {
+    if (!this.dragged() || this.readonly()) return;
+    event.preventDefault();
+    const line = (event.target as Element).getAttribute('data-line');
+    this.lineOver.set(line === null ? null : Number(line));
+  }
+
+  protected onDrop(event: DragEvent): void {
+    const [part, line] = [this.dragged(), this.lineOver()];
+    if (!part) return;
+    event.preventDefault();
+    const at = this.placeOf(event);
+    this.dragEnd();
+    this.put(part, line !== null ? { line } : { place: { x: at.x - CARD.width / 2, y: at.y - CARD.header / 2 } });
+  }
+
+  /** Where the pointer is on the drawing. */
+  private placeOf(event: MouseEvent): Point {
+    const rect = this.plane().nativeElement.getBoundingClientRect();
+    return { x: (this.rtl() ? rect.right - event.clientX : event.clientX - rect.left) / this.zoom(), y: (event.clientY - rect.top) / this.zoom() };
+  }
+
+  // ── Moving and looking around ─────────────────────────────────────────────
+
+  /** A card moves with the others that are chosen when it is one of them. */
+  protected chosenWith(index: number): number[] {
+    const nodes = this.stack().doc().nodes;
+    const chosen = this.selectedNodes();
+    return chosen.includes(nodes[index].id) ? nodes.flatMap((node, at) => (chosen.includes(node.id) ? [at] : [])) : [index];
+  }
+
+  protected startDrag(event: PointerEvent, list: Drag['list'], indexes: readonly number[]): void {
+    const [from, handle] = [event.target as Element, event.currentTarget as Element];
+    if (this.readonly() || event.button !== 0 || (from !== handle && from.closest('button'))) return;
+    event.stopPropagation();
+    handle.setPointerCapture?.(event.pointerId);
+    this.drag.set({ list, indexes, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0 });
+  }
+
+  protected startPan(event: PointerEvent): void {
+    this.panned = false;
+    // A finger scrolls by itself.
+    if (event.button !== 0 || event.pointerType !== 'mouse' || !this.isBackground(event)) return;
+    const { nativeElement: box } = this.surface();
+    this.pan.set({ x: event.clientX, y: event.clientY, left: box.scrollLeft, top: box.scrollTop });
+  }
+
+  protected onPointerMove(event: PointerEvent): void {
+    const drag = this.drag();
+    if (drag) {
+      this.drag.set({ ...drag, dx: (event.clientX - drag.startX) * (this.rtl() ? -1 : 1) / this.zoom(), dy: (event.clientY - drag.startY) / this.zoom() });
       return;
     }
-    const p = this.pending();
-    if (p) {
-      const plane = (event.currentTarget as HTMLElement).firstElementChild as HTMLElement | null;
-      const rect = plane?.getBoundingClientRect();
-      if (!rect) return;
-      const x = this.rtl() ? rect.right - event.clientX : event.clientX - rect.left;
-      this.pending.set({ ...p, x, y: event.clientY - rect.top });
+    const pending = this.pending();
+    if (pending) {
+      this.pending.set({ ...pending, ...this.placeOf(event) });
+      return;
     }
+    const pan = this.pan();
+    if (!pan) return;
+    // The button was let go somewhere else.
+    if (!event.buttons) { this.pan.set(null); return; }
+    const [across, down] = [event.clientX - pan.x, event.clientY - pan.y];
+    if (Math.abs(across) + Math.abs(down) > 3) this.panned = true;
+    this.surface().nativeElement.scrollTo?.({ left: pan.left - across, top: pan.top - down });
   }
 
-  onPointerUp(): void {
-    const d = this.drag();
-    if (!d) return;
+  protected onPointerUp(): void {
+    this.pan.set(null);
+    const drag = this.drag();
+    if (!drag) return;
     this.drag.set(null);
-    if (d.dx === 0 && d.dy === 0) return;
+    this.move(drag.list, drag.indexes, drag.dx, drag.dy);
+  }
+
+  private move(list: Drag['list'], indexes: readonly number[], dx: number, dy: number): void {
     const doc = this.stack().doc();
-    const node = doc.nodes[d.index];
-    this.exec(moveNodeCommand(doc, d.index, node.ports.x + d.dx, node.ports.y + d.dy));
+    const commands = indexes.flatMap((index): EditCommand[] => {
+      const at = list === 'nodes' ? doc.nodes[index].ports : (doc.notes ?? [])[index];
+      const to = { x: onGrid(at.x + dx), y: onGrid(at.y + dy) };
+      if (to.x === at.x && to.y === at.y) return [];
+      return [list === 'nodes' ? moveNodeCommand(doc, index, to.x, to.y) : { op: 'set', path: `/notes/${index}`, value: { ...at, ...to } }];
+    });
+    if (commands.length) this.exec(commands);
+  }
+
+  protected resize(by: -1 | 1): void {
+    const next = by > 0 ? ZOOMS.find(size => size > this.zoom()) : ZOOMS.filter(size => size < this.zoom()).at(-1);
+    if (next) this.zoom.set(next);
+  }
+
+  /** As small as it takes to see everything at once, but no smaller than can be read at all. */
+  protected showAll(): void {
+    const { nativeElement: box } = this.surface();
+    const { width, height } = this.content();
+    this.zoom.set(Math.max(ZOOMS[0], Math.min(1, box.clientWidth / width, box.clientHeight / height)) || 1);
+    box.scrollTo?.({ left: 0, top: 0 });
   }
 
   // ── Connecting ────────────────────────────────────────────────────────────
 
-  isArmed(node: string, port: string): boolean {
+  protected isArmed(node: string, port: string): boolean {
     const p = this.pending();
     return !!p && p.from.node === node && p.from.port === port;
   }
 
-  arm(node: string, port: string, event: PointerEvent): void {
+  protected arm(node: string, port: string, event: Event): void {
     event.stopPropagation();
-    if (this.readonly()) return;
-    const n = this.drawn().get(node);
-    if (!n) return;
-    const at = portPoint(n, this.kindMap().get(n.type), 'out', port);
-    this.pending.set({ from: { node, port }, x: at.x, y: at.y });
+    const from = this.drawn().get(node);
+    if (this.readonly() || !from) return;
+    this.pending.set({ from: { node, port }, ...portPoint(from, this.kindMap().get(from.type), 'out', port) });
     this.refusal.set(null);
   }
 
   /** Click (or Enter) on an output: arm it, or disarm it when it is armed. */
-  toggleArm(node: string, port: string, event: MouseEvent): void {
+  protected toggleArm(node: string, port: string, event: MouseEvent): void {
     event.stopPropagation();
-    if (this.readonly()) return;
     // A pointer press already armed it; a click without one (keyboard) arms here.
-    if (event.detail === 0) {
-      if (this.isArmed(node, port)) this.pending.set(null);
-      else this.arm(node, port, event as unknown as PointerEvent);
-    }
+    if (event.detail !== 0) return;
+    if (this.isArmed(node, port)) this.pending.set(null);
+    else this.arm(node, port, event);
   }
 
   /** Whether the pending connection may end on this input. */
-  accepts(node: string, port: string): boolean {
+  protected accepts(node: string, port: string): boolean {
     const p = this.pending();
     return !!p && this.connectionCheck(p.from, { node, port }) === null;
   }
 
-  hoverInput(node: string, port: string): void {
+  protected hoverInput(node: string, port: string): void {
     const p = this.pending();
-    if (!p) return;
-    this.refusal.set(this.connectionCheck(p.from, { node, port }));
+    if (p) this.refusal.set(this.connectionCheck(p.from, { node, port }));
+  }
+
+  /** The reason of a line that was let go here stays to be read. */
+  protected leaveInput(): void {
+    if (this.pending()) this.refusal.set(null);
   }
 
   /** Ends the pending connection on an input: made, or refused with the reason. */
-  finishAt(node: string, port: string, event: Event): void {
+  protected finishAt(node: string, port: string, event: Event): void {
     event.stopPropagation();
     const p = this.pending();
     if (!p) return;
     const refusal = this.connectionCheck(p.from, { node, port });
     this.pending.set(null);
-    if (refusal) {
-      this.refusal.set(refusal);
-      return;
-    }
-    this.refusal.set(null);
-    this.exec(connectCommand(p.from, { node, port }));
+    this.refusal.set(refusal);
+    if (!refusal) this.exec(connectCommand(p.from, { node, port }));
   }
 
   // ── Groups and notes ──────────────────────────────────────────────────────
 
-  groupIndex(id: string): number {
-    return (this.stack().doc().groups ?? []).findIndex(g => g.id === id) + 1;
-  }
-
-  groupLabel(index: number): string {
-    return this.stack().doc().groups?.[index]?.label ?? '';
-  }
-
-  groupSelection(): void {
+  protected groupSelection(): void {
     const nodes = this.selectedNodes();
     if (!nodes.length) return;
     const doc = this.stack().doc();
     const id = freshId(doc, 'group_');
-    const count = (doc.groups ?? []).length + 1;
-    if (!this.execAll([...ensureLists(doc), { op: 'add', path: '/groups/-', value: { id, label: `${count}`, nodes: [...nodes] } }])) return;
-    this.selectedGroup.set(id);
+    const label = this.lang.translate('graphCanvas.groupN', { n: this.format.number((doc.groups ?? []).length + 1) });
+    if (this.exec([...ensureLists(doc), { op: 'add', path: '/groups/-', value: { id, label, nodes: [...nodes] } }])) this.choose([], null, id);
   }
 
-  renameGroup(index: number, event: Event): void {
-    const label = (event.target as HTMLInputElement).value.trim();
-    if (label) this.exec({ op: 'set', path: `/groups/${index}/label`, value: label });
+  /** The group that is chosen. */
+  readonly group = computed(() => (this.stack().doc().groups ?? []).find(group => group.id === this.selectedGroup()) ?? null);
+
+  renameGroup(label: string, typing = false): void {
+    this.exec({ op: 'set', path: `/groups/${this.groupIndex()}/label`, value: label }, typing);
   }
 
-  ungroup(index: number): void {
-    if (this.exec({ op: 'remove', path: `/groups/${index}` })) this.selectedGroup.set(null);
+  /** Takes the frame away; its steps stay. */
+  ungroup(): void {
+    if (this.exec({ op: 'remove', path: `/groups/${this.groupIndex()}` })) this.clear();
   }
 
-  addNote(): void {
+  private groupIndex(): number {
+    return (this.stack().doc().groups ?? []).findIndex(group => group.id === this.selectedGroup());
+  }
+
+  protected addNote(): void {
     const doc = this.stack().doc();
+    const y = Math.max(16, ...this.cards().map(c => c.y + c.height + 24), ...this.notes().map(n => n.y + NOTE.height + 8));
     const id = freshId(doc, 'note_');
-    const y = Math.max(16, ...this.cards().map(c => c.y + c.height + 24), ...this.notes().map(n => n.y + 96));
-    this.execAll([...ensureLists(doc), { op: 'add', path: '/notes/-', value: { id, text: '', x: 16, y } }]);
+    if (!this.exec([...ensureLists(doc), { op: 'add', path: '/notes/-', value: { id, text: '', x: 16, y: onGrid(y) } }])) return;
+    afterNextRender(() => [...this.plane().nativeElement.querySelectorAll<HTMLElement>('.gc-note textarea')].at(-1)?.focus(), { injector: this.injector });
   }
 
-  setNote(index: number, event: Event): void {
+  protected setNote(index: number, event: Event): void {
     this.exec({ op: 'set', path: `/notes/${index}/text`, value: (event.target as HTMLTextAreaElement).value });
   }
 
-  openSub(node: GraphDocNode, event: Event): void {
+  protected removeNote(index: number): void {
+    this.exec({ op: 'remove', path: `/notes/${index}` });
+  }
+
+  protected openSub(node: GraphDocNode, event: Event): void {
     event.stopPropagation();
     this.openSubflow.emit(node);
   }
 
   // ── Keyboard ──────────────────────────────────────────────────────────────
 
-  onKey(event: KeyboardEvent): void {
+  protected onKey(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key;
     if (mod && key.toLowerCase() === 'z' && !event.shiftKey) { event.preventDefault(); this.undo(); return; }
     if (mod && (key.toLowerCase() === 'y' || (key.toLowerCase() === 'z' && event.shiftKey))) { event.preventDefault(); this.redo(); return; }
-    if (key === 'Escape') { this.clearSelection(); return; }
+    if (key === 'Escape') { this.clear(); return; }
     if (key === 'Delete' || key === 'Backspace') {
-      const edge = this.selectedEdge();
-      if (edge !== null) {
-        event.preventDefault();
-        if (this.exec({ op: 'remove', path: `/edges/${edge}` })) this.selectedEdge.set(null);
-        return;
-      }
-      const nodes = this.selectedNodes();
-      if (nodes.length && !this.edgesOnly()) {
-        event.preventDefault();
-        for (const id of nodes) this.execAll(removeNodeCommands(this.stack().doc(), id));
-        this.selectedNodes.set([]);
-        this.nodeSelected.emit(null);
-      }
+      event.preventDefault();
+      this.removeChosen();
       return;
     }
     const step = event.altKey ? 64 : 8;
@@ -636,23 +711,18 @@ export class GraphCanvasComponent {
       ArrowUp: [0, -step], ArrowDown: [0, step],
       ArrowLeft: [this.rtl() ? step : -step, 0], ArrowRight: [this.rtl() ? -step : step, 0],
     };
-    const delta = moves[key];
-    const focus = this.selectedNodes().at(-1);
-    if (delta && focus) {
-      event.preventDefault();
-      const doc = this.stack().doc();
-      const index = doc.nodes.findIndex(n => n.id === focus);
-      if (index < 0) return;
-      const node = doc.nodes[index];
-      this.exec(moveNodeCommand(doc, index, node.ports.x + delta[0], node.ports.y + delta[1]));
-    }
+    const chosen = this.selectedNodes().at(-1);
+    if (!moves[key] || !chosen) return;
+    event.preventDefault();
+    this.move('nodes', this.chosenWith(this.stack().doc().nodes.findIndex(node => node.id === chosen)), ...moves[key]);
   }
 
   private afterHistory(): void {
     const doc = this.stack().doc();
     const ids = new Set(doc.nodes.map(n => n.id));
-    this.selectedNodes.update(s => s.filter(id => ids.has(id)));
-    if ((this.selectedEdge() ?? -1) >= doc.edges.length) this.selectedEdge.set(null);
+    if (this.selectedNodes().some(id => !ids.has(id))) this.choose(this.selectedNodes().filter(id => ids.has(id)));
+    // The lines are counted anew.
+    this.selectedEdge.set(null);
     this.changed.emit(doc);
   }
 }

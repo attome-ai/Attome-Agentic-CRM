@@ -71,7 +71,7 @@
                       <xrm-type-picker required inputId="page-type" testId="page-type" [value]="text('entity') || null" (valueChange)="setType($event)" /></div>
                     @if (text('entity'); as type) {
                       <div class="field"><label for="page-fields">{{ 'webPages.field.fields' | translate }}</label>
-                        <xrm-fields-picker inputId="page-fields" testId="page-fields" [entity]="type" [names]="formFields()" (namesChange)="set('fields', $event)" /></div>
+                        <xrm-fields-picker required inputId="page-fields" testId="page-fields" [entity]="type" [names]="formFields()" (namesChange)="set('fields', $event)" /></div>
                     }
                   }
                 }

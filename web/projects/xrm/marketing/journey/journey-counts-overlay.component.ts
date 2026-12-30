@@ -1,17 +1,27 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { DecimalPipe } from '@angular/common';
-import { LangService, TranslatePipe } from '@attome/base';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { catchError, exhaustMap, of, timer } from 'rxjs';
 
-import { JourneyCounts, JourneyNodeCount, JourneyService } from './journey.service';
+import { type JourneyCounts, type JourneyNodeCount, JourneyService } from './journey.service';
 
-/** A node as the overlay places it: its id and canvas position. */
+/** A step as the drawing places it. */
 export interface OverlayNode {
-  id: string;
-  ports?: { x?: number; y?: number } | null;
+  readonly id: string;
+  readonly ports?: { readonly x?: number; readonly y?: number } | null;
 }
 
 /** How often the counts are read again. */
 export const COUNTS_POLL_MS = 10_000;
+
+/** How far above its step a count stands. */
+const ABOVE = 26;
+/** What is counted at a step; the last two only where there are any. */
+const COUNTED = [
+  { key: 'entered', icon: 'las la-sign-in-alt', always: true },
+  { key: 'waiting', icon: 'las la-hourglass-half', always: true },
+  { key: 'blocked', icon: 'las la-ban', always: false },
+  { key: 'exited', icon: 'las la-sign-out-alt', always: false },
+] as const;
 
 /** The counts of `version`, else of the newest version with any. Pure. */
 export function countsFor(counts: JourneyCounts | null, version: string | null): Map<string, JourneyNodeCount> {
@@ -23,86 +33,66 @@ export function countsFor(counts: JourneyCounts | null, version: string | null):
 }
 
 /**
- * The journey's live counts drawn on the workflow editor's canvas (roadmap
- * E8-T13): above each node, how many people entered, wait there, were
- * blocked and left, read again every ten seconds. It sits in the canvas'
- * own coordinates, so it moves and pans with the graph; numbers stay left
- * to right in Arabic. The node `highlight` names (a replayed person's
- * current step) is outlined.
+ * How many people came to each step of a journey, wait there, were held back
+ * and left, above the steps of its drawing and read again every ten seconds.
+ * It lies in the drawing's own measures, so it moves with it.
  */
 @Component({
   selector: 'xrm-journey-counts-overlay',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, TranslatePipe],
+  imports: [TranslatePipe],
   template: `
-    @for (n of placed(); track n.id) {
-      <div class="jc" [style.left.px]="n.x" [style.top.px]="n.y" [class.jc-on]="n.id === highlight()"
-           [style.transform]="lang.isRtl() ? 'scaleX(-1)' : null"
-           [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" data-testid="jc">
-        <span [title]="'journeyEditor.entered' | translate" dir="ltr">{{ n.count.entered | number }}</span>
-        <span [title]="'journeyEditor.waiting' | translate" dir="ltr" class="jc-wait">{{ n.count.waiting | number }}</span>
-        @if (n.count.blocked > 0) {
-          <span [title]="'journeyEditor.blocked' | translate" dir="ltr" class="jc-block">{{ n.count.blocked | number }}</span>
-        }
-        @if (n.count.exited > 0) {
-          <span [title]="'journeyEditor.left' | translate" dir="ltr" class="jc-left">{{ n.count.exited | number }}</span>
-        }
-      </div>
+    @for (one of placed(); track one.id) {
+      <p class="count" data-testid="journey-count" [attr.data-step]="one.id" [title]="one.words" [style.inset-inline-start.px]="one.x" [style.inset-block-start.px]="one.y">
+        <span class="sr-only">{{ one.words }}</span>
+        @for (part of one.parts; track part.key) { <span aria-hidden="true" [attr.data-count]="part.key"><i [class]="part.icon"></i> {{ part.n }}</span> }
+      </p>
     }
-    @if (failed()) {
-      <p class="jc-failed" role="status">{{ 'journeyEditor.countsFailed' | translate }}</p>
-    }
+    @if (failed()) { <p class="notice" data-tone="warning" role="status">{{ 'journeyEditor.countsFailed' | translate }}</p> }
   `,
-  styles: [`
+  styles: `
     :host { position: absolute; inset: 0; pointer-events: none; }
-    .jc {
-      position: absolute; display: flex; gap: 4px; padding-block: 1px; padding-inline: 6px;
-      border-radius: var(--radius-card); font-size: var(--text-note); background: var(--color-bg-alt);
-      border: 1px solid var(--color-border); color: var(--color-text-primary);
-    }
-    .jc-on { border-color: var(--color-accent); box-shadow: 0 0 0 2px var(--color-accent); }
-    .jc-wait { color: var(--color-accent); }
-    .jc-block { color: var(--color-warning); }
-    .jc-left { color: var(--color-text-secondary); }
-    .jc-failed { position: absolute; inset-block-start: 4px; inset-inline-start: 4px; font-size: var(--text-note); }
-  `],
+    p { position: absolute; margin: 0; }
+    .count { display: flex; gap: .5rem; padding: .0625rem .5rem; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-bg-alt); color: var(--color-text-secondary); font-size: var(--text-note); line-height: 1.125rem; white-space: nowrap; pointer-events: auto; }
+    .count [data-count='waiting'] { color: var(--color-accent); }
+    .count [data-count='blocked'] { color: var(--color-warning); }
+    .notice { inset-block-start: .5rem; inset-inline-start: .5rem; }
+  `,
 })
 export class JourneyCountsOverlayComponent {
-  protected readonly lang = inject(LangService);
+  private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
   private readonly journeys = inject(JourneyService);
 
-  /** The marketing journey record. */
+  /** The journey's record. */
   readonly journeyId = input.required<string>();
-  /** The version on the canvas. */
+  /** The version that is drawn. */
   readonly versionId = input<string | null>(null);
-  /** The canvas' nodes, with their positions. */
+  /** The steps, with their places. */
   readonly nodes = input<readonly OverlayNode[]>([]);
-  /** A node to outline. */
-  readonly highlight = input<string | null>(null);
 
-  readonly counts = signal<JourneyCounts | null>(null);
-  readonly failed = signal(false);
+  private readonly counts = signal<JourneyCounts | null>(null);
+  protected readonly failed = signal(false);
 
-  readonly placed = computed(() => {
-    const byNode = countsFor(this.counts(), this.versionId());
-    return this.nodes().flatMap(n => {
-      const count = byNode.get(n.id);
+  protected readonly placed = computed(() => {
+    const counted = countsFor(this.counts(), this.versionId());
+    return this.nodes().flatMap(({ id, ports }) => {
+      const count = counted.get(id);
       if (!count) return [];
-      return [{ id: n.id, x: n.ports?.x ?? 0, y: Math.max(0, (n.ports?.y ?? 0) - 22), count }];
+      const parts = COUNTED.filter(one => one.always || count[one.key] > 0).map(({ key, icon }) => ({ key, icon, n: this.format.number(count[key]) }));
+      return [{ id, parts, x: ports?.x ?? 0, y: Math.max(0, (ports?.y ?? 0) - ABOVE), words: this.format.list(parts.map(({ key, n }) => this.lang.translate(`journeyEditor.counts.${key}`, { n }))) }];
     });
   });
 
   constructor() {
     effect(onCleanup => {
       const journey = this.journeyId();
-      const load = () => this.journeys.counts(journey).subscribe({
-        next: c => { this.counts.set(c); this.failed.set(false); },
-        error: () => this.failed.set(true),
+      const reading = timer(0, COUNTS_POLL_MS).pipe(exhaustMap(() => this.journeys.counts(journey).pipe(catchError(() => of(null))))).subscribe(counts => {
+        this.failed.set(!counts);
+        if (counts) this.counts.set(counts);
       });
-      load();
-      const timer = setInterval(load, COUNTS_POLL_MS);
-      onCleanup(() => clearInterval(timer));
+      onCleanup(() => reading.unsubscribe());
     });
   }
 }

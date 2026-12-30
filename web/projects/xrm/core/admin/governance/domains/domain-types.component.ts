@@ -42,7 +42,7 @@ import { type DataDomain, type DomainReport, type DomainType, DomainsService } f
     <base-modal side testId="domain-types-form" [open]="adding()" [heading]="'governanceDomains.addTypes' | translate" (closed)="adding.set(false)">
       <form id="domain-types-form" class="field-stack" (submit)="$event.preventDefault(); add()">
         <div class="field"><label for="domain-types">{{ 'governanceDomains.tab.types' | translate }}</label>
-          <xrm-types-picker inputId="domain-types" testId="domain-add-type" [(names)]="types" /></div>
+          <xrm-types-picker required inputId="domain-types" testId="domain-add-type" [(names)]="types" /></div>
         <p class="hint">{{ 'governanceDomains.typesHint' | translate }}</p>
         @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
       </form>

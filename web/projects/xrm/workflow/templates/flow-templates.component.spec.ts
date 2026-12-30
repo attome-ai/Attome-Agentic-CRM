@@ -51,7 +51,7 @@ describe('FlowTemplatesComponent (M6-T4)', () => {
       ['post', 'workflow/definitions', { logicalname: 'orders_over_5_000', name: 'Orders over 5,000' }],
       ['post', 'workflow/definitions/f9/versions', { graph: { nodes: [], edges: [] } }],
     ]);
-    expect(page.navigate).toHaveBeenLastCalledWith(['/xrm/admin/workflow/definitions', 'f9', 'versions', 'v1', 'design']);
+    expect(page.navigate).toHaveBeenLastCalledWith(['/xrm/admin/workflow/definitions', 'f9', 'versions', 'v1']);
   });
 
   // negative: nothing is sent while something is missing.

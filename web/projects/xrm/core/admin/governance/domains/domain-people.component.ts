@@ -38,7 +38,7 @@ interface PersonRow extends DomainRole { key: string }
     <base-modal side testId="domain-people-form" [open]="adding()" [heading]="'governanceDomains.addPeople' | translate" (closed)="adding.set(false)">
       <form id="domain-people-form" class="field-stack" (submit)="$event.preventDefault(); add()">
         <div class="field"><label for="domain-people">{{ 'governanceDomains.tab.people' | translate }}</label>
-          <xrm-people-picker inputId="domain-people" testId="domain-add-person" [(ids)]="people" /></div>
+          <xrm-people-picker required inputId="domain-people" testId="domain-add-person" [(ids)]="people" /></div>
         <fieldset class="choice-cards"><legend>{{ 'governanceDomains.theirPart' | translate }}</legend>
           @for (one of parts; track one) {
             <label [attr.data-part]="one"><input type="radio" name="domain-part" [value]="one" [checked]="part() === one" (change)="part.set(one)" />

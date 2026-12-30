@@ -6,7 +6,7 @@
       @if (one.status === 'running' || one.status === 'waiting') { <button type="button" class="btn" data-act="pause" [disabled]="work.busy()" (click)="act('pause')">{{ 'flowRuns.pause' | translate }}</button> }
       @if (one.status === 'paused') { <button type="button" class="btn btn-primary" data-act="resume" [disabled]="work.busy()" (click)="act('resume')">{{ 'flowRuns.resume' | translate }}</button> }
       <base-menu iconOnly icon="las la-ellipsis-h" buttonClass="icon-btn" [label]="'ui.moreActions' | translate" testId="run-more">
-        <a role="menuitem" data-open-flow [routerLink]="['/xrm/admin/workflow/definitions', one.definition_id, 'versions', one.definition_version_id, 'design']">{{ 'flowRuns.openFlow' | translate }}</a>
+        <a role="menuitem" data-open-flow [routerLink]="['/xrm/admin/workflow/definitions', one.definition_id, 'versions', one.definition_version_id]">{{ 'flowRuns.openFlow' | translate }}</a>
         @if (testable()) { <button type="button" role="menuitem" data-act="test" [disabled]="work.busy()" (click)="keepAsTest()">{{ 'flowRuns.keepAsTest' | translate }}</button> }
         @if (going() || one.status === 'paused') {
           <hr role="separator" />
@@ -51,8 +51,7 @@
             <button type="button" class="btn btn-sm" data-go="now" [disabled]="place() === null" (click)="place.set(null)">{{ 'flowRuns.now' | translate }}</button>
           </div>
         </div>
-        <xrm-graph-canvas [doc]="graph()" [kinds]="kinds()" [readonly]="true" [nodeMarks]="marks()" [litEdges]="path()" [edgeNames]="ways()" [nodeTemplate]="about" (nodeSelected)="step.set($event)" />
-        <ng-template #about let-node><bdi class="muted">{{ words.about(node.config) }}</bdi></ng-template>
+        <xrm-graph-canvas [doc]="graph()" [kinds]="kinds()" [readonly]="true" [nodeMarks]="marks()" [litEdges]="path()" [edgeNames]="ways()" [wordsOf]="words.card" (nodeSelected)="step.set($event)" />
       </section>
     }
 

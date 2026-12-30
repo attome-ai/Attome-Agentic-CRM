@@ -56,7 +56,7 @@ export function adminPage(root: string, answers: Record<string, unknown>, { feat
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]), ...pageProviders(api),
-      { provide: AdminService, useValue: { listEntities: () => of(TYPES) } },
+      { provide: AdminService, useValue: { listEntities: () => of(TYPES), listCalendars: () => of([]), getSidebar: () => of([]) } },
       { provide: FeatureFlagsService, useValue: flags },
       { provide: DialogService, useValue: { confirm } },
       { provide: StepUpService, useValue: { run: stepUp } },

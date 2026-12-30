@@ -51,7 +51,8 @@ export function choosesValue(type: () => unknown) {
  * Find and choose: a field that opens a list and narrows it while a person
  * types. The choices are given whole, or (`remote`) fetched by whoever listens
  * to `searched`. `text` is the chosen value's words when it is not among the
- * choices. With `free`, what was typed counts as a value of its own.
+ * choices. With `free`, what was typed counts as a value of its own, unless it
+ * is what one of the choices is called.
  */
 @Component({
   selector: 'base-combo',
@@ -167,7 +168,9 @@ export class ComboComponent extends ChoosesValue {
   onTyped(text: string): void {
     this.open();
     this.typed.set(text);
-    this.at.set(0);
+    // Where typed text counts, Enter takes a choice only when that is called so.
+    const typed = text.trim().toLocaleLowerCase();
+    this.at.set(this.free() ? this.found().findIndex(o => o.label.toLocaleLowerCase().includes(typed)) : 0);
     if (this.remote()) this.searched.emit(text);
   }
 
@@ -187,7 +190,11 @@ export class ComboComponent extends ChoosesValue {
   leave(): void {
     this.touched();
     const typed = this.typed()?.trim();
-    if (this.free() && typed !== undefined && this.isOpen()) this.take(typed || null);
+    if (this.free() && typed !== undefined && this.isOpen()) {
+      const named = this.options().find(o => o.label.toLocaleLowerCase() === typed.toLocaleLowerCase()) ?? (this.adds() && typed ? { value: typed, label: typed } : null);
+      if (named) this.choose(named);
+      else if (!this.adds()) this.take(typed || null);
+    }
     this.close();
   }
 
@@ -198,7 +205,7 @@ export class ComboComponent extends ChoosesValue {
       case 'ArrowUp':
         event.preventDefault();
         if (!this.isOpen()) this.open();
-        else if (count) this.at.update(at => (at + (event.key === 'ArrowDown' ? 1 : -1) + count) % count);
+        else if (count) this.at.update(at => (event.key === 'ArrowDown' ? at + 1 : Math.max(at, 0) - 1 + count) % count);
         this.panel().nativeElement.querySelector(`#${this.listId}-${this.at()}`)?.scrollIntoView?.({ block: 'nearest' });
         break;
       case 'Enter': {

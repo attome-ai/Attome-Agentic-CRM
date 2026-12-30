@@ -1,9 +1,14 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
-import { MessageComponent } from '@attome/base/ui';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, linkedSignal, output, signal, untracked } from '@angular/core';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { MessageComponent, ModalComponent, type Tone, stateText } from '@attome/base/ui';
 import { type GraphDoc, type GraphDocEdge, type GraphDocNode, edgeKey } from '@attome/xrm/canvas';
+import { answerTo } from '@attome/xrm/core/query/data';
 
+import { placedGraph } from '../flow-graph';
+import { FlowWords } from '../flow-words';
 import { type VersionSummary, WorkflowAdminService } from '../services/workflow-admin.service';
+import { FlowLists, isListed } from './flow-lists';
+import { SettingWords } from './setting-words';
 
 /** One setting that differs between two versions of a node. */
 export interface SettingChange { key: string; before: unknown; after: unknown }
@@ -70,148 +75,108 @@ export function defaultBase(versions: readonly VersionSummary[], current: string
   return others.find(v => v.version_number < here.version_number) ?? others[0] ?? null;
 }
 
-/**
- * M2-T4 — compares this flow's graph, as it stands in the designer, with
- * another version of the flow.
- */
+/** One thing that differs: what happened to it, its name, and what about it. */
+interface Difference { readonly what: 'added' | 'removed' | 'changed' | 'lineAdded' | 'lineRemoved'; readonly name: string; readonly lines: readonly string[] }
+const TONES: Readonly<Record<Difference['what'], Tone>> = { added: 'good', removed: 'danger', changed: 'info', lineAdded: 'good', lineRemoved: 'danger' };
+
+/** What this flow does differently from another version of it, as it stands in the designer, in words. */
 @Component({
   selector: 'xrm-version-diff',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MessageComponent, TranslatePipe],
+  imports: [MessageComponent, ModalComponent, TranslatePipe],
+  providers: [SettingWords],
   template: `
-    <section class="vd" data-testid="version-diff" [attr.aria-label]="'workflowDesigner.diff.title' | translate">
-      <div class="vd-head">
-        <h3>{{ 'workflowDesigner.diff.title' | translate }}</h3>
-        @if (others().length) {
-          <label for="vd-base">{{ 'workflowDesigner.diff.against' | translate }}</label>
-          <select id="vd-base" data-testid="vd-base" (change)="pick(valueOf($event))">
-            @for (v of others(); track v.id) {
-              <option [value]="v.id" [selected]="v.id === baseId()">{{ 'workflowDesigner.versionN' | translate: { n: v.version_number } }}</option>
-            }
-          </select>
-        }
-        <button type="button" class="icon-btn" data-testid="vd-close" (click)="closed.emit()">{{ 'workflowDesigner.diff.close' | translate }}</button>
-      </div>
-      @if (error(); as e) {
-        <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ e }}</p>
-      } @else if (others().length === 0 && !loading()) {
-        <p class="vd-muted" data-testid="vd-only">{{ 'workflowDesigner.diff.onlyVersion' | translate }}</p>
-      } @else if (diff(); as d) {
-        @if (empty()) {
-          <p class="vd-muted" data-testid="vd-same">{{ 'workflowDesigner.diff.same' | translate }}</p>
-        }
-        @if (d.added.length) {
-          <h4>{{ 'workflowDesigner.diff.added' | translate }}</h4>
-          <ul data-testid="vd-added">@for (n of d.added; track n.id) { <li>{{ labelOf()(n.type) }} <bdi dir="ltr">{{ n.id }}</bdi></li> }</ul>
-        }
-        @if (d.removed.length) {
-          <h4>{{ 'workflowDesigner.diff.removed' | translate }}</h4>
-          <ul data-testid="vd-removed">@for (n of d.removed; track n.id) { <li>{{ labelOf()(n.type) }} <bdi dir="ltr">{{ n.id }}</bdi></li> }</ul>
-        }
-        @if (d.changed.length) {
-          <h4>{{ 'workflowDesigner.diff.changed' | translate }}</h4>
-          <ul data-testid="vd-changed">
-            @for (c of d.changed; track c.id) {
-              <li>
-                {{ labelOf()(c.type) }} <bdi dir="ltr">{{ c.id }}</bdi>
-                @if (c.typeBefore) { <span class="vd-muted"> {{ 'workflowDesigner.diff.typeWas' | translate: { type: labelOf()(c.typeBefore) } }}</span> }
-                <ul>
-                  @for (s of c.settings; track s.key) {
-                    <li data-testid="vd-setting"><bdi dir="ltr"><code>{{ s.key }}</code>: {{ show(s.before) }} → {{ show(s.after) }}</bdi></li>
-                  }
-                </ul>
-              </li>
-            }
-          </ul>
-        }
-        @if (d.edgesAdded.length) {
-          <h4>{{ 'workflowDesigner.diff.edgesAdded' | translate }}</h4>
-          <ul data-testid="vd-edges-added">@for (e of d.edgesAdded; track $index) { <li><bdi dir="ltr">{{ edge(e) }}</bdi></li> }</ul>
-        }
-        @if (d.edgesRemoved.length) {
-          <h4>{{ 'workflowDesigner.diff.edgesRemoved' | translate }}</h4>
-          <ul data-testid="vd-edges-removed">@for (e of d.edgesRemoved; track $index) { <li><bdi dir="ltr">{{ edge(e) }}</bdi></li> }</ul>
-        }
-      } @else {
-        <base-message kind="loading" [rows]="2" />
-      }
-    </section>
+    <base-modal [open]="true" wide testId="flow-compare" [heading]="'flowDesigner.diff.title' | translate" (closed)="closed.emit()">
+      @if (others().length) {
+        <div class="field-stack">
+          <label class="field"><span>{{ 'flowDesigner.diff.against' | translate }}</span>
+            <select data-testid="compare-with" (change)="chosen.set($any($event.target).value)">
+              @for (one of others(); track one.id) { <option [value]="one.id" [selected]="one.id === chosen()">{{ called(one) }}</option> }
+            </select></label>
+          @if (base.error(); as error) {
+            <base-message kind="error" [text]="error" (retry)="turn.set(turn() + 1)" />
+          } @else if (differences(); as all) {
+            <div class="card"><ul class="row-list" data-testid="compare-rows">
+              @for (one of all; track $index) {
+                <li [attr.data-what]="one.what"><span class="row-text"><span dir="auto">{{ one.name }}</span>@for (line of one.lines; track $index) { <span class="row-note" dir="auto">{{ line }}</span> }</span>
+                  <span class="badge" [attr.data-tone]="tones[one.what]">{{ 'flowDesigner.diff.' + one.what | translate }}</span></li>
+              } @empty { <li class="muted">{{ 'flowDesigner.diff.same' | translate }}</li> }
+            </ul></div>
+          } @else { <base-message kind="loading" /> }
+        </div>
+      } @else { <p class="muted" data-testid="compare-only">{{ 'flowDesigner.diff.onlyVersion' | translate }}</p> }
+      <ng-container modalActions><button type="button" class="btn" (click)="closed.emit()">{{ 'ui.close' | translate }}</button></ng-container>
+    </base-modal>
   `,
-  styles: [`
-    .vd { border: 1px solid var(--color-border); border-radius: var(--radius); padding: .75rem; display: grid; gap: .375rem; font-size: var(--text-label); }
-    .vd-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-    .vd h3 { margin: 0; font-size: var(--text-section); }
-    .vd h4 { margin: .25rem 0 0; font-size: var(--text-label); }
-    .vd ul { margin: 0; padding-inline-start: 1.25rem; }
-    .vd-muted { color: var(--color-text-secondary); margin: 0; }
-    .vd-error { color: var(--color-danger); margin: 0; }
-  `],
 })
-export class VersionDiffComponent implements OnInit {
+export class VersionDiffComponent {
   private readonly lang = inject(LangService);
+  private readonly format = inject(LocalFormat);
+  private readonly service = inject(WorkflowAdminService);
+  private readonly words = inject(FlowWords);
+  private readonly settings = inject(SettingWords);
+  private readonly lists = inject(FlowLists);
+
   readonly definitionId = input.required<string>();
   readonly versionId = input.required<string>();
-  /** The graph as it stands in the designer, saved or not. */
+  /** Every version of the flow. */
+  readonly versions = input.required<readonly VersionSummary[]>();
+  /** The flow as it stands in the designer, saved or not. */
   readonly doc = input.required<GraphDoc>();
-  readonly labelOf = input<(type: string) => string>(t => t);
   readonly closed = output<void>();
 
-  private readonly svc = inject(WorkflowAdminService);
+  protected readonly tones = TONES;
+  protected readonly turn = signal(0);
+  protected readonly others = computed(() => this.versions().filter(one => one.id !== this.versionId()).sort((a, b) => b.version_number - a.version_number));
+  protected readonly chosen = linkedSignal(() => defaultBase(this.versions(), this.versionId())?.id ?? null);
+  protected readonly base = answerTo(
+    () => { const [id, turn] = [this.chosen(), this.turn()]; return id ? { id, turn } : null; },
+    ({ id }) => this.service.getVersion(this.definitionId(), id),
+  );
 
-  readonly others = signal<VersionSummary[]>([]);
-  readonly baseId = signal<string | null>(null);
-  readonly base = signal<GraphDoc | null>(null);
-  readonly loading = signal(true);
-  readonly error = signal<string | null>(null);
-
-  readonly diff = computed(() => {
-    const base = this.base();
-    return base ? diffGraphs(base, this.doc()) : null;
+  private readonly before = computed(() => { const version = this.base.value(); return version?.id === this.chosen() ? placedGraph(version?.graph) : null; });
+  private readonly diff = computed(() => { const before = this.before(); return before && diffGraphs(before, this.doc()); });
+  protected readonly differences = computed((): Difference[] | null => {
+    const [before, diff] = [this.before(), this.diff()];
+    if (!before || !diff) return null;
+    const [was, is] = [this.words.names(before), this.words.names(this.doc())];
+    // The lines of a step that is new or gone are no news.
+    const between = ({ from_node: from, to_node: to }: GraphDocEdge) => was.has(from) && was.has(to) && is.has(from) && is.has(to);
+    const line = (edge: GraphDocEdge) => this.lang.translate('flowDesigner.diff.line', { from: is.get(edge.from_node) ?? '', to: is.get(edge.to_node) ?? '' });
+    const way = (edge: GraphDocEdge) => (this.words.isWay(edge.from_port) ? [this.words.way(edge.from_port)] : []);
+    return [
+      ...diff.added.map((node): Difference => ({ what: 'added', name: is.get(node.id) ?? node.id, lines: [] })),
+      ...diff.removed.map((node): Difference => ({ what: 'removed', name: was.get(node.id) ?? node.id, lines: [] })),
+      ...diff.changed.map(({ id, typeBefore, settings }): Difference => {
+        const node = this.doc().nodes.find(one => one.id === id) as GraphDocNode;
+        return {
+          what: 'changed', name: is.get(id) ?? id,
+          lines: [
+            ...(typeBefore ? [this.lang.translate('flowDesigner.diff.typeWas', { type: this.words.does({ type: typeBefore }) })] : []),
+            ...settings.flatMap(({ key, before: from, after }) => this.settings.changes(node, key, from, after)),
+          ],
+        };
+      }),
+      ...diff.edgesAdded.filter(between).map((edge): Difference => ({ what: 'lineAdded', name: line(edge), lines: way(edge) })),
+      ...diff.edgesRemoved.filter(between).map((edge): Difference => ({ what: 'lineRemoved', name: line(edge), lines: way(edge) })),
+    ];
   });
-  readonly empty = computed(() => {
-    const d = this.diff();
-    return !!d && !d.added.length && !d.removed.length && !d.changed.length && !d.edgesAdded.length && !d.edgesRemoved.length;
-  });
 
-  ngOnInit(): void {
-    this.svc.getDefinition(this.definitionId()).subscribe({
-      next: detail => {
-        const current = this.versionId();
-        this.others.set(detail.versions.filter(v => v.id !== current).sort((a, b) => b.version_number - a.version_number));
-        const first = defaultBase(detail.versions, current);
-        if (first) this.pick(first.id);
-        else this.loading.set(false);
-      },
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
+  constructor() {
+    // Names of what was chosen from a list are read with that list.
+    effect(() => {
+      const needed = (this.diff()?.changed ?? []).flatMap(({ id, settings }) => {
+        const step = this.doc().nodes.find(node => node.id === id);
+        // What an app asks for lies together under `config`.
+        return step ? this.settings.settingsOf(step).filter(({ key }) => settings.some(one => one.key === key || one.key === 'config')) : [];
+      }).map(({ as }) => as).filter(isListed);
+      untracked(() => { for (const what of new Set(needed)) this.lists.need(what); });
     });
   }
 
-  pick(id: string): void {
-    this.baseId.set(id);
-    this.base.set(null);
-    this.error.set(null);
-    this.svc.getVersion(this.definitionId(), id).subscribe({
-      next: v => {
-        // A later choice wins, whichever answer arrives first.
-        if (this.baseId() !== id) return;
-        const g = (v.graph && typeof v.graph === 'object' ? v.graph : {}) as Partial<GraphDoc>;
-        this.base.set({ nodes: Array.isArray(g.nodes) ? g.nodes : [], edges: Array.isArray(g.edges) ? g.edges : [] });
-        this.loading.set(false);
-      },
-      error: (e: ApiError) => { this.error.set(this.lang.errorText(e)); this.loading.set(false); },
-    });
-  }
-
-  show(value: unknown): string {
-    return value === undefined ? '—' : JSON.stringify(value);
-  }
-
-  edge(e: GraphDocEdge): string {
-    return `${e.from_node}.${e.from_port} → ${e.to_node}.${e.to_port}`;
-  }
-
-  protected valueOf(event: Event): string {
-    return (event.target as HTMLSelectElement).value;
+  /** "Version 3, published". */
+  protected called(one: VersionSummary): string {
+    return this.lang.translate('flowDesigner.diff.version', { n: this.format.number(one.version_number), state: stateText(this.lang, one.status) });
   }
 }

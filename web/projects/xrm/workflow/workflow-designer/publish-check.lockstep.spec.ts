@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// Lockstep guard, same shape as node-config-schema.lockstep.spec.ts:
+// Lockstep guard, same shape as flow-steps.lockstep.spec.ts:
 // `publishProblems` mirrors `attome_workflow::graph::validate` so a problem
 // shows while the builder edits. A new check in the engine would be missed
 // silently here (it would only surface at publish), so this reads the Rust and

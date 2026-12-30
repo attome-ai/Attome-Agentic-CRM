@@ -1,83 +1,48 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { TranslatePipe } from '@attome/base';
-import { type GraphDoc, type GraphDocNode, type GraphNodeMark } from '@attome/xrm/canvas';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import { LocalFormat, TranslatePipe } from '@attome/base';
+import type { GraphDoc, GraphNodeMark } from '@attome/xrm/canvas';
 
-/**
- * The nodes in running order: each after the nodes that feed it, the graph's
- * own order breaking ties; a node on a loop comes last, not lost. Pure.
- */
-export function stepOrder(doc: GraphDoc): GraphDocNode[] {
-  const waiting = new Map(doc.nodes.map(n => [n.id, 0]));
-  for (const e of doc.edges) {
-    if (waiting.has(e.to_node) && waiting.has(e.from_node)) waiting.set(e.to_node, (waiting.get(e.to_node) ?? 0) + 1);
-  }
-  const out: GraphDocNode[] = [];
-  const left = [...doc.nodes];
-  while (left.length) {
-    const at = left.findIndex(n => waiting.get(n.id) === 0);
-    const [node] = left.splice(at < 0 ? 0 : at, 1);
-    out.push(node);
-    for (const e of doc.edges) {
-      if (e.from_node === node.id && waiting.has(e.to_node)) waiting.set(e.to_node, (waiting.get(e.to_node) ?? 0) - 1);
-    }
-  }
-  return out;
-}
+import { stepOrder } from '../flow-graph';
+import { STEP_ICONS } from '../flow-steps';
+import { FlowWords } from '../flow-words';
 
-/**
- * M2-T4 — the flow as a list of steps, which phones open by default: the
- * canvas needs more width than a phone has. Selecting a step opens its
- * settings, as on the canvas.
- */
+const BAD: ReadonlySet<GraphNodeMark['tone']> = new Set(['problem', 'failed']);
+
+/** A flow as a list of its steps in the order they run, each with what follows it: for a phone, where a drawing has no room, and for who does not see one. */
 @Component({
   selector: 'xrm-step-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslatePipe],
   template: `
-    <ol class="sl" data-testid="step-list">
-      @for (s of steps(); track s.node.id) {
-        <li>
-          <button type="button" class="sl-step" data-testid="step-item" [attr.data-node]="s.node.id"
-                  [class.sl-step--selected]="s.node.id === selected()" [attr.aria-current]="s.node.id === selected() ? 'step' : null"
-                  (click)="picked.emit(s.node.id)">
-            <span class="sl-name">{{ labelOf()(s.node.type) }}</span>
-            <bdi class="sl-id" dir="ltr">{{ s.node.id }}</bdi>
-            @for (m of s.marks; track m.tone) { <span class="sl-note" data-testid="step-note">{{ m.note }}</span> }
-            @if (s.next.length) {
-              <span class="sl-next">{{ 'workflowDesigner.steps.next' | translate }} <bdi dir="ltr">{{ s.next.join(', ') }}</bdi></span>
-            }
-          </button>
-        </li>
-      } @empty {
-        <li class="sl-note">{{ 'workflowDesigner.steps.empty' | translate }}</li>
-      }
+    <ol class="pick-list card" data-testid="step-list">
+      @for (one of steps(); track one.id) {
+        <li><button type="button" [attr.data-step]="one.id" [attr.aria-current]="one.id === chosen() ? 'true' : null" (click)="picked.emit(one.id)">
+          <span dir="auto"><i [class]="one.icon" aria-hidden="true"></i> {{ one.name }}</span>
+          @for (line of one.next; track $index) { <small class="muted" dir="auto">{{ line }}</small> }
+          @for (mark of one.marks; track $index) { <small [class]="mark.bad ? 'field-error' : 'muted'" dir="auto" data-mark>{{ mark.note }}</small> }
+        </button></li>
+      } @empty { <li class="muted">{{ 'flowDesigner.noSteps' | translate }}</li> }
     </ol>
   `,
-  styles: [`
-    .sl { margin: 0; padding-inline-start: 1.5rem; display: grid; gap: .375rem; }
-    .sl-step { inline-size: 100%; min-block-size: 2.75rem; display: grid; gap: .125rem; text-align: start; padding: .5rem;
-               border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg); color: inherit; }
-    .sl-step--selected { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-accent-soft); }
-    .sl-name { font-weight: 600; }
-    .sl-id { font-family: ui-monospace, monospace; font-size: var(--text-note); color: var(--color-text-secondary); }
-    .sl-next { font-size: var(--text-note); color: var(--color-text-secondary); }
-    .sl-note { font-size: var(--text-note); color: var(--color-danger); }
-  `],
+  styles: 'i { color: var(--color-accent); }',
 })
 export class StepListComponent {
+  private readonly format = inject(LocalFormat);
+  private readonly words = inject(FlowWords);
+
   readonly doc = input.required<GraphDoc>();
-  readonly selected = input<string | null>(null);
+  /** Every step's name. */
+  readonly names = input.required<ReadonlyMap<string, string>>();
   readonly marks = input<Readonly<Record<string, readonly GraphNodeMark[]>>>({});
-  readonly labelOf = input<(type: string) => string>(t => t);
+  readonly chosen = input<string | null>(null);
   readonly picked = output<string>();
 
-  readonly steps = computed(() => {
-    const doc = this.doc();
-    return stepOrder(doc).map(node => ({
-      node,
-      marks: (this.marks()[node.id] ?? []).filter(m => m.tone === 'problem' || m.tone === 'failed'),
-      next: [...new Set(doc.edges.filter(e => e.from_node === node.id).map(e => e.to_node))],
-    }));
-  });
+  protected readonly steps = computed(() => stepOrder(this.doc()).map(({ id, type }, index) => ({
+    id, icon: STEP_ICONS[type] ?? 'las la-cube',
+    name: `${this.format.number(index + 1)}. ${this.names().get(id) ?? id}`,
+    next: this.doc().edges.filter(edge => edge.from_node === id && this.names().has(edge.to_node))
+      .map(edge => this.words.pair(this.words.way(edge.from_port), this.names().get(edge.to_node) ?? '')),
+    marks: (this.marks()[id] ?? []).map(({ tone, note }) => ({ note, bad: BAD.has(tone) })),
+  })));
 }

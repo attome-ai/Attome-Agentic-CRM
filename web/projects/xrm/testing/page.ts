@@ -34,11 +34,11 @@ export async function openInTest<T>(type: Type<T>, inputs: Record<string, unknow
     press: async (selector: string): Promise<void> => { find(selector).click(); await settle(); await settle(); },
     type: async (selector: string, value: string, event = 'input'): Promise<void> => { const field = find<HTMLInputElement>(selector); field.value = value; field.dispatchEvent(new Event(event)); await settle(); },
     submit: async (selector: string): Promise<void> => { find(selector).dispatchEvent(new Event('submit', { cancelable: true })); await settle(); await settle(); },
-    /** The component of this kind inside `inside`: a picker to choose in, a part to hear from. */
-    part: <P>(kind: Type<P>, inside = '*'): P => fixture.debugElement.query(By.css(inside)).query(By.directive(kind)).componentInstance as P,
-    /** Chooses in the search field with this test id. */
+    /** The first component of this kind, on the page or inside of `inside`: a picker to choose in, a part to hear from. */
+    part: <P>(kind: Type<P>, inside?: string): P => (inside ? fixture.debugElement.query(By.css(inside)) : fixture.debugElement).query(By.directive(kind)).componentInstance as P,
+    /** Chooses in the search field with this test id, or the one a selector finds. */
     choose: async (field: string, value: string): Promise<void> => {
-      find(`[data-testid="${field}"]`).click();
+      find(/^[\w-]+$/.test(field) ? `[data-testid="${field}"]` : field).click();
       await settle();
       const option = document.querySelector<HTMLElement>(`[role="option"][data-value="${value}"]`);
       if (!option) throw new Error(`${field} does not offer ${value}`);

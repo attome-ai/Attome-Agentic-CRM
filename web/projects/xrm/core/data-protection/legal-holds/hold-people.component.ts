@@ -26,7 +26,7 @@ import { type HoldPerson, type LegalHold, LegalHoldsService } from './legal-hold
         @if (!hold().released_at) {
           <form id="tell-people" class="field-stack" (submit)="$event.preventDefault(); tell()">
             <div class="field"><label for="more-people">{{ 'legalHolds.tellMore' | translate }}</label>
-              <xrm-people-picker inputId="more-people" testId="more-people" [(ids)]="more" />
+              <xrm-people-picker required inputId="more-people" testId="more-people" [(ids)]="more" />
               <span class="hint">{{ 'legalHolds.tellHint' | translate }}</span></div>
             @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
           </form>

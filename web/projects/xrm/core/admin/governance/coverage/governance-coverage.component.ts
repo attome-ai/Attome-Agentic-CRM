@@ -75,7 +75,7 @@ interface Row { key: string; name: string; link: string | null; note?: string; p
                   @for (one of domains; track one.id) { <option [value]="one.id" [selected]="one.id === domain()">{{ one.name }}</option> }
                 </select></label>
               <div class="field"><label for="coverage-types">{{ 'governanceCoverage.placeTypes' | translate }}</label>
-                <xrm-types-picker inputId="coverage-types" testId="coverage-types" [(names)]="types" /></div>
+                <xrm-types-picker required inputId="coverage-types" testId="coverage-types" [(names)]="types" /></div>
               @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
             </form>
           } @else { <p>{{ 'governanceCoverage.noDomains' | translate }} <a routerLink="/xrm/admin/governance-domains">{{ 'governanceCoverage.firstDomain' | translate }}</a></p> }

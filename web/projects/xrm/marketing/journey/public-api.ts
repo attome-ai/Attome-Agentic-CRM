@@ -1,6 +1,6 @@
-// @attome/xrm/marketing/journey — what the workflow editor adds for a
-// journey (E8-T13): live counts on the canvas, a person's path replayed and
-// the version-move choice on publish. Loaded only for a journey.
+// @attome/xrm/marketing/journey: what the flow designer adds for a journey:
+// how many people are at each step, one person's way, and who goes on in a new
+// version when it is published. Loaded only for a journey.
 export { JourneyCountsOverlayComponent, COUNTS_POLL_MS, countsFor } from './journey-counts-overlay.component';
 export type { OverlayNode } from './journey-counts-overlay.component';
 export { PersonPathComponent } from './person-path.component';

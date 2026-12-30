@@ -150,13 +150,13 @@ saved unfinished; it only needs a name.
 the `html` and the `text` that person would get, with their own values in it, and the variant each dynamic
 block chose. It needs `marketing_list.read` and a person the caller may read; nothing is sent.
 
-## In the workflow editor
+## In the flow designer
 
-A journey is edited on the workflow canvas. Its picker lists the marketing steps under "Steps from
-modules", each with a settings form built from its schema. For a journey the canvas also shows each
-step's live counts (read every ten seconds), replays one person's path step by step, and on Publish asks
-what happens to the people already in it, showing the preview. In Arabic the canvas runs right to left,
-node types are named in Arabic, and a wait shows its Hijri date.
+A journey is drawn in the [flow designer](flow-designer.md), with the marketing steps under **Steps of your
+apps**. For a journey the drawing also shows how many people came to each step, wait there, were held back or
+left (read again every ten seconds). **One person's way** in the menu shows the steps one person went through,
+and why a step held them back. **Publish** first lists who waits at which step and asks whether they finish the
+version they started or go on in the new one from the same step.
 
 ## Agent tools
 

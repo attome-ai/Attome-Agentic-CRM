@@ -22,7 +22,7 @@ import { SECURITY_FLAGS, SecurityAdminService } from './security-admin.service';
     <base-modal testId="give-role" [open]="true" [heading]="(role() ? 'giveRole.toPeople' : 'giveRole.title') | translate" [lead]="lead()" (closed)="closed.emit()">
       <form id="give-role" class="field-stack" (submit)="$event.preventDefault(); save()">
         @if (role()) {
-          <div class="field"><label for="give-role-people">{{ 'giveRole.people' | translate }}</label><xrm-people-picker inputId="give-role-people" testId="give-role-people" [(ids)]="people" /></div>
+          <div class="field"><label for="give-role-people">{{ 'giveRole.people' | translate }}</label><xrm-people-picker required inputId="give-role-people" testId="give-role-people" [(ids)]="people" /></div>
         } @else {
           <div class="field"><label for="give-role-role">{{ 'giveRole.role' | translate }}</label><xrm-record-picker required entity="role" inputId="give-role-role" testId="give-role-role" [(value)]="chosen" /></div>
         }

@@ -48,6 +48,9 @@ const change = (changed_on: string, new_value: string | null, masked = false): H
   audit_id: changed_on, changed_on, operation: 'update', group_id: 'g', actor: 'user', fields: [{ field_name: 'status', masked, old_value: null, new_value }],
 } as unknown as HistoryChange);
 
+/** Presses a key while the picture has the focus. */
+const press = (page: HTMLElement, key: string) => page.querySelector('[data-testid="graph-surface"]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+
 describe('a state model as a picture (M8-T4)', () => {
   const MOVES = [move('new', 'open'), move('open', 'closed')];
   const edge = (from_node: string, to_node: string) => ({ from_node, from_port: 'out', to_node, to_port: 'in' });
@@ -301,11 +304,11 @@ describe('StateModelsComponent (M07)', () => {
     });
 
     it('asks before a line is deleted, and draws it again when it stays', async () => {
-      const { api, confirm, part, settle } = await open('m-1');
+      const { api, confirm, page, part, settle } = await open('m-1');
       const canvas = part(GraphCanvasComponent);
       confirm.mockResolvedValueOnce(false);
       canvas.selectEdge(1, new Event('click'));
-      canvas.onKey(new KeyboardEvent('keydown', { key: 'Delete' }));
+      press(page, 'Delete');
       await settle();
       expect(confirm).toHaveBeenCalledOnce();
       expect(api.delete).not.toHaveBeenCalled();
@@ -313,10 +316,10 @@ describe('StateModelsComponent (M07)', () => {
     });
 
     it('keeps where somebody puts a state, without asking the server anything', async () => {
-      const { api, part, settle } = await open('m-1');
+      const { api, page, part, settle } = await open('m-1');
       const canvas = part(GraphCanvasComponent);
       canvas.selectNode('sent');
-      canvas.onKey(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+      press(page, 'ArrowDown');
       await settle();
       const at = canvas.stack().doc().nodes.find(node => node.id === 'sent')!.ports;
       expect(JSON.parse(localStorage.getItem('attome.stateModelLayout.m-1')!).sent).toEqual({ x: at.x, y: at.y });
@@ -414,7 +417,7 @@ describe('StateModelsComponent (M07)', () => {
       await submit('#move-form');
       const canvas = part(GraphCanvasComponent);
       canvas.selectEdge(0, new Event('click'));
-      canvas.onKey(new KeyboardEvent('keydown', { key: 'Delete' }));
+      press(page, 'Delete');
       await settle();
       expect(said()).toContain('stateModels.move.shipped');
       expect(api.patch).not.toHaveBeenCalled();

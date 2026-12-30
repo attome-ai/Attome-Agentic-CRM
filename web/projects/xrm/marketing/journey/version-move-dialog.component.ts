@@ -1,128 +1,84 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { DecimalPipe } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { ApiError, LangService, TranslatePipe } from '@attome/base';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { type DataColumn, DataTableComponent, MessageComponent, ModalComponent, OutcomeComponent, pageWork } from '@attome/base/ui';
+import { answerTo } from '@attome/xrm/core/query/data';
 
-import { JourneyPublishResult, JourneyService, NodeWaiting, VersionMode } from './journey.service';
+import { type JourneyPublishResult, JourneyService, type NodeWaiting, type VersionMode } from './journey.service';
+
+const WAYS: readonly VersionMode[] = ['finish_on_old', 'move_matching'];
 
 /**
- * Publishing a journey version (roadmap E8-T13): who waits at which node of
- * the live runs, whether the new version keeps that node and how many a
- * move would move, then the choice the journey's publish takes: everyone
- * finishes on the version they started (the default), or people waiting at
- * a node the new version keeps move to it. `done` gets the outcome, or
- * null when the person cancels.
+ * Publishing another version of a journey while people are in it: who waits
+ * at which step, and whether they finish the version they started or go on in
+ * the new one from the same step.
  */
 @Component({
   selector: 'xrm-version-move-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, FormsModule, TranslatePipe],
+  imports: [DataTableComponent, MessageComponent, ModalComponent, OutcomeComponent, TranslatePipe],
   template: `
-    <div class="vm-backdrop"></div>
-    <div class="vm" role="dialog" aria-modal="true" aria-labelledby="vm-title"
-         [attr.dir]="lang.isRtl() ? 'rtl' : 'ltr'" data-testid="vm">
-      <h3 id="vm-title">{{ 'journeyEditor.moveTitle' | translate }}</h3>
-      @if (rows().length > 0) {
-        <table class="vm-table">
-          <thead>
-            <tr>
-              <th scope="col">{{ 'journeyEditor.node' | translate }}</th>
-              <th scope="col">{{ 'journeyEditor.waiting' | translate }}</th>
-              <th scope="col">{{ 'journeyEditor.inNewVersion' | translate }}</th>
-              <th scope="col">{{ 'journeyEditor.wouldMove' | translate }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (r of rows(); track r.node_id) {
-              <tr data-testid="vm-row">
-                <td><bdi>{{ r.node_id }}</bdi></td>
-                <td dir="ltr">{{ r.waiting_count | number }}</td>
-                <td>{{ (r.exists_in_new ? 'journeyEditor.yes' : 'journeyEditor.no') | translate }}</td>
-                <td dir="ltr">{{ r.movable_count | number }}</td>
-              </tr>
+    <base-modal [open]="true" wide testId="publish-journey" [heading]="'journeyEditor.publishTitle' | translate" [lead]="'journeyEditor.publishLead' | translate" (closed)="closed.emit()">
+      @if (waiting.value(); as rows) {
+        <div class="field-stack">
+          @if (rows.length) {
+            <base-data-table testId="journey-waiting" rowKey="node_id" [label]="'journeyEditor.waitingNow' | translate" [columns]="columns()" [rows]="rows" />
+          } @else { <p class="muted" data-testid="journey-nobody">{{ 'journeyEditor.nobodyWaiting' | translate }}</p> }
+          <fieldset class="choice-cards">
+            <legend>{{ 'journeyEditor.inIt' | translate }}</legend>
+            @for (way of ways; track way) {
+              <label><input type="radio" name="journey-version" [value]="way" [checked]="mode() === way" (change)="mode.set(way)" />
+                <strong>{{ 'journeyEditor.way.' + way | translate }}</strong>
+                <small class="muted">{{ 'journeyEditor.wayHint.' + way | translate: { count: movable(), n: format.number(movable()) } }}</small></label>
             }
-          </tbody>
-        </table>
-      } @else if (loaded()) {
-        <p class="muted">{{ 'journeyEditor.nobodyWaiting' | translate }}</p>
-      }
-
-      <fieldset class="vm-choice">
-        <legend>{{ 'journeyEditor.peopleInJourney' | translate }}</legend>
-        <label>
-          <input type="radio" name="vm-mode" value="finish_on_old" [(ngModel)]="mode" data-testid="vm-finish" />
-          {{ 'journeyEditor.finishOnOld' | translate }}
-        </label>
-        <label>
-          <input type="radio" name="vm-mode" value="move_matching" [(ngModel)]="mode" data-testid="vm-move" />
-          {{ 'journeyEditor.moveMatching' | translate }}
-          <span dir="ltr">({{ movable() | number }})</span>
-        </label>
-      </fieldset>
-
-      @if (error()) {
-        <p class="vm-error" role="alert">{{ 'journeyEditor.publishFailed' | translate }} <bdi>{{ error() }}</bdi></p>
-      }
-      <div class="vm-actions">
-        <button type="button" class="btn btn-primary" (click)="publish()" [disabled]="busy()"
-                data-testid="vm-publish">{{ 'journeyEditor.publish' | translate }}</button>
-        <button type="button" class="btn" (click)="done()(null)" [disabled]="busy()"
-                data-testid="vm-cancel">{{ 'journeyEditor.cancel' | translate }}</button>
-      </div>
-    </div>
+          </fieldset>
+          <base-outcome [work]="work" />
+        </div>
+      } @else if (waiting.error(); as error) {
+        <base-message kind="error" [text]="error" (retry)="turn.set(turn() + 1)" />
+      } @else { <base-message kind="loading" /> }
+      <ng-container modalActions>
+        <button type="button" class="btn" (click)="closed.emit()">{{ 'work.keep' | translate }}</button>
+        <button type="button" class="btn-primary" data-testid="journey-publish" [disabled]="!waiting.value() || work.busy()" (click)="publish()">{{ 'canvas.publish' | translate }}</button>
+      </ng-container>
+    </base-modal>
   `,
-  styles: [`
-    .vm-backdrop { position: fixed; inset: 0; background: var(--color-overlay); z-index: 20; }
-    .vm {
-      position: fixed; inset-block-start: 10%; inset-inline: 0; margin-inline: auto; z-index: 21;
-      inline-size: min(36rem, calc(100% - 2rem)); padding: 1rem; display: grid; gap: .75rem;
-      background: var(--color-bg); border-radius: var(--radius);
-    }
-    .vm-table { inline-size: 100%; border-collapse: collapse; font-size: var(--text-label); }
-    .vm-table th, .vm-table td { text-align: start; padding-block: 2px; padding-inline: 6px; }
-    .vm-choice { display: grid; gap: .25rem; border: 0; padding: 0; }
-    .vm-actions { display: flex; gap: .5rem; justify-content: flex-end; }
-    .vm-error { color: var(--color-danger); }
-  `],
 })
 export class VersionMoveDialogComponent {
-  protected readonly lang = inject(LangService);
+  private readonly lang = inject(LangService);
+  protected readonly format = inject(LocalFormat);
   private readonly journeys = inject(JourneyService);
 
-  /** The marketing journey record. */
+  /** The journey's record. */
   readonly journeyId = input.required<string>();
-  /** The draft version to publish. */
+  /** The draft to publish. */
   readonly versionId = input.required<string>();
-  /** Told the outcome once published, or null when cancelled. */
-  readonly done = input<(result: JourneyPublishResult | null) => void>(() => undefined);
+  /** The name of every step of the draft. */
+  readonly names = input.required<ReadonlyMap<string, string>>();
+  readonly published = output<JourneyPublishResult>();
+  readonly closed = output<void>();
 
-  readonly rows = signal<NodeWaiting[]>([]);
-  readonly loaded = signal(false);
-  readonly busy = signal(false);
-  readonly error = signal<string | null>(null);
-  protected mode: VersionMode = 'finish_on_old';
+  protected readonly ways = WAYS;
+  protected readonly mode = signal<VersionMode>('finish_on_old');
+  protected readonly work = pageWork();
+  protected readonly turn = signal(0);
+  protected readonly waiting = answerTo(
+    () => ({ journey: this.journeyId(), version: this.versionId(), turn: this.turn() }),
+    ({ journey, version }) => this.journeys.preview(journey, version),
+  );
+  /** How many people could go on in the new version. */
+  protected readonly movable = computed(() => (this.waiting.value() ?? []).reduce((sum, row) => sum + row.movable_count, 0));
+  protected readonly columns = computed<DataColumn<NodeWaiting>[]>(() => {
+    const words = (key: string, params?: Record<string, string>) => this.lang.translate(`journeyEditor.${key}`, params);
+    return [
+      { key: 'node_id', label: words('step'), value: row => this.names().get(row.node_id) ?? words('goneStep') },
+      { key: 'waiting_count', label: words('waiting'), kind: 'number' },
+      { key: 'movable_count', label: words('canMove'), kind: 'number', written: row => (row.exists_in_new ? this.format.number(row.movable_count) : words('notInNew')) },
+    ];
+  });
 
-  readonly movable = computed(() => this.rows().reduce((sum, r) => sum + r.movable_count, 0));
-
-  constructor() {
-    effect(() => {
-      const journey = this.journeyId();
-      const version = this.versionId();
-      this.loaded.set(false);
-      this.journeys.preview(journey, version).subscribe({
-        next: rows => { this.rows.set(rows); this.loaded.set(true); },
-        error: () => { this.rows.set([]); this.loaded.set(true); },
-      });
-    });
-  }
-
-  publish(): void {
-    this.busy.set(true);
-    this.error.set(null);
-    this.journeys.publish(this.journeyId(), this.versionId(), this.mode).subscribe({
-      next: result => { this.busy.set(false); this.done()(result); },
-      error: (e: ApiError) => { this.busy.set(false); this.error.set(this.lang.errorText(e)); },
-    });
+  protected async publish(): Promise<void> {
+    const done = await this.work.run(this.journeys.publish(this.journeyId(), this.versionId(), this.mode()), '');
+    if (done) this.published.emit(done.answer);
   }
 }

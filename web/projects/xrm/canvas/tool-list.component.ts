@@ -1,10 +1,17 @@
 import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, signal } from '@angular/core';
 import { TranslatePipe } from '@attome/base';
 
-import type { CanvasComponent, CanvasNode } from './canvas.component';
+import type { CanvasNode } from './canvas.component';
 
 /** A small drawing of one colour, on a field of 48 by 28: what is filled, what is filled lightly, and lines. SVG path data. */
 export interface ToolPicture { readonly solid?: string; readonly soft?: string; readonly line?: string }
+
+/** Where a tool goes: pressed, it is put where it belongs; dragged, where it is let go. */
+export interface ToolHome {
+  insert(part: CanvasNode): boolean;
+  dragNew(part: CanvasNode, event?: DragEvent): void;
+  dragEnd(): void;
+}
 
 /** Something a designer can add: its name in words, its icon, and the part it makes. */
 export interface Tool {
@@ -85,7 +92,7 @@ const MOST = 60;
 })
 export class ToolListComponent {
   readonly tools = input.required<readonly Tool[]>();
-  readonly canvas = input<CanvasComponent | undefined>();
+  readonly canvas = input<ToolHome | undefined>();
   readonly searchLabel = input('');
   /** What to say while there is nothing to add. */
   readonly empty = input('');

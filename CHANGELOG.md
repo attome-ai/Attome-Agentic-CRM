@@ -95,6 +95,12 @@ that makes it; the release gate's contract step refuses a release that breaks th
   `WorkflowRunViewComponent`, `WorkflowTemplateGalleryComponent`, `InstanceListItem`, `InstanceDetail`,
   `NodeRunSummary`) are no longer exported from `@attome/xrm/workflow`, nor those of the old web page list and
   editor and of the old search topics page from `@attome/xrm/content`.
+- A flow has one designer, at `/xrm/admin/workflow/definitions/{id}/versions/{version}`; the classic editor that stood
+  there and the address with `/design` are gone. `@attome/xrm/workflow` no longer exports `WorkflowGraphEditorComponent`,
+  `paletteMatches`, `placedGraph`, `NODE_TYPES`, `nodeTypeSpec`, `NODE_CONFIG_SCHEMA`, `nodeConfigFields`,
+  `schemaFields` and their types, and `@attome/xrm/canvas` no longer the parts its drawing is made of (`CARD`,
+  `cardHeight`, `droppableInputs`, `ensureLists`, `freshId`, `groupBox`, `moveNodeCommand`, `portPoint`, `reaches`,
+  `removeNodeCommands`, `wireMiddle`, `wirePath`).
 - The agent designer's component is exported from `@attome/xrm/ai` (was `@attome/xrm/model`). The parts of the old
   AI pages are no longer exported from `@attome/xrm/ai`.
 - A search that asks for a number (`how many open tickets`) returns the records it matches beside

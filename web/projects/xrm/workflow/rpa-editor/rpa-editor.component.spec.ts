@@ -4,8 +4,9 @@ import { LangService, SdkService } from '@attome/base';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { RpaEditorComponent, type RpaStep, describeStep, framePoint } from './rpa-editor.component';
 import { sdkFromApi } from '../../testing/sdk-from-api';
+import { type RpaStep, describeStep } from './robot-words';
+import { RpaEditorComponent, framePoint } from './rpa-editor.component';
 
 const PNG = 'iVBORw0KGgo=';
 
@@ -121,9 +122,28 @@ describe('RpaEditorComponent (M16-T3)', () => {
     expect(c.proposal()).toBeNull();
   });
 
-  it('maps points and describes steps', () => {
+  it('adds a step of a kind, asks for what it needs, and keeps what is given', () => {
+    const { fixture, emitted } = create([{ kind: 'click', selector: '#go' }]);
+    const page: HTMLElement = fixture.nativeElement;
+    const add = page.querySelector<HTMLSelectElement>('[data-testid="rpa-add"]')!;
+    add.value = 'press';
+    add.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect([emitted.at(-1), add.value]).toEqual([[{ kind: 'click', selector: '#go' }, { kind: 'press' }], '']);
+    const asked = [...page.querySelectorAll<HTMLInputElement>('[data-part]')];
+    expect(asked.map(one => one.dataset['part'])).toEqual(['selector', 'key']);
+    asked[1].value = ' Enter ';
+    asked[1].dispatchEvent(new Event('change'));
+    expect(emitted.at(-1)?.at(-1)).toEqual({ kind: 'press', key: 'Enter' });
+  });
+
+  it('maps points and says steps in words', () => {
     expect(framePoint(10, 10, { left: 0, top: 0, width: 1280, height: 800 })).toEqual({ x: 10, y: 10 });
     expect(framePoint(-1, 10, { left: 0, top: 0, width: 1280, height: 800 })).toBeNull();
-    expect(describeStep({ kind: 'press', key: 'Enter', selector: '#q' })).toBe('press Enter in #q');
+    const lang = { translate: (key: string, params?: Record<string, string>) => `${key} ${params?.['selector']}|${params?.['value']}|${params?.['key']}` };
+    expect(describeStep(lang, { kind: 'press', key: 'Enter', selector: '#q' })).toBe('rpaEditor.says.press #q||Enter');
+    // A secret goes by its name.
+    expect(describeStep(lang, { kind: 'fill', selector: '#p', value: '{{secret:password}}' })).toBe('rpaEditor.says.secret #p|password|');
+    expect(describeStep(lang, { kind: 'dance' })).toBe('dance');
   });
 });
