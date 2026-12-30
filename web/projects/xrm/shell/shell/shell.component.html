@@ -16,8 +16,6 @@
           <i class="las la-search" aria-hidden="true"></i><span>{{ 'shell.searchHint' | translate }}</span><kbd dir="ltr">{{ searchKeys }}</kbd>
         </button>
         <span class="space"></span>
-        <!-- B18-T10: a device that works offline says how its sync stands. -->
-        @defer (when toolsReady()) { <xrm-sync-status /> }
         @if (menu.inAdministration()) {
           <!-- Solution 7 (D-785) and T5-T7: what a builder's changes go into. -->
           @defer (when toolsReady()) {
@@ -30,6 +28,8 @@
       <!-- The copilot stays in one place at every width, so its conversation survives a turned screen. -->
       <xrm-copilot-launcher />
       @defer (when toolsReady()) {
+        <!-- B18-T10: a device that works offline says how it stands with the server, on a phone above all. -->
+        <xrm-sync-status />
         @if (!screen.phone()) {
           <xrm-softphone-launcher />
           <attome-notification-bell />

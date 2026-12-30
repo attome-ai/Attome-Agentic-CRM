@@ -159,9 +159,8 @@ async function asPhoneApp(page: Page): Promise<void> {
 /** Opens `url` online and waits until the device has its records. */
 async function openSynced(page: Page, server: Server, url: string): Promise<void> {
   await page.goto(url);
-  await expect(page.locator('[data-testid="sync-status"]')).toBeVisible();
+  await expect(syncStatus(page)).toBeVisible();
   await expect.poll(() => server.pulls).toBeGreaterThan(0);
-  await expect(page.locator('[data-testid="sync-now"]')).toBeEnabled();
 }
 
 /** Navigates inside the open app, as a link would: no page load, so it works offline. */
@@ -172,7 +171,8 @@ async function navigateInApp(page: Page, url: string): Promise<void> {
   }, url);
 }
 
-const waiting = (page: Page) => page.locator('[data-testid="sync-status-waiting"]');
+/** Only a sign while everything is sent; it counts the changes that wait. */
+const syncStatus = (page: Page) => page.locator('[data-testid="sync-status"]');
 
 test.beforeEach(async ({ page }) => {
   await asPhoneApp(page);
@@ -187,12 +187,11 @@ test('edit offline then sync', async ({ page, context }) => {
   await context.setOffline(true);
   await page.locator('#job_title').fill('Head of buying');
   await page.locator('[data-testid="entity-edit-submit"]').click();
-  await expect(waiting(page)).toBeVisible();
-  await expect(waiting(page)).toContainText('1');
+  await expect(syncStatus(page)).toContainText('1');
   expect(server.rows.get(AMINA)!['job_title']).toBe('Buyer');
 
   await context.setOffline(false);
-  await expect(waiting(page)).toHaveCount(0);
+  await expect(syncStatus(page)).not.toContainText('1');
   await expect.poll(() => server.rows.get(AMINA)!['job_title']).toBe('Head of buying');
   expect(server.pushed).toEqual([
     expect.objectContaining({ kind: 'update', id: AMINA, base_row_version: 3, changed: expect.objectContaining({ job_title: 'Head of buying' }) }),
@@ -208,23 +207,26 @@ test('conflict shows both values', async ({ page, context }) => {
   await context.setOffline(true);
   await page.locator('#job_title').fill('Head of buying');
   await page.locator('[data-testid="entity-edit-submit"]').click();
-  await expect(waiting(page)).toBeVisible();
+  await expect(syncStatus(page)).toContainText('1');
   // Meanwhile someone else changes the same attribute on the server.
   server.edit(AMINA, { job_title: 'Procurement director' });
 
   await context.setOffline(false);
-  const dialog = page.locator('[data-testid="offline-conflict"]');
+  // No window opens by itself: a line on the page leads to the change that is not saved.
+  await page.locator('[data-testid="offline-problems-open"]').click();
+  await page.locator('[data-choose]').click();
+  const dialog = page.locator('[data-testid="conflict-dialog"]');
   await expect(dialog).toBeVisible();
-  const row = dialog.locator('[data-testid="offline-conflict-row"]', { hasText: 'job_title' });
+  const row = dialog.locator('[data-conflict-row="job_title"]');
   await expect(row).toContainText('Head of buying');
   await expect(row).toContainText('Procurement director');
   expect(server.rows.get(AMINA)!['job_title']).toBe('Procurement director');
 
   // Nothing is chosen for the person; keeping theirs is sent against the server's version.
-  await expect(dialog.locator('[data-testid="offline-conflict-save"]')).toBeDisabled();
-  await row.locator('[data-testid="offline-conflict-mine"]').check();
-  await dialog.locator('[data-testid="offline-conflict-save"]').click();
-  await expect(dialog).toHaveCount(0);
+  await expect(dialog.locator('[data-conflict-confirm]')).toBeDisabled();
+  await row.locator('[data-conflict-pick="job_title:mine"]').check();
+  await dialog.locator('[data-conflict-confirm]').click();
+  await expect(page.locator('[data-testid="offline-problems"]')).toHaveCount(0);
   await expect.poll(() => server.rows.get(AMINA)!['job_title']).toBe('Head of buying');
 });
 
@@ -237,9 +239,11 @@ test('lost access removes record', async ({ page, context }) => {
   // The share is taken away on the server; the next sync tells the device.
   server.shared.delete(OMAR);
   const before = server.pulls;
+  await syncStatus(page).click();
   await page.locator('[data-testid="sync-now"]').click();
   await expect.poll(() => server.pulls).toBeGreaterThan(before);
   await expect(page.locator('[data-testid="sync-now"]')).toBeEnabled();
+  await page.keyboard.press('Escape');
 
   // Offline, the list is the device's: Omar is gone from it, Amina stays.
   await context.setOffline(true);

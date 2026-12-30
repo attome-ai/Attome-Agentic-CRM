@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { SdkService } from '@attome/base';
-import { OFFLINE_FILE_UPLOADER, OFFLINE_STORE, OfflineQueueService, QueuedOp } from './offline-queue.service';
+import { NewOp, OFFLINE_FILE_UPLOADER, OFFLINE_STORE, OfflineQueueService, QueuedOp } from './offline-queue.service';
 import { OfflineProfileBundle, PROFILE_KEY } from './state-machine';
 import { OfflineSearch } from './offline-search';
 
@@ -11,6 +11,10 @@ const FIRST_BACKOFF_MS = 2_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
 const PERIOD_MS = 5 * 60_000;
 const DAY_MS = 86_400_000;
+/** Where the changes the server did not take are kept, in the store's `meta`. */
+const PROBLEMS_KEY = 'problems';
+/** Why a change was not taken when an earlier one to the same record was not. */
+const WAITS = 'depends_on_failed';
 
 /** One push result (`OpResult`). */
 export interface PushResult {
@@ -45,6 +49,12 @@ function withoutSeq(op: QueuedOp): Omit<QueuedOp, 'seq' | 'files'> {
   void seq;
   void files;
   return rest;
+}
+
+/** `kept` without the changes in `gone`. */
+function without(kept: readonly SyncProblem[], gone: readonly SyncProblem[]): SyncProblem[] {
+  const ids = new Set(gone.map(({ op }) => op.client_op_id));
+  return kept.filter(({ op }) => !ids.has(op.client_op_id));
 }
 
 /** The next wait after a failure: doubling from 2 s, at most 5 minutes. Pure. */
@@ -82,7 +92,7 @@ export class SyncService {
   readonly syncing = signal(false);
   /** B18-T10: syncing has started for a registered device. */
   readonly active = signal(false);
-  /** Changes the server refused or that clashed, for the person to see. */
+  /** Changes the server refused or that clashed. They stay on the device until the person settles them. */
   readonly problems = signal<SyncProblem[]>([]);
   /** B18-T10: when the last full sync finished (epoch ms), for the header. */
   readonly lastSyncAt = signal<number | null>(null);
@@ -128,6 +138,7 @@ export class SyncService {
     this.periodTimer = setInterval(() => void this.sync(), PERIOD_MS);
     void this.store.get<number>('meta', 'lastSyncAt').then(at => this.lastSyncAt.set(at ?? null)).catch(() => undefined);
     void this.queue.recount().catch(() => undefined);
+    void this.keep(kept => kept).catch(() => undefined);
     void this.sync();
   }
 
@@ -151,6 +162,7 @@ export class SyncService {
       if (expired(last, maxDays, now)) {
         await this.store.wipe();
         await this.queue.recount();
+        this.problems.set([]);
         this.lastError.set('expired');
         return false;
       }
@@ -196,14 +208,13 @@ export class SyncService {
       } },
       ));
       const byId = new Map(batch.map(op => [op.client_op_id, op]));
-      for (const result of answer.results) {
+      const answered = answer.results.flatMap(result => {
         const op = byId.get(result.client_op_id);
-        if (op === undefined) continue;
-        if (result.status === 'conflict' || result.status === 'rejected') {
-          this.problems.update(p => [...p, { result, op }]);
-        }
-        await this.queue.remove(op.seq);
-      }
+        return op ? [{ result, op }] : [];
+      });
+      // Kept before it leaves the queue, so closing the page in between loses nothing.
+      await this.add(answered.filter(({ result }) => result.status === 'conflict' || result.status === 'rejected'));
+      for (const { op } of answered) await this.queue.remove(op.seq);
     }
   }
 
@@ -224,7 +235,7 @@ export class SyncService {
         );
         if (result.kind === 'error') throw new Error(result.message);
         if (result.kind === 'rejected') {
-          this.problems.update(p => [...p, {
+          await this.add([{
             op: current,
             result: {
               client_op_id: current.client_op_id, status: 'rejected', id: current.id,
@@ -246,9 +257,37 @@ export class SyncService {
     return current;
   }
 
-  /** Clears a problem the person dealt with. */
-  dismiss(problem: SyncProblem): void {
-    this.problems.update(p => p.filter(x => x !== problem));
+  /**
+   * Sends a change after all: the one that settles a clash, or a refused one
+   * as it was. What waited for it to go first follows it.
+   */
+  async send(problem: SyncProblem, change: NewOp = problem.op): Promise<void> {
+    const followers = this.problems().filter(({ op, result }) =>
+      op.client_op_id !== problem.op.client_op_id && op.entity === problem.op.entity && op.id === problem.op.id && result.code === WAITS);
+    for (const op of [change, ...followers.map(one => one.op)]) await this.queue.enqueue(op);
+    await this.remove([problem, ...followers]);
+    await this.sync();
+  }
+
+  /** Gives a change up: what was entered is gone. */
+  drop(problem: SyncProblem): Promise<void> {
+    return this.remove([problem]);
+  }
+
+  private add(problems: readonly SyncProblem[]): Promise<void> {
+    return problems.length ? this.keep(kept => [...without(kept, problems), ...problems]) : Promise.resolve();
+  }
+
+  private remove(problems: readonly SyncProblem[]): Promise<void> {
+    return this.keep(kept => without(kept, problems));
+  }
+
+  /** Changes what is kept on the device; another tab may have changed it too. */
+  private async keep(change: (kept: SyncProblem[]) => SyncProblem[]): Promise<void> {
+    const before = (await this.store.get<SyncProblem[]>('meta', PROBLEMS_KEY)) ?? [];
+    const now = change(before);
+    if (now !== before) await this.store.put('meta', PROBLEMS_KEY, now);
+    this.problems.set(now);
   }
 
   /** The offline profile, kept when it changed; none (404) or a failure keeps the last one. */

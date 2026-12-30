@@ -18,9 +18,6 @@ export { PUSH_BATCH, SyncService, expired, nextBackoff } from './sync.service';
 export { OfflineSearch, normaliseArabic, recordText } from './offline-search';
 export type { OfflineHit } from './offline-search';
 export type { PushResult, SyncProblem } from './sync.service';
-export { ConflictDialogComponent, conflictRows, resolvedOp } from './conflict-dialog.component';
-export type { ConflictRow } from './conflict-dialog.component';
-export { SyncErrorsPanelComponent, errorLink } from './sync-errors-panel.component';
 export {
   PROFILE_KEY, availableTransitions, currentState, queueTransition, storedStateModel, transitionOp,
 } from './state-machine';

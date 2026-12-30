@@ -9,8 +9,10 @@ Offline use needs the `offline` module and the offline pack (which adds the
 two profile entities). Devices register themselves (`POST /api/v1/devices`)
 the first time the app signs in. Once registered and not being wiped, the phone app starts
 syncing when its person has a profile (`GET /api/v1/offline/profile` answers); a browser is
-not a device and never syncs offline. A change the sync could not apply is shown to the person:
-a conflict in a dialog with both values, a refused change in a list linking to its record.
+not a device and never syncs offline. A change the sync could not apply stays on the device until
+the person has dealt with it: a line on every page leads to these changes, with what was entered
+and why each was not saved. A conflict is settled field by field; a refused change is corrected,
+sent again or given up.
 
 ## Offline profiles
 

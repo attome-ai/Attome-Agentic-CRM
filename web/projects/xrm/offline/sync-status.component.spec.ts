@@ -1,12 +1,13 @@
 import { TestBed } from '@angular/core/testing';
-import { LangService, SdkService, newId } from '@attome/base';
+import { newId } from '@attome/base';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryBackend, OfflineStore } from './offline-store';
 import { OFFLINE_FILE_UPLOADER, OFFLINE_STORE, OfflineQueueService, OfflineUploadResult } from './offline-queue.service';
 import { SyncStatusComponent } from './sync-status.component';
 import { SyncService } from './sync.service';
-import { sdkFromApi } from '../testing/sdk-from-api';
+import { openInTest } from '../testing/page';
+import { pageProviders } from '../testing/page-providers';
 
 describe('B18-T10 sync status and offline files', () => {
   let backend: MemoryBackend;
@@ -26,36 +27,49 @@ describe('B18-T10 sync status and offline files', () => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
+        ...pageProviders(api),
         { provide: OFFLINE_STORE, useFactory: () => new OfflineStore(backend) },
-        { provide: SdkService, useValue: sdkFromApi(api) },
         { provide: OFFLINE_FILE_UPLOADER, useValue: { upload } },
-        { provide: LangService, useValue: {
-          translate: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key,
-        } },
       ],
     });
   });
 
   afterEach(() => TestBed.inject(SyncService).stop());
 
-  it('shows queue count', async () => {
+  it('is only a sign while all is sent, and says in words how many changes wait', async () => {
     const queue = TestBed.inject(OfflineQueueService);
+    const sync = TestBed.inject(SyncService);
+    sync.active.set(true);
+    const { find, text, press, settle } = await openInTest(SyncStatusComponent, {});
+    expect([text('[data-testid="sync-status"]'), find('[data-testid="sync-status"]').getAttribute('aria-label')]).toEqual(['', 'offline.status.online']);
     await queue.enqueue({ kind: 'create', entity: 'task', id: newId(), changed: { subject: 'One' } });
     await queue.enqueue({ kind: 'create', entity: 'task', id: newId(), changed: { subject: 'Two' } });
-    TestBed.inject(SyncService).active.set(true);
+    await settle();
+    expect(text('[data-testid="sync-status"]')).toBe('offline.status.short offline.status.online 2');
 
-    const fixture = TestBed.createComponent(SyncStatusComponent);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('[data-testid="sync-status"]')).not.toBeNull();
-    expect(el.querySelector('[data-testid="sync-status-waiting"]')?.textContent).toContain('2');
+    await press('[data-testid="sync-status"]');
+    expect(text('[data-testid="sync-status-waiting"]')).toBe('offline.status.waiting 2 2');
+    expect(text('.stand')).toContain('offline.status.never');
+    sync.setDevice('device-1');
+    await press('[data-testid="sync-now"]');
+    await vi.waitFor(() => expect([queue.waiting(), sync.syncing()]).toEqual([0, false]));
+    await settle();
+    expect(text('.stand')).toContain('offline.status.lastSync');
   });
 
-  it('hidden until syncing starts', () => {
-    const fixture = TestBed.createComponent(SyncStatusComponent);
-    fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="sync-status"]')).toBeNull();
+  it('says when this device is offline', async () => {
+    TestBed.inject(SyncService).active.set(true);
+    const { text, settle } = await openInTest(SyncStatusComponent, {});
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    globalThis.dispatchEvent(new Event('offline'));
+    await settle();
+    expect(text('[data-testid="sync-status"]')).toBe('offline.status.offline');
+    vi.restoreAllMocks();
+  });
+
+  it('is not there until syncing starts', async () => {
+    const { has } = await openInTest(SyncStatusComponent, {});
+    expect(has('[data-testid="sync-status"]')).toBe(false);
   });
 
   it('file op waits for upload', async () => {

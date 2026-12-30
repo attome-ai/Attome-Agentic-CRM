@@ -1160,6 +1160,7 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
         // D-791 rule 6: warnings never block; the save went through.
         this.saveWarnings.set(writeWarnings(r));
         this.duplicateNotice.set(duplicateWarningsOf(r));
+        if (!id) this.recordChanges.tellCreated(this.entityLogicalName);
         this.onRecordLoaded(r);
         this.saveParts(r);
       },

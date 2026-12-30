@@ -482,9 +482,13 @@ describe('EngineFormBase — submit button state', () => {
     const c = fixture.componentInstance;
 
     expect(c.canSave()).toBe(true);
+    // Said while the page still stands at the empty form's address.
+    const told = vi.fn(() => expect(navigate).not.toHaveBeenCalled());
+    TestBed.inject(RecordChangeNotifier).created.subscribe(told);
 
     c.save();
 
+    expect(told).toHaveBeenCalledExactlyOnceWith('user_account');
     expect(svc.create).toHaveBeenCalledOnce();
     expect(navigate).toHaveBeenCalledWith(
       ['/xrm', 'entity', 'user_account', 'form'],

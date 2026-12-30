@@ -8,6 +8,9 @@ that makes it; the release gate's contract step refuses a release that breaks th
 ## [Unreleased]
 
 ### Breaking
+- `@attome/xrm/offline` no longer exports `ConflictDialogComponent`, `conflictRows`, `resolvedOp`, `ConflictRow`,
+  `SyncErrorsPanelComponent` and `errorLink`: a clash is settled in the forms' own dialog. `SyncService` has `send` and
+  `drop` in place of `dismiss`.
 - `ChatService.createFlowDraft` of `@attome/xrm/ai/chat` answers `{ flow, version }` instead of the flow's id.
 - The server works out what a line of a quote, an order or an invoice costs. A line saved without a price gets
   the customer's or the price list's (422 `no_price` on `unit_price` when there is none), and `line_total`,
@@ -1279,6 +1282,10 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- A change made offline that clashed with somebody else's, or that the server refused, was gone once the page was closed or
+  the question put off. It stays on the device now until it is settled, corrected, sent again or given up; what waited for
+  it goes along. The sync state is there on a phone too, and a refusal says which field it is about and why; a passing
+  failure of the server has the code `unavailable`.
 - A question asked beside a record showed a technical line about that record in the chat. It says now which record the
   question was about.
 - A form that cannot be saved names every field that is missing or wrong at its top, each a way to the field, marks them

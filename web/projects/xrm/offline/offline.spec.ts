@@ -109,6 +109,30 @@ describe('offline', () => {
     expect(await TestBed.inject(OFFLINE_STORE).get('meta', 'maxDaysOffline')).toBe(30);
   });
 
+  it('a change that clashed stays on the device until it is settled, in every tab once', async () => {
+    const { queue, sync } = setup();
+    const op = await queue.enqueue({ kind: 'update', entity: 'task', id: 't1', base_row_version: 3, changed: { status: 'done' } });
+    const clash = { client_op_id: op.client_op_id, status: 'conflict', id: 't1', row_version: 4, server_values: { status: 'open' } };
+    api.post.mockImplementation((path: string) => of(path === '/api/v1/offline/pull' ? { upserts: [], removals: [], done: true } : { results: [clash] }));
+    sync.setDevice('device-1');
+    expect(await sync.sync()).toBe(true);
+    expect([await queue.size(), sync.problems().length]).toEqual([0, 1]);
+
+    // A new app start over the same database still knows it.
+    const again = setup();
+    expect(again.sync.problems()).toEqual([]);
+    again.sync.start('device-1');
+    await vi.waitFor(() => expect(again.sync.problems().map(problem => problem.op.changed)).toEqual([{ status: 'done' }]));
+    await vi.waitFor(() => expect(again.sync.syncing()).toBe(false));
+
+    // The page was closed before the change left the queue: it is asked about once.
+    await again.store.put('queue', '000000000009', { ...op, seq: 9 });
+    await again.sync.sync();
+    expect(again.sync.problems()).toHaveLength(1);
+    await again.sync.drop(again.sync.problems()[0]);
+    expect([again.sync.problems(), await again.store.get('meta', 'problems')]).toEqual([[], []]);
+  });
+
   it('expired device wipes', async () => {
     const { store, queue, sync } = setup();
     const now = Date.UTC(2026, 9, 19);

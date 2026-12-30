@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, booleanAttribute, computed, effect, inject, input, output, signal } from '@angular/core';
 import { LangService, MomentPipe, TranslatePipe, VersionConflictState } from '@attome/base';
 import { ModalComponent } from '@attome/base/ui';
 import type { FieldSchema } from '@attome/xrm';
@@ -22,7 +22,7 @@ interface ConflictRow {
  * A16-T3: a save refused because someone else changed the record since it
  * was loaded. Lists each attribute they changed, with the value typed here
  * and theirs (who, when), and asks per attribute: keep mine or take theirs
- * ("keep mine" by default). Confirming answers `resolve` with the choices;
+ * ("keep mine" by default, nothing when it is `undecided`). Confirming answers `resolve` with the choices;
  * cancelling answers `cancelled`. Neither touches the values on screen: the
  * form decides. Changes to fields this person may not read are only counted.
  */
@@ -34,6 +34,12 @@ interface ConflictRow {
   template: `
     <base-modal [open]="true" wide testId="conflict-dialog" [heading]="'conflictDialog.title' | translate"
                 [lead]="'conflictDialog.intro' | translate" (closed)="cancelled.emit()">
+      @if (rows().length > 1) {
+        <div class="btn-row-inline">
+          <button type="button" class="btn btn-sm" data-conflict-all="mine" (click)="pickAll('mine')">{{ 'conflictDialog.allMine' | translate }}</button>
+          <button type="button" class="btn btn-sm" data-conflict-all="theirs" (click)="pickAll('theirs')">{{ 'conflictDialog.allTheirs' | translate }}</button>
+        </div>
+      }
       <div class="table-wrap">
         <table>
           <thead>
@@ -50,7 +56,7 @@ interface ConflictRow {
                 <td>
                   <label class="checkbox-row">
                     <input type="radio" [name]="'conflict-' + row.name" [attr.data-conflict-pick]="row.name + ':mine'"
-                           [checked]="choices()[row.name] !== 'theirs'" (change)="pick(row.name, 'mine')" />
+                           [checked]="choices()[row.name] === 'mine'" (change)="pick(row.name, 'mine')" />
                     <span dir="auto">{{ row.mine }}</span>
                   </label>
                 </td>
@@ -72,7 +78,7 @@ interface ConflictRow {
       }
       <ng-container modalActions>
         <button type="button" class="btn" data-conflict-cancel (click)="cancelled.emit()">{{ 'conflictDialog.cancel' | translate }}</button>
-        <button type="button" class="btn-primary" data-conflict-confirm (click)="confirm()">{{ 'conflictDialog.confirm' | translate }}</button>
+        <button type="button" class="btn-primary" data-conflict-confirm [disabled]="!decided()" (click)="confirm()">{{ 'conflictDialog.confirm' | translate }}</button>
       </ng-container>
     </base-modal>
   `,
@@ -87,6 +93,8 @@ export class ConflictDialogComponent {
   readonly mine = input<Readonly<Record<string, unknown>>>({});
   /** The record type's fields: their names, and how their values read. */
   readonly fields = input<readonly FieldSchema[]>([]);
+  /** Nothing is chosen beforehand: the values were typed a while ago, and neither side's may go by itself. */
+  readonly undecided = input(false, { transform: booleanAttribute });
 
   /** Confirmed, with a choice for every listed attribute. */
   readonly resolve = output<ConflictChoices>();
@@ -113,12 +121,18 @@ export class ConflictDialogComponent {
     });
   });
 
+  protected readonly decided = computed(() => this.rows().every(row => this.choices()[row.name]));
+
   constructor() {
-    // A new conflict starts again from "keep mine" for every attribute.
+    // Another conflict starts from the beginning.
     effect(() => {
-      const names = this.details().changedAttributes.map(change => change.name);
-      this.choices.set(Object.fromEntries(names.map(name => [name, 'mine' as ConflictChoice])));
+      if (this.undecided()) this.choices.set({});
+      else this.pickAll('mine');
     });
+  }
+
+  protected pickAll(choice: ConflictChoice): void {
+    this.choices.set(Object.fromEntries(this.details().changedAttributes.map(change => [change.name, choice])));
   }
 
   pick(name: string, choice: ConflictChoice): void {

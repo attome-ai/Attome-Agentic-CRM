@@ -68,6 +68,16 @@ describe('ConflictDialogComponent (A16-T3)', () => {
     expect(answered).toEqual({ amount: 'mine', stage: 'theirs' });
   });
 
+  it('chooses one side in every field at once', () => {
+    const { root, dialog, fixture } = setUp();
+    let answered: ConflictChoices | null = null;
+    dialog.resolve.subscribe(choices => (answered = choices));
+    (root.querySelector('[data-conflict-all="theirs"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (root.querySelector('[data-conflict-confirm]') as HTMLButtonElement).click();
+    expect(answered).toEqual({ amount: 'theirs', stage: 'theirs' });
+  });
+
   it('cancels without choosing', () => {
     const { root, dialog } = setUp();
     let cancelled = false;
