@@ -1,5 +1,5 @@
 //! U10-T2: every registered setting is reachable from every surface — the
-//! admin console (its area), the API (`/api/v1/admin/settings`), the CLI
+//! settings page (under its area's name), the API (`/api/v1/admin/settings`), the CLI
 //! (`attome settings`) and the agent tool (`settings.set`). A boot-time-only
 //! setting lives in the configuration file: the console shows it read-only
 //! and the API, the CLI and the tool cannot change it. The test names each
@@ -8,8 +8,10 @@
 use attome_core::setting_descriptor::area;
 use attome_core::setting_registry;
 
-const CONSOLE: &str =
-    include_str!("../../../../web/projects/xrm/core/admin/console/admin-console.component.ts");
+/// The settings page shows every setting the server sends, grouped by area, and heads
+/// each group with the area's name from this catalog.
+const WORDS: &str =
+    include_str!("../../../../web/projects/xrm/core/i18n-en/rest/en.rest.catalog.ts");
 
 fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|w| (*w).to_owned()).collect()
@@ -17,19 +19,20 @@ fn words(list: &[&str]) -> Vec<String> {
 
 #[test]
 fn every_setting_has_a_console_page_api_field_cli_command_and_mcp_tool() {
-    let console_areas = CONSOLE
-        .split_once("ADMIN_AREAS = [")
-        .and_then(|(_, rest)| rest.split_once(']'))
-        .map(|(list, _)| list.to_owned())
+    let named_areas = WORDS
+        .split_once("\n  adminConsole: {")
+        .and_then(|(_, rest)| rest.split_once("\n    area: {"))
+        .and_then(|(_, rest)| rest.split_once('}'))
+        .map(|(names, _)| names.to_owned())
         .unwrap_or_default();
     let settable = attome_ai::actions::settings::settable_keys();
     let mut missing = Vec::new();
     for d in setting_registry().iter() {
         let key = d.key;
         let area = area(key);
-        if area == "other" || !console_areas.contains(&format!("'{area}'")) {
+        if area == "other" || !named_areas.contains(&format!("\n      {area}: '")) {
             missing.push(format!(
-                "{key}: console page (area `{area}` is not one of the console's areas)"
+                "{key}: settings page (area `{area}` has no name there)"
             ));
         }
         if attome::cmd::settings::parse(&words(&["get", key, "--url", "http://crm"])).is_err() {

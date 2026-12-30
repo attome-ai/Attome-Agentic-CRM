@@ -164,17 +164,30 @@ pub(crate) async fn score_entity(
             live_row_predicate("t", meta.is_append_only).unwrap_or_else(|| "true".to_owned())
         ),
     };
-    let row_count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {}", of.live))
+    let required: Vec<&AttrInfo> = meta.attrs.iter().filter(|a| a.is_required).collect();
+    // The live records and, for each required field, those that lack it.
+    let counts = std::iter::once("count(*)".to_owned())
+        .chain(required.iter().map(|attr| {
+            format!(
+                "count(*) FILTER (WHERE t.{} IS NULL)",
+                quote_ident(&attr.logicalname)
+            )
+        }))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let counted: Vec<i64> = sqlx::query_scalar(&format!("SELECT ARRAY[{counts}] FROM {}", of.live))
         .fetch_one(db)
         .await
         .map_err(AppError::internal)?;
-    let required: Vec<&AttrInfo> = meta.attrs.iter().filter(|a| a.is_required).collect();
+    let (row_count, lacking) = counted
+        .split_first()
+        .map_or((0, &[][..]), |(all, lacking)| (*all, lacking));
     close_settled(&of, &required).await?;
 
     let mut opened = 0;
     if row_count > 0 {
         if !required.is_empty() {
-            opened += score_completeness(&of, &required, row_count, issue_budget).await?;
+            opened += score_completeness(&of, &required, lacking, row_count, issue_budget).await?;
         }
         opened += score_uniqueness(&of, row_count, issue_budget - opened).await?;
     }
@@ -192,26 +205,22 @@ pub(crate) async fn score_entity(
 /// Closes the issues whose check passes now: the value was filled in, its field
 /// is no longer required, the duplicate pair was settled, or the record is gone.
 async fn close_settled(of: &Scoring<'_>, required: &[&AttrInfo]) -> Result<(), AppError> {
-    let names: Vec<String> = required.iter().map(|a| a.logicalname.clone()).collect();
-    // Never true, and names the bound list when the entity requires nothing.
-    let mut missing = "$2::text[] IS NULL".to_owned();
-    for (at, attr) in required.iter().enumerate() {
-        missing.push_str(&format!(
-            " OR (i.field_logicalname = ($2::text[])[{}] AND t.{} IS NULL)",
-            at + 1,
-            quote_ident(&attr.logicalname)
-        ));
-    }
+    let names: Vec<&str> = required.iter().map(|a| a.logicalname.as_str()).collect();
+    // One record per issue, so it is read whole: which field an issue is about
+    // only its row says, and an append-only record has no `is_active`.
     sqlx::query(&format!(
         "UPDATE quality_issue i SET status = 'resolved', resolved_at = now() \
           WHERE i.entity_logicalname = $1 AND i.status IN ('open', 'in_progress') \
-            AND NOT EXISTS (SELECT 1 FROM {live} AND t.id = i.record_id AND ( \
-                    (i.dimension = 'completeness' AND ({missing})) \
+            AND NOT EXISTS (SELECT 1 FROM {} t CROSS JOIN LATERAL to_jsonb(t) AS r(record) \
+                 WHERE t.id = i.record_id \
+                   AND COALESCE((r.record ->> 'is_active')::boolean, true) AND ( \
+                    (i.dimension = 'completeness' AND i.field_logicalname = ANY($2) \
+                        AND r.record ->> i.field_logicalname IS NULL) \
                  OR (i.dimension = 'uniqueness' AND EXISTS ( \
                         SELECT 1 FROM duplicate_candidate c \
                          WHERE c.entity_logicalname = $1 AND c.status = 'open' \
                            AND i.record_id IN (c.record_a, c.record_b)))))",
-        live = of.live
+        quote_ident(of.entity)
     ))
     .bind(of.entity)
     .bind(&names)
@@ -338,33 +347,24 @@ async fn score_rules_and_overall(of: &Scoring<'_>, row_count: i64) -> Result<(),
     Ok(())
 }
 
-/// Scores the required fields and opens at most `budget` issues for records
-/// that lack one; how many it opened.
+/// Scores the required fields, each lacking in as many records as `lacking`
+/// says, and opens at most `budget` issues for them; how many it opened.
 async fn score_completeness(
     of: &Scoring<'_>,
     required: &[&AttrInfo],
+    lacking: &[i64],
     row_count: i64,
     budget: i64,
 ) -> Result<i64, AppError> {
     let sample_size = row_count * i64::try_from(required.len()).unwrap_or(i64::MAX);
-    let mut empty = 0;
     let mut opened = 0;
-    for attr in required {
-        let col = quote_ident(&attr.logicalname);
-        let nulls: i64 = sqlx::query_scalar(&format!(
-            "SELECT count(*) FILTER (WHERE t.{col} IS NULL) FROM {}",
-            of.live
-        ))
-        .fetch_one(of.db)
-        .await
-        .map_err(AppError::internal)?;
-        empty += nulls;
-        if nulls > 0 && opened < budget {
+    for (attr, records) in required.iter().zip(lacking) {
+        if *records > 0 && opened < budget {
             opened += sqlx::query(&format!(
                 "INSERT INTO quality_issue \
                     (entity_logicalname, period, dimension, record_id, field_logicalname, detail) \
                  SELECT $1, $2, 'completeness', t.id, $3, $4 \
-                   FROM {live} AND t.{col} IS NULL \
+                   FROM {live} AND t.{} IS NULL \
                     AND NOT EXISTS (SELECT 1 FROM quality_issue i \
                                      WHERE i.entity_logicalname = $1 AND i.record_id = t.id \
                                        AND i.dimension = 'completeness' AND i.field_logicalname = $3 \
@@ -372,6 +372,7 @@ async fn score_completeness(
                   ORDER BY t.id LIMIT $5 \
                  ON CONFLICT (entity_logicalname, period, dimension, record_id, field_logicalname) \
                  DO NOTHING",
+                quote_ident(&attr.logicalname),
                 live = of.live
             ))
             .bind(of.entity)
@@ -385,6 +386,7 @@ async fn score_completeness(
             .rows_affected() as i64;
         }
     }
+    let empty: i64 = lacking.iter().sum();
     let (pass_count, score) = compute_score(empty, sample_size);
     upsert_score(of, COMPLETENESS, (pass_count, empty, sample_size), score).await?;
     Ok(opened)

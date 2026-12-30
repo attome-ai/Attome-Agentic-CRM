@@ -162,14 +162,11 @@ pub fn search_words(asset: &Asset) -> [String; 3] {
     ]
 }
 
-/// The search vector of the three texts of [`search_words`], given as SQL.
-fn vector_of(names: &str, reference: &str, descriptions: &str) -> String {
-    format!(
-        "(setweight(to_tsvector('simple', {names}), 'A') \
-          || setweight(to_tsvector('simple', {reference}), 'B') \
-          || setweight(to_tsvector('simple', {descriptions}), 'D'))"
-    )
-}
+/// The search vector of the three texts of [`search_words`], which stand in the
+/// columns of `t`.
+const SEARCH_VECTOR: &str = "(setweight(to_tsvector('simple', t.names), 'A') \
+     || setweight(to_tsvector('simple', t.reference), 'B') \
+     || setweight(to_tsvector('simple', t.descriptions), 'D'))";
 
 /// `columns` of every live row of `table` `a` (none when the table does not
 /// exist).
@@ -359,7 +356,6 @@ pub async fn rebuild_assets(state: &EngineState) -> Result<RebuildCounts, AppErr
         references.push(reference);
         descriptions.push(description);
     }
-    let vector = vector_of("t.names", "t.reference", "t.descriptions");
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let changed = sqlx::query(&format!(
         "INSERT INTO catalog_asset AS o (id, kind, ref, parent_ref, name_en, name_ar, \
@@ -367,7 +363,7 @@ pub async fn rebuild_assets(state: &EngineState) -> Result<RebuildCounts, AppErr
                 updated_at) \
          SELECT uuidv7(), u.kind, u.ref, u.parent, u.name_en, u.name_ar, u.desc_en, u.desc_ar, \
                 u.status, u.domain, u.label, u.search, now() \
-           FROM (SELECT t.*, {vector} AS search, \
+           FROM (SELECT t.*, {SEARCH_VECTOR} AS search, \
                         CASE WHEN COALESCE(t.desc_en, t.desc_ar) IS NULL THEN 'missing' \
                              ELSE 'draft' END AS status \
                    FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], \
@@ -596,6 +592,24 @@ fn words_query(q: Option<&str>) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" & "))
 }
 
+/// The assets the words (`$3`) and the reference (`$4`) of an [`AssetFilter`] let
+/// through.
+const FOUND: &str = "($3::text IS NULL OR a.search @@ to_tsquery('simple', $3)) \
+     AND ($4::text IS NULL OR a.ref = $4)";
+
+/// Of those, the ones of the chosen kind (`$5`), domain (`$6`) and label (`$7`).
+const CHOSEN: &str = "($5::text IS NULL OR a.kind = $5) \
+     AND ($6::uuid IS NULL OR a.domain_ref = $6) \
+     AND ($7::text IS NULL OR a.label = $7)";
+
+/// [`CHOSEN`] without the choice the counts of `f.facet` are for.
+const CHOSEN_ELSEWHERE: &str = "(f.facet = 'kind' OR $5::text IS NULL OR a.kind = $5) \
+     AND (f.facet = 'domain' OR $6::uuid IS NULL OR a.domain_ref = $6) \
+     AND (f.facet = 'label' OR $7::text IS NULL OR a.label = $7)";
+
+/// The most values one facet offers.
+const FACET_VALUES: usize = 50;
+
 /// A page of the visible assets `filter` selects, their total and the facet
 /// counts. What is called by the words comes first, then what is only
 /// described by them; of either, what a person looks for most: entities, then
@@ -609,28 +623,8 @@ pub async fn search_assets(
 ) -> Result<(Vec<CatalogAssetSummary>, i64, CatalogFacets), AppError> {
     let db = &state.base.db;
     let q = words_query(filter.q.as_deref());
-    // Every choice but the one `leaving` names.
-    let selected = |leaving: &str| {
-        let all = |facet: &str| facet == leaving;
-        format!(
-            "{VISIBLE} AND ($3::text IS NULL OR a.search @@ to_tsquery('simple', $3)) \
-             AND ({} OR $4::text IS NULL OR a.kind = $4) \
-             AND ({} OR $5::uuid IS NULL OR a.domain_ref = $5) \
-             AND ({} OR $6::text IS NULL OR a.label = $6) \
-             AND ($7::text IS NULL OR a.ref = $7)",
-            all("kind"),
-            all("domain"),
-            all("label")
-        )
-    };
-    let matching = selected("");
-    let name = if filter.in_arabic {
-        "COALESCE(a.name_ar, a.name_en, a.ref)"
-    } else {
-        "COALESCE(a.name_en, a.name_ar, a.ref)"
-    };
     let items: Vec<CatalogAssetSummary> = sqlx::query_as(&format!(
-        "SELECT {ASSET_COLUMNS} FROM catalog_asset a WHERE {matching} \
+        "SELECT {ASSET_COLUMNS} FROM catalog_asset a WHERE {VISIBLE} AND {FOUND} AND {CHOSEN} \
           ORDER BY CASE WHEN $3::text IS NULL THEN false \
                         ELSE ts_rank('{{0, 0, 0, 1}}', a.search, to_tsquery('simple', $3)) \
                              < 0.0001 END, \
@@ -639,57 +633,67 @@ pub async fn search_assets(
                                         'agent_tool'], a.kind), \
                    CASE WHEN $3::text IS NULL THEN 0 \
                         ELSE ts_rank(a.search, to_tsquery('simple', $3)) END DESC, \
-                   lower({name}), a.ref \
-          LIMIT $8 OFFSET $9"
+                   lower(CASE WHEN $8 THEN COALESCE(a.name_ar, a.name_en, a.ref) \
+                              ELSE COALESCE(a.name_en, a.name_ar, a.ref) END), a.ref \
+          LIMIT $9 OFFSET $10"
     ))
     .bind(scope.entities.as_deref())
     .bind(&scope.hidden_attributes)
     .bind(q.as_deref())
+    .bind(filter.reference.as_deref())
     .bind(filter.kind.as_deref())
     .bind(filter.domain)
     .bind(filter.label.as_deref())
-    .bind(filter.reference.as_deref())
+    .bind(filter.in_arabic)
     .bind(page_size)
     .bind(offset)
     .fetch_all(db)
     .await
     .map_err(AppError::internal)?;
     let total: i64 = sqlx::query_scalar(&format!(
-        "SELECT count(*) FROM catalog_asset a WHERE {matching}"
+        "SELECT count(*) FROM catalog_asset a WHERE {VISIBLE} AND {FOUND} AND {CHOSEN}"
     ))
     .bind(scope.entities.as_deref())
     .bind(&scope.hidden_attributes)
     .bind(q.as_deref())
+    .bind(filter.reference.as_deref())
     .bind(filter.kind.as_deref())
     .bind(filter.domain)
     .bind(filter.label.as_deref())
-    .bind(filter.reference.as_deref())
     .fetch_one(db)
     .await
     .map_err(AppError::internal)?;
+    let counted: Vec<(String, String, Option<String>, i64)> = sqlx::query_as(&format!(
+        "SELECT g.facet, g.value, d.name::text, g.count \
+           FROM (SELECT f.facet, f.value, count(*) AS count \
+                   FROM catalog_asset a \
+                  CROSS JOIN LATERAL (VALUES ('kind', a.kind), ('domain', a.domain_ref::text), \
+                                             ('label', a.label)) AS f(facet, value) \
+                  WHERE f.value IS NOT NULL AND {VISIBLE} AND {FOUND} AND {CHOSEN_ELSEWHERE} \
+                  GROUP BY f.facet, f.value) g \
+           LEFT JOIN data_domain d ON g.facet = 'domain' AND d.id::text = g.value \
+          ORDER BY g.count DESC, g.value"
+    ))
+    .bind(scope.entities.as_deref())
+    .bind(&scope.hidden_attributes)
+    .bind(q.as_deref())
+    .bind(filter.reference.as_deref())
+    .bind(filter.kind.as_deref())
+    .bind(filter.domain)
+    .bind(filter.label.as_deref())
+    .fetch_all(db)
+    .await
+    .map_err(AppError::internal)?;
     let mut facets = CatalogFacets::default();
-    let domain = "(SELECT d.name::text FROM data_domain d WHERE d.id = a.domain_ref)";
-    for (facet, column, name, out) in [
-        ("kind", "a.kind", "NULL::text", &mut facets.kind),
-        ("domain", "a.domain_ref", domain, &mut facets.domain),
-        ("label", "a.label", "NULL::text", &mut facets.label),
-    ] {
-        *out = sqlx::query_as(&format!(
-            "SELECT {column}::text AS value, {name} AS name, count(*) AS count \
-               FROM catalog_asset a WHERE {} AND {column} IS NOT NULL \
-              GROUP BY {column} ORDER BY count(*) DESC, {column} LIMIT 50",
-            selected(facet)
-        ))
-        .bind(scope.entities.as_deref())
-        .bind(&scope.hidden_attributes)
-        .bind(q.as_deref())
-        .bind(filter.kind.as_deref())
-        .bind(filter.domain)
-        .bind(filter.label.as_deref())
-        .bind(filter.reference.as_deref())
-        .fetch_all(db)
-        .await
-        .map_err(AppError::internal)?;
+    for (facet, value, name, count) in counted {
+        let values = match facet.as_str() {
+            "kind" => &mut facets.kind,
+            "domain" => &mut facets.domain,
+            _ => &mut facets.label,
+        };
+        if values.len() < FACET_VALUES {
+            values.push(CatalogFacet { value, name, count });
+        }
     }
     Ok((items, total, facets))
 }
@@ -1199,8 +1203,9 @@ pub async fn set_description(
         ..Asset::default()
     });
     sqlx::query(&format!(
-        "UPDATE catalog_asset SET search = {} WHERE id = $1",
-        vector_of("$2", "$3", "$4")
+        "UPDATE catalog_asset a SET search = {SEARCH_VECTOR} \
+           FROM (SELECT $2::text AS names, $3::text AS reference, $4::text AS descriptions) t \
+          WHERE a.id = $1"
     ))
     .bind(id)
     .bind(names)
@@ -1522,6 +1527,10 @@ const DECIDES: &str = "($1::uuid IS NULL OR EXISTS ( \
         AND d.is_deleted = false AND g.user_id = $1 \
         AND g.role IN ('owner', 'steward', 'deputy')))";
 
+/// The requests for access in the status `$2`, or in every one.
+const REQUESTED: &str = "FROM catalog_access_request r JOIN catalog_asset a ON a.id = r.asset_id \
+     WHERE ($2::text IS NULL OR r.status = $2)";
+
 /// A page of the requests for access `ctx` may decide, in `status` or in every
 /// one: the longest waiting first, then the latest decided.
 pub async fn access_requests(
@@ -1533,13 +1542,9 @@ pub async fn access_requests(
 ) -> Result<(Vec<CatalogAccessRequestItem>, i64), AppError> {
     let db = &state.base.db;
     let decider = (!AdminArea::Compliance.held_by(ctx)).then_some(ctx.user_id);
-    let from = format!(
-        "FROM catalog_access_request r JOIN catalog_asset a ON a.id = r.asset_id \
-          WHERE ($2::text IS NULL OR r.status = $2) AND {DECIDES}"
-    );
     let requests: Vec<CatalogAccessRequest> = sqlx::query_as(&format!(
         "SELECT r.id, r.asset_id, r.requester_id, r.reason, r.status, r.role_ref, r.decided_by, \
-                r.decided_at, r.approval_request_id, r.created_at {from} \
+                r.decided_at, r.approval_request_id, r.created_at {REQUESTED} AND {DECIDES} \
           ORDER BY r.status <> 'pending', r.decided_at DESC, r.created_at, r.id \
           LIMIT $3 OFFSET $4"
     ))
@@ -1550,7 +1555,7 @@ pub async fn access_requests(
     .fetch_all(db)
     .await
     .map_err(AppError::internal)?;
-    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {from}"))
+    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {REQUESTED} AND {DECIDES}"))
         .bind(decider)
         .bind(status)
         .fetch_one(db)
@@ -1837,6 +1842,14 @@ struct PersonalRow {
     label: String,
 }
 
+/// The attributes in use an [`AssetScope`] lets through (`$1`, `$2`).
+const FIELDS_IN_SCOPE: &str = "FROM attribute_info a JOIN entity_info e ON e.id = a.entity_ref \
+      LEFT JOIN catalog_asset c \
+        ON c.kind = 'attribute' AND c.ref = e.logicalname || '.' || a.logicalname \
+     WHERE a.is_active IS NOT FALSE AND e.is_active IS NOT FALSE \
+       AND ($1::text[] IS NULL OR e.logicalname = ANY($1)) \
+       AND NOT ((e.logicalname || '.' || a.logicalname) = ANY($2))";
+
 /// L4-T5: a page of the attributes about people `scope` may see
 /// ([`Sensitivity::FIELD_IS_PERSONAL`]), by entity and attribute, each with
 /// what uses it, named in the language of `locale`.
@@ -1848,21 +1861,14 @@ pub async fn personal_data_map(
     offset: i64,
 ) -> Result<(Vec<PersonalDataItem>, i64), AppError> {
     let db = &state.base.db;
-    let from = format!(
-        "FROM attribute_info a JOIN entity_info e ON e.id = a.entity_ref \
-           LEFT JOIN catalog_asset c \
-             ON c.kind = 'attribute' AND c.ref = e.logicalname || '.' || a.logicalname \
-          WHERE {} AND a.is_active IS NOT FALSE AND e.is_active IS NOT FALSE \
-            AND ($1::text[] IS NULL OR e.logicalname = ANY($1)) \
-            AND NOT ((e.logicalname || '.' || a.logicalname) = ANY($2))",
-        Sensitivity::FIELD_IS_PERSONAL
-    );
     let rows: Vec<PersonalRow> = sqlx::query_as(&format!(
         "SELECT c.id AS asset_id, e.logicalname::text AS entity, a.logicalname::text AS attribute, \
                 COALESCE(e.name, e.logicalname)::text AS entity_name, \
-                COALESCE(a.name, a.logicalname)::text AS attribute_name, {} AS label {from} \
+                COALESCE(a.name, a.logicalname)::text AS attribute_name, {} AS label \
+                {FIELDS_IN_SCOPE} AND {} \
           ORDER BY e.logicalname, a.logicalname LIMIT $3 OFFSET $4",
-        Sensitivity::OF_FIELD
+        Sensitivity::OF_FIELD,
+        Sensitivity::FIELD_IS_PERSONAL
     ))
     .bind(scope.entities.as_deref())
     .bind(&scope.hidden_attributes)
@@ -1871,12 +1877,15 @@ pub async fn personal_data_map(
     .fetch_all(db)
     .await
     .map_err(AppError::internal)?;
-    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {from}"))
-        .bind(scope.entities.as_deref())
-        .bind(&scope.hidden_attributes)
-        .fetch_one(db)
-        .await
-        .map_err(AppError::internal)?;
+    let total: i64 = sqlx::query_scalar(&format!(
+        "SELECT count(*) {FIELDS_IN_SCOPE} AND {}",
+        Sensitivity::FIELD_IS_PERSONAL
+    ))
+    .bind(scope.entities.as_deref())
+    .bind(&scope.hidden_attributes)
+    .fetch_one(db)
+    .await
+    .map_err(AppError::internal)?;
     let nodes: Vec<NodeRef> = rows
         .iter()
         .map(|row| NodeRef::Data {

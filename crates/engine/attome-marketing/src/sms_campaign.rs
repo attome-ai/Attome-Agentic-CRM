@@ -21,7 +21,7 @@
 
 use attome_audit::AuditOperation;
 use attome_core::EngineState;
-use attome_core::consent_rules::allowed_sql;
+use attome_core::consent_rules::allowed_among;
 use attome_core::quote_ident;
 use attome_integration::connector::adapters::sms::{country_of, e164, segments};
 use attome_server::authz::{Authorized, Privilege, PrivilegeKey};
@@ -208,22 +208,27 @@ async fn recipients(
         .await?
         .into_iter()
         .collect();
+    let asked: Vec<(&str, Uuid)> = people.iter().map(|id| (target.as_str(), *id)).collect();
+    let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+    let people: Vec<Uuid> = allowed_among(&mut conn, state, &asked, purpose, &["sms"])
+        .await?
+        .into_iter()
+        .map(|(_, id)| id)
+        .collect();
+    drop(conn);
     if people.is_empty() {
         return Ok((target, Vec::new()));
     }
     let sql = format!(
         "SELECT t.id, t.{} FROM {} t \
-          WHERE t.id = ANY($1) AND COALESCE(trim(t.{}), '') <> '' AND {} \
-          ORDER BY t.id LIMIT $4",
+          WHERE t.id = ANY($1) AND COALESCE(trim(t.{}), '') <> '' \
+          ORDER BY t.id LIMIT $2",
         quote_ident(phone_column),
         quote_ident(&target),
         quote_ident(phone_column),
-        allowed_sql(state, "$3", "t.id", "$2", "'sms'"),
     );
     let rows: Vec<(Uuid, String)> = sqlx::query_as(&sql)
         .bind(&people)
-        .bind(purpose)
-        .bind(&target)
         .bind(MAX_RECIPIENTS as i64)
         .fetch_all(&state.base.db)
         .await
@@ -377,16 +382,13 @@ pub async fn sweep(state: &EngineState) -> Result<u32, AppError> {
     let now = Utc::now();
     let mut sent = 0;
     for (send_id, body, purpose) in sends {
-        // Recipients whose consent still stands, held ones last.
-        let pending: Vec<(String, Uuid, String, bool)> = sqlx::query_as(&format!(
-            "SELECT r.subject_entity, r.subject_id, r.phone, {} \
+        let pending: Vec<(String, Uuid, String)> = sqlx::query_as(
+            "SELECT r.subject_entity, r.subject_id, r.phone \
                FROM sms_campaign_recipient r \
               WHERE r.send_id = $1 AND r.status = 'pending' \
-              ORDER BY r.subject_id LIMIT $3",
-            allowed_sql(state, "r.subject_entity", "r.subject_id", "$2", "'sms'"),
-        ))
+              ORDER BY r.subject_id LIMIT $2",
+        )
         .bind(send_id)
-        .bind(&purpose)
         .bind(BATCH * 5)
         .fetch_all(db)
         .await
@@ -402,18 +404,28 @@ pub async fn sweep(state: &EngineState) -> Result<u32, AppError> {
             .map_err(AppError::internal)?;
             continue;
         }
+        // Consent as it stands now, not as it stood when the list was fixed.
+        let asked: Vec<(&str, Uuid)> = pending
+            .iter()
+            .map(|(entity, id, _)| (entity.as_str(), *id))
+            .collect();
+        let consenting = {
+            let mut conn = db.acquire().await.map_err(AppError::internal)?;
+            allowed_among(&mut conn, state, &asked, &purpose, &["sms"]).await?
+        };
         let mut this_batch = 0;
-        for (_, subject, phone, consent) in pending {
+        for (entity, subject, phone) in &pending {
             if this_batch >= BATCH {
                 break;
             }
+            let consent = consenting.contains(&(entity.as_str(), *subject));
             let outcome: (&str, Option<Uuid>) = if !consent {
                 ("skipped", None)
-            } else if held(&phone, now, &quiet, zone) {
+            } else if held(phone, now, &quiet, zone) {
                 continue;
             } else {
                 this_batch += 1;
-                match attome_integration::sms::send(state, &phone, &body, None).await {
+                match attome_integration::sms::send(state, phone, &body, None).await {
                     Ok(attome_integration::sms::Sent::Accepted(delivery)) => {
                         sent += 1;
                         ("sent", Some(delivery))

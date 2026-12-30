@@ -1195,6 +1195,9 @@ impl EngineSystemBuilder {
         // communication_event_seed.rs's original doc comment for why.
         crate::changeset::boot::apply_platform_definition(&state, "attome-api-communication-event")
             .await?;
+        // The address a received message came from, so that it can be answered;
+        // the engine itself writes and reads it.
+        crate::changeset::boot::apply_platform_definition(&state, "attome-message-sender").await?;
         // M18 Data Catalog Phase 1 (D-466) — glossary_term. No dependency
         // on any prior seed's entity ids (`domain_ref` is plain text, not a
         // `lookup` — see `glossary_seed`'s original doc comment), same

@@ -20,6 +20,7 @@
 
 use attome_core::EngineState;
 use attome_core::change_feed::{ChangeOperation, emit_named};
+use attome_core::consent_rules::{CHANNELS, allowed_among};
 use attome_types::AppError;
 use uuid::Uuid;
 
@@ -62,8 +63,8 @@ pub async fn sweep(state: &EngineState) -> Result<Swept, AppError> {
     let idle = idle_minutes(state);
     let db = &state.base.db;
     loop {
-        let carts: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(&format!(
-            "SELECT c.id, u.contact_ref, {} FROM commerce_cart c \
+        let carts: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT c.id, u.contact_ref FROM commerce_cart c \
                JOIN webportal_user u ON u.id = c.portal_user_id \
                JOIN contact k ON k.id = u.contact_ref \
               WHERE c.status = 'open' AND c.abandoned_cart_outcome IS NULL \
@@ -74,24 +75,23 @@ pub async fn sweep(state: &EngineState) -> Result<Swept, AppError> {
                 AND (NULLIF(k.mobile_phone, '') IS NOT NULL OR NULLIF(k.phone, '') IS NOT NULL \
                      OR NULLIF(k.email, '') IS NOT NULL) \
               ORDER BY c.updated_at, c.id LIMIT $2",
-            // The journey this starts asks again, for the channel it uses.
-            attome_core::consent_rules::allowed_somewhere_sql(
-                state,
-                "'contact'",
-                "u.contact_ref",
-                "$3",
-            ),
-        ))
+        )
         .bind(i32::try_from(idle).unwrap_or(60))
         .bind(BATCH)
-        .bind(PURPOSE)
         .fetch_all(db)
         .await
         .map_err(AppError::internal)?;
         if carts.is_empty() {
             break;
         }
-        for (cart, contact, consented) in carts {
+        // The journey this starts asks again, for the channel it uses.
+        let people: Vec<(&str, Uuid)> = carts.iter().map(|(_, id)| ("contact", *id)).collect();
+        let consenting = {
+            let mut conn = db.acquire().await.map_err(AppError::internal)?;
+            allowed_among(&mut conn, state, &people, PURPOSE, &CHANNELS).await?
+        };
+        for (cart, contact) in carts {
+            let consented = consenting.contains(&("contact", contact));
             let mut tx = attome_db::tx::begin(db).await?;
             let marked = sqlx::query(
                 "UPDATE commerce_cart SET abandoned_cart_outcome = $2, \

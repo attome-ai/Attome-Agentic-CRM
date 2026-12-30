@@ -122,10 +122,10 @@
         <xrm-people-picker [(ids)]="newMembers" [label]="'chat.members' | translate" />
       </div>
     } @else {
-      <label class="field">
-        <span>{{ 'chat.withWhom' | translate }}</span>
-        <xrm-record-picker [(value)]="person" required testId="chat-new-person" />
-      </label>
+      <div class="field">
+        <label for="chat-new-person">{{ 'chat.withWhom' | translate }}</label>
+        <xrm-record-picker inputId="chat-new-person" [(value)]="person" required testId="chat-new-person" />
+      </div>
     }
   </div>
   <ng-container modalActions>

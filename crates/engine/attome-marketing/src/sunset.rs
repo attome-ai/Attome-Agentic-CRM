@@ -26,6 +26,7 @@
 //! and a second worker finds it taken and does nothing. A send's `list_id`
 //! is the policy's id: a re-engagement send has no marketing list.
 
+use attome_core::consent_rules::allowed_among;
 use attome_core::{EngineState, quote_ident};
 use attome_types::AppError;
 use uuid::Uuid;
@@ -36,7 +37,7 @@ pub const JOB: &str = "marketing_sunset";
 /// sunset.
 pub const WAIT_DAYS: i64 = 14;
 /// People one run invites back per entity.
-pub const INVITES_PER_RUN: i64 = 5_000;
+pub const INVITES_PER_RUN: usize = 5_000;
 /// The entities the policy covers.
 pub const ENTITIES: [&str; 2] = ["contact", "lead"];
 /// The policy attributes [`run`] reads beyond E6-T3's.
@@ -132,6 +133,55 @@ async fn design(state: &EngineState, id: Uuid) -> Result<Option<Rendered>, AppEr
     )))
 }
 
+/// The people of `entity` to invite: without engagement for `months`, not
+/// invited yet, and willing to get an email for `purpose`; id and address.
+async fn to_invite(
+    conn: &mut sqlx::PgConnection,
+    state: &EngineState,
+    entity: &str,
+    months: i32,
+    purpose: &str,
+) -> Result<Vec<(Uuid, String)>, AppError> {
+    let mut invited: Vec<(Uuid, String)> = Vec::new();
+    let mut last = Uuid::nil();
+    loop {
+        // Only who agreed at some time, or a run would read everybody.
+        let some: Vec<(Uuid, String)> = sqlx::query_as(&format!(
+            "SELECT t.id, trim(t.email) FROM {} t \
+              WHERE t.id > $1 AND t.is_active IS NOT FALSE AND t.marketing_sunset_at IS NULL \
+                AND t.reengagement_sent_at IS NULL \
+                AND COALESCE(t.last_marketing_engagement_at, t.created_at) \
+                    < now() - make_interval(months => $2) \
+                AND position('@' IN COALESCE(t.email, '')) > 1 \
+                AND EXISTS (SELECT 1 FROM consent_current c \
+                             WHERE c.subject_entity = $3 AND c.subject_id = t.id \
+                               AND c.purpose_key = $4 AND c.status = 'granted') \
+              ORDER BY t.id LIMIT $5",
+            quote_ident(entity)
+        ))
+        .bind(last)
+        .bind(months)
+        .bind(entity)
+        .bind(purpose)
+        .bind(INVITES_PER_RUN as i64)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(AppError::internal)?;
+        let more = some.len() == INVITES_PER_RUN;
+        last = some.last().map_or(last, |(id, _)| *id);
+        let asked: Vec<(&str, Uuid)> = some.iter().map(|(id, _)| (entity, *id)).collect();
+        let willing = allowed_among(&mut *conn, state, &asked, purpose, &["email"]).await?;
+        invited.extend(
+            some.into_iter()
+                .filter(|(id, _)| willing.contains(&(entity, *id))),
+        );
+        if !more || invited.len() >= INVITES_PER_RUN {
+            invited.truncate(INVITES_PER_RUN);
+            return Ok(invited);
+        }
+    }
+}
+
 /// One nightly run.
 pub async fn run(state: &EngineState) -> Result<SunsetRun, AppError> {
     let mut out = SunsetRun::default();
@@ -165,23 +215,7 @@ pub async fn run(state: &EngineState) -> Result<SunsetRun, AppError> {
         }
         let table = quote_ident(entity);
         if let Some(((subject, locale, html, text), purpose)) = &email {
-            let people: Vec<(Uuid, String)> = sqlx::query_as(&format!(
-                "SELECT t.id, trim(t.email) FROM {table} t \
-                  WHERE t.is_active IS NOT FALSE AND t.marketing_sunset_at IS NULL \
-                    AND t.reengagement_sent_at IS NULL \
-                    AND COALESCE(t.last_marketing_engagement_at, t.created_at) \
-                        < now() - make_interval(months => $1) \
-                    AND position('@' IN COALESCE(t.email, '')) > 1 AND {} \
-                  ORDER BY t.id LIMIT $4",
-                attome_core::consent_rules::allowed_sql(state, "$2", "t.id", "$3", "'email'"),
-            ))
-            .bind(months)
-            .bind(entity)
-            .bind(purpose)
-            .bind(INVITES_PER_RUN)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(AppError::internal)?;
+            let people = to_invite(&mut tx, state, entity, months, purpose).await?;
             if !people.is_empty() {
                 let send_id: Uuid = sqlx::query_scalar(
                     "INSERT INTO email_campaign_send \

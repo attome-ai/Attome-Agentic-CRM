@@ -454,8 +454,8 @@ fn an_exported_file_changes_the_records_it_names() {
         stage_and_validate(&app, job).await;
         let checked = rows(&app, &entity, job, "limit=10").await;
         assert_eq!(checked[0]["action"], "update", "{checked:?}");
-        let (status, body) = act(&app, &entity, job, "apply").await;
-        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        // Asked for over the API it would wait for an approval: no columns were
+        // chosen, and the type has a sensitive field.
         attome_records::import_apply::apply(&app.state, job)
             .await
             .expect("apply");

@@ -25,7 +25,7 @@ use std::collections::HashMap;
 
 use attome_audit::AuditOperation;
 use attome_core::EngineState;
-use attome_core::consent_rules::allowed_sql;
+use attome_core::consent_rules::allowed_among;
 use attome_core::quote_ident;
 use attome_server::authz::{Authorized, Privilege};
 use attome_server::security::SecurityContext;
@@ -184,6 +184,14 @@ async fn recipients(
         .await?
         .into_iter()
         .collect();
+    let asked: Vec<(&str, Uuid)> = people.iter().map(|id| (target.as_str(), *id)).collect();
+    let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+    let people: Vec<Uuid> = allowed_among(&mut conn, state, &asked, purpose, &["email"])
+        .await?
+        .into_iter()
+        .map(|(_, id)| id)
+        .collect();
+    drop(conn);
     if people.is_empty() {
         return Ok((target, Vec::new()));
     }
@@ -196,15 +204,11 @@ async fn recipients(
     let sql = format!(
         "SELECT t.id, trim(t.email) FROM {} t \
           WHERE t.id = ANY($1) AND position('@' IN COALESCE(t.email, '')) > 1 {sunset} \
-            AND {} \
-          ORDER BY t.id LIMIT $4",
+          ORDER BY t.id LIMIT $2",
         quote_ident(&target),
-        allowed_sql(state, "$3", "t.id", "$2", "'email'"),
     );
     let rows: Vec<(Uuid, String)> = sqlx::query_as(&sql)
         .bind(&people)
-        .bind(purpose)
-        .bind(&target)
         .bind(MAX_RECIPIENTS as i64)
         .fetch_all(&state.base.db)
         .await
@@ -401,8 +405,8 @@ type SendRow = (
     chrono::DateTime<Utc>,
 );
 
-/// A pending recipient: entity, id, email, token, variant, tracked, consent.
-type PendingRow = (String, Uuid, String, String, Option<String>, bool, bool);
+/// A pending recipient: entity, id, email, token, variant, tracked.
+type PendingRow = (String, Uuid, String, String, Option<String>, bool);
 
 /// A test's version: subject, untracked and tracked bodies.
 type Version = (String, RenderedEmail, RenderedEmail);
@@ -459,16 +463,14 @@ pub async fn sweep(state: &EngineState) -> Result<u32, AppError> {
         } else {
             HashMap::new()
         };
-        let pending: Vec<PendingRow> = sqlx::query_as(&format!(
+        let pending: Vec<PendingRow> = sqlx::query_as(
             "SELECT r.subject_entity, r.subject_id, r.email, r.unsubscribe_token, r.variant, \
-                    r.tracked, {} \
+                    r.tracked \
                FROM email_campaign_recipient r \
               WHERE r.send_id = $1 AND r.status = 'pending' \
-              ORDER BY r.subject_id LIMIT $3",
-            allowed_sql(state, "r.subject_entity", "r.subject_id", "$2", "'email'"),
-        ))
+              ORDER BY r.subject_id LIMIT $2",
+        )
         .bind(send_id)
-        .bind(&purpose)
         .bind(BATCH)
         .fetch_all(db)
         .await
@@ -500,6 +502,15 @@ pub async fn sweep(state: &EngineState) -> Result<u32, AppError> {
             .map_err(AppError::internal)?;
             continue;
         }
+        // Consent as it stands now, not as it stood when the list was fixed.
+        let asked: Vec<(&str, Uuid)> = pending
+            .iter()
+            .map(|(entity, id, ..)| (entity.as_str(), *id))
+            .collect();
+        let consenting = {
+            let mut conn = db.acquire().await.map_err(AppError::internal)?;
+            allowed_among(&mut conn, state, &asked, &purpose, &["email"]).await?
+        };
         // The people's own fields, one query per entity in this batch.
         let mut rows: HashMap<Uuid, Map<String, Value>> = HashMap::new();
         let mut by_entity: HashMap<&str, Vec<Uuid>> = HashMap::new();
@@ -527,7 +538,9 @@ pub async fn sweep(state: &EngineState) -> Result<u32, AppError> {
             }
         }
         let snapshot = RenderedEmail { html, text };
-        for (entity, subject_id, email, token, variant, tracked, consent) in pending {
+        for (entity, subject_id, email, token, variant, tracked) in &pending {
+            let (subject_id, tracked) = (*subject_id, *tracked);
+            let consent = consenting.contains(&(entity.as_str(), subject_id));
             // E4-T1: a test recipient gets the tracked copy, unless they
             // withdrew tracking; then they are not counted.
             let tracked = tracked
@@ -535,7 +548,7 @@ pub async fn sweep(state: &EngineState) -> Result<u32, AppError> {
                 && !attome_notification::tracking::opted_out(
                     &mut *db.acquire().await.map_err(AppError::internal)?,
                     state,
-                    &entity,
+                    entity,
                     subject_id,
                 )
                 .await?;
@@ -556,7 +569,7 @@ pub async fn sweep(state: &EngineState) -> Result<u32, AppError> {
                               WHERE subject_entity = $1 AND subject_id = $2 AND status = 'sent' \
                                 AND attempted_at > now() - interval '7 days')",
                 )
-                .bind(&entity)
+                .bind(entity)
                 .bind(subject_id)
                 .fetch_one(db)
                 .await

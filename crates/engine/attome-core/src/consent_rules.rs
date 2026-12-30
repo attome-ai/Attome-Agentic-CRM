@@ -9,10 +9,11 @@
 //! missing refuses. A message that needs no consent (an invoice, a password)
 //! does not ask.
 //!
-//! A sender asks [`decision`] (or [`allowed`]) about one person; a query that
-//! picks many people carries the same rule as the condition [`allowed_sql`].
-//! Both find the account a contact belongs to themselves, so no sender can
-//! forget an opt-out of the whole account.
+//! A sender asks [`decision`] (or [`allowed`]) about one person and
+//! [`allowed_among`] about many. Both find the account a contact belongs to
+//! themselves, so no sender can forget an opt-out of the whole account.
+
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -133,25 +134,39 @@ fn contacts_have_accounts(state: &EngineState) -> bool {
         .is_some_and(|meta| meta.attrs.iter().any(|a| a.logicalname == "account_ref"))
 }
 
+/// The accounts whose opt-out also stops messages to `people`: a contact's,
+/// by the contact's id.
+async fn accounts_of(
+    conn: &mut sqlx::PgConnection,
+    state: &EngineState,
+    people: &[(&str, Uuid)],
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let contacts: Vec<Uuid> = people
+        .iter()
+        .filter(|(entity, _)| *entity == "contact")
+        .map(|(_, id)| *id)
+        .collect();
+    if contacts.is_empty() || !contacts_have_accounts(state) {
+        return Ok(HashMap::new());
+    }
+    let found: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, account_ref FROM contact WHERE id = ANY($1) AND account_ref IS NOT NULL",
+    )
+    .bind(&contacts)
+    .fetch_all(conn)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(found.into_iter().collect())
+}
+
 /// The account whose opt-out also stops messages to `person`: a contact's.
 pub async fn account_of(
     conn: &mut sqlx::PgConnection,
     state: &EngineState,
     person: (&str, Uuid),
 ) -> Result<Option<Uuid>, AppError> {
-    let ("contact", id) = person else {
-        return Ok(None);
-    };
-    if !contacts_have_accounts(state) {
-        return Ok(None);
-    }
-    let account: Option<Option<Uuid>> =
-        sqlx::query_scalar("SELECT account_ref FROM contact WHERE id = $1")
-            .bind(id)
-            .fetch_optional(conn)
-            .await
-            .map_err(AppError::internal)?;
-    Ok(account.flatten())
+    let mut accounts = accounts_of(conn, state, &[person]).await?;
+    Ok(accounts.remove(&person.1))
 }
 
 /// Whether a message for this purpose may go to one person on `channel` now,
@@ -179,49 +194,65 @@ pub async fn allowed(
     Ok(decision.allowed())
 }
 
-/// The rule as an SQL condition, for a query that picks many people: true
-/// when the newest word on `channel` or on every channel is a grant, and the
-/// account a contact belongs to has not opted out.
-///
-/// The four parts are SQL expressions written in code (`'contact'`, `t.id`,
-/// `$2`, `'email'`), never a value from a request. The rows it reads have
-/// names of their own, so a part may use any alias of the query around it.
-pub fn allowed_sql(
-    state: &EngineState,
-    entity: &str,
-    id: &str,
-    purpose: &str,
-    channel: &str,
-) -> String {
-    let newest = |entity: &str, id: &str| {
-        format!(
-            "(SELECT consent_word.status = 'granted' FROM consent_current consent_word \
-               WHERE consent_word.subject_entity = {entity} AND consent_word.subject_id = {id} \
-                 AND consent_word.purpose_key = {purpose} \
-                 AND consent_word.channel IN ({channel}, 'any') \
-               ORDER BY consent_word.updated_at DESC, consent_word.channel = 'any' LIMIT 1)"
-        )
-    };
-    let person = newest(entity, id);
-    if !contacts_have_accounts(state) {
-        return format!("COALESCE({person}, false)");
-    }
-    let account = newest(
-        "'account'",
-        &format!(
-            "(SELECT consent_person.account_ref FROM contact consent_person \
-               WHERE {entity} = 'contact' AND consent_person.id = {id})"
-        ),
-    );
-    format!("(COALESCE({person}, false) AND COALESCE({account}, true))")
-}
+/// How many people one statement of [`allowed_among`] asks about.
+const PEOPLE_AT_ONCE: usize = 5_000;
 
-/// [`allowed_sql`] for a sender that has not settled on a channel yet: true
-/// when at least one of them is allowed.
-pub fn allowed_somewhere_sql(state: &EngineState, entity: &str, id: &str, purpose: &str) -> String {
-    let channels = CHANNELS.map(|channel| format!("('{channel}')")).join(", ");
-    let rule = allowed_sql(state, entity, id, purpose, "consent_channel.name");
-    format!("EXISTS (SELECT 1 FROM (VALUES {channels}) AS consent_channel (name) WHERE {rule})")
+/// [`decision`] for many people at once: those of `people` who may get a
+/// message for this purpose on at least one of `channels` now. A sender that
+/// has not settled on a channel yet names all its [`CHANNELS`].
+pub async fn allowed_among<'a>(
+    conn: &mut sqlx::PgConnection,
+    state: &EngineState,
+    people: &[(&'a str, Uuid)],
+    purpose_key: &str,
+    channels: &[&str],
+) -> Result<HashSet<(&'a str, Uuid)>, AppError> {
+    let mut allowed = HashSet::new();
+    for some in people.chunks(PEOPLE_AT_ONCE) {
+        let accounts = accounts_of(&mut *conn, state, some).await?;
+        let subjects: HashSet<(&str, Uuid)> = some
+            .iter()
+            .copied()
+            .chain(accounts.values().map(|account| ("account", *account)))
+            .collect();
+        let (entities, ids): (Vec<&str>, Vec<Uuid>) = subjects.into_iter().unzip();
+        let rows: Vec<(String, Uuid, String, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT c.subject_entity, c.subject_id, c.channel, c.status, c.updated_at \
+               FROM unnest($1::text[], $2::uuid[]) AS asked (entity, id) \
+               JOIN consent_current c \
+                 ON c.subject_entity = asked.entity AND c.subject_id = asked.id \
+              WHERE c.purpose_key = $3",
+        )
+        .bind(&entities)
+        .bind(&ids)
+        .bind(purpose_key)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(AppError::internal)?;
+        let mut said: HashMap<(String, Uuid), Vec<ConsentState>> = HashMap::new();
+        for (entity, id, channel, status, at) in rows {
+            said.entry((entity, id)).or_default().push(ConsentState {
+                channel,
+                granted: status == "granted",
+                at,
+            });
+        }
+        let nothing = Vec::new();
+        for &(entity, id) in some {
+            let own = said.get(&(entity.to_owned(), id)).unwrap_or(&nothing);
+            let account = accounts
+                .get(&id)
+                .and_then(|account| said.get(&("account".to_owned(), *account)))
+                .unwrap_or(&nothing);
+            if channels
+                .iter()
+                .any(|channel| decide(own, account, channel).allowed())
+            {
+                allowed.insert((entity, id));
+            }
+        }
+    }
+    Ok(allowed)
 }
 
 #[cfg(test)]

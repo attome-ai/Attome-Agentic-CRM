@@ -129,7 +129,7 @@ pub struct MarketingListCount {
     pub reachable: Option<i64>,
 }
 
-/// The reachable people among `ids`, in one set-based query.
+/// How many of `ids` can be reached.
 async fn reachable(
     state: &EngineState,
     entity: &str,
@@ -151,20 +151,24 @@ async fn reachable(
     } else {
         ""
     };
+    let asked: Vec<(&str, Uuid)> = ids.iter().map(|id| (entity, *id)).collect();
+    let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
+    let consenting: Vec<Uuid> =
+        attome_core::consent_rules::allowed_among(&mut conn, state, &asked, purpose, &["email"])
+            .await?
+            .into_iter()
+            .map(|(_, id)| id)
+            .collect();
     let sql = format!(
         "SELECT COUNT(*) FROM {} t \
          WHERE t.id = ANY($1) AND COALESCE(trim(t.email), '') <> '' {sunset} \
-           AND {} \
            AND NOT EXISTS (SELECT 1 FROM email_suppression s \
                WHERE lower(s.email) = lower(trim(t.email)))",
         quote_ident(entity),
-        attome_core::consent_rules::allowed_sql(state, "$3", "t.id", "$2", "'email'"),
     );
     sqlx::query_scalar(&sql)
-        .bind(ids)
-        .bind(purpose)
-        .bind(entity)
-        .fetch_one(&state.base.db)
+        .bind(&consenting)
+        .fetch_one(&mut *conn)
         .await
         .map_err(AppError::internal)
 }

@@ -20,6 +20,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use attome_core::EngineState;
+use attome_core::consent_rules::{CHANNELS, allowed_among};
 use attome_security::SecurityContextExt;
 use attome_server::authz::{Authorized, Privilege, PrivilegeKey};
 use attome_server::security::SecurityContext;
@@ -255,7 +256,6 @@ pub async fn run_from_list(
         "contact"
     };
     let people = crate::segment::evaluate(state, &ctx, list, Vec::new()).await?;
-    let ids: Vec<Uuid> = people.iter().copied().collect();
 
     let existing: HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(&format!(
         "SELECT {field} FROM campaign_member \
@@ -273,19 +273,14 @@ pub async fn run_from_list(
         let purpose = purpose.ok_or_else(|| {
             AppError::Validation("a consent purpose is required for this campaign type".into())
         })?;
+        let asked: Vec<(&str, Uuid)> = people.iter().map(|id| (entity, *id)).collect();
+        let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
         Some(
-            sqlx::query_scalar::<_, Uuid>(&format!(
-                "SELECT who.id FROM unnest($2::uuid[]) AS who (id) WHERE {}",
-                attome_core::consent_rules::allowed_somewhere_sql(state, "$1", "who.id", "$3"),
-            ))
-            .bind(entity)
-            .bind(&ids)
-            .bind(&purpose)
-            .fetch_all(&state.base.db)
-            .await
-            .map_err(AppError::internal)?
-            .into_iter()
-            .collect(),
+            allowed_among(&mut conn, state, &asked, &purpose, &CHANNELS)
+                .await?
+                .into_iter()
+                .map(|(_, id)| id)
+                .collect(),
         )
     } else {
         None

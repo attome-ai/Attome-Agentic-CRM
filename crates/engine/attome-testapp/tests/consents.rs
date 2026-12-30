@@ -1,6 +1,6 @@
-//! E27: what a person allows. One rule answers for one person and for a query
-//! over many people; what staff write down, or an import brings, counts for
-//! every sender; and nothing is allowed for an erased person.
+//! E27: what a person allows. One rule answers for one person and for many at
+//! once; what staff write down, or an import brings, counts for every sender;
+//! and nothing is allowed for an erased person.
 
 #![recursion_limit = "512"]
 #![allow(
@@ -10,7 +10,7 @@
 )]
 
 use attome_compliance::consent::{self, ConsentChange};
-use attome_core::consent_rules::{self, CHANNELS, allowed_somewhere_sql, allowed_sql};
+use attome_core::consent_rules::{self, CHANNELS, allowed_among};
 use attome_testapp::TestApp;
 use axum::http::{Method, StatusCode};
 use chrono::{DateTime, Duration, Utc};
@@ -148,7 +148,7 @@ const CASES: &[Case] = &[
 
 // feature: E27
 #[test]
-fn a_query_over_many_people_answers_as_the_rule_does_for_one() {
+fn many_people_at_once_get_the_answer_each_gets_alone() {
     attome_testkit::run_shared(async {
         let Some(app) = TestApp::start().await else {
             return;
@@ -167,60 +167,45 @@ fn a_query_over_many_people_answers_as_the_rule_does_for_one() {
             };
             let (person, _) = contact(&app, company).await;
             say(&app, ("contact", person), &purpose, case.person).await;
-
             for channel in CHANNELS {
-                let one = allowed(&app, person, &purpose, channel).await;
-                let many: bool = sqlx::query_scalar(&format!(
-                    "SELECT {}",
-                    allowed_sql(&app.state, "$1", "$2", "$3", "$4")
-                ))
-                .bind("contact")
-                .bind(person)
-                .bind(&purpose)
-                .bind(channel)
-                .fetch_one(app.db())
-                .await
-                .unwrap();
-                let expected = case.allowed.contains(&channel);
                 assert_eq!(
-                    (one, many),
-                    (expected, expected),
+                    allowed(&app, person, &purpose, channel).await,
+                    case.allowed.contains(&channel),
                     "{}: {channel}",
                     case.what
                 );
             }
-            let somewhere: bool = sqlx::query_scalar(&format!(
-                "SELECT {}",
-                allowed_somewhere_sql(&app.state, "$1", "$2", "$3")
-            ))
-            .bind("contact")
-            .bind(person)
-            .bind(&purpose)
-            .fetch_one(app.db())
-            .await
-            .unwrap();
-            assert_eq!(somewhere, !case.allowed.is_empty(), "{}", case.what);
-            people.push(person);
+            people.push(("contact", person));
         }
 
-        // As a campaign asks it: a condition on the people of a list.
-        let by_email: Vec<Uuid> = sqlx::query_scalar(&format!(
-            "SELECT t.id FROM contact t WHERE t.id = ANY($1) AND {} ORDER BY t.id",
-            allowed_sql(&app.state, "'contact'", "t.id", "$2", "'email'")
-        ))
-        .bind(&people)
-        .bind(&purpose)
-        .fetch_all(app.db())
-        .await
-        .unwrap();
-        let mut expected: Vec<Uuid> = people
-            .iter()
-            .zip(CASES)
-            .filter(|(_, case)| case.allowed.contains(&"email"))
-            .map(|(person, _)| *person)
-            .collect();
-        expected.sort();
-        assert_eq!(by_email, expected);
+        let mut conn = app.db().acquire().await.unwrap();
+        for channel in CHANNELS {
+            let among = allowed_among(&mut conn, &app.state, &people, &purpose, &[channel])
+                .await
+                .unwrap();
+            for (person, case) in people.iter().zip(CASES) {
+                assert_eq!(
+                    among.contains(person),
+                    case.allowed.contains(&channel),
+                    "{}, among others: {channel}",
+                    case.what
+                );
+            }
+        }
+        // For a sender that has not settled on a channel, one is enough.
+        let anywhere = allowed_among(&mut conn, &app.state, &people, &purpose, &CHANNELS)
+            .await
+            .unwrap();
+        for (person, case) in people.iter().zip(CASES) {
+            assert_eq!(
+                anywhere.contains(person),
+                !case.allowed.is_empty(),
+                "{}, on any channel",
+                case.what
+            );
+        }
+        let nobody = allowed_among(&mut conn, &app.state, &[], &purpose, &CHANNELS).await;
+        assert!(nobody.unwrap().is_empty());
     });
 }
 
