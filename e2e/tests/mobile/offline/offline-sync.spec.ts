@@ -164,6 +164,20 @@ async function openSynced(page: Page, server: Server, url: string): Promise<void
   await expect.poll(() => server.pulls).toBeGreaterThan(0);
 }
 
+/**
+ * Waits until the phone keeps what the list last answered. The app does that a few seconds after its first screen, so that
+ * it does not slow that one down.
+ */
+async function keptOnPhone(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => new Promise<number>(done => {
+    const opened = indexedDB.open('attome-offline');
+    opened.onsuccess = () => {
+      const keys = opened.result.transaction('meta').objectStore('meta').getAllKeys();
+      keys.onsuccess = () => done(keys.result.filter(key => /views|columns/.test(String(key))).length);
+    };
+  })), { timeout: 15_000 }).toBeGreaterThan(1);
+}
+
 /** Navigates inside the open app, as a link would: no page load, so it works offline. */
 async function navigateInApp(page: Page, url: string): Promise<void> {
   await page.evaluate(to => {
@@ -240,6 +254,11 @@ test('lost access removes record', async ({ page, context }) => {
   await journeyApi(page, server.handle);
   await openSynced(page, server, `/xrm/entity/${ENTITY}/list`);
   await expect(page.getByText('Omar Saleh')).toBeVisible();
+  // The installed app has all its code on the phone; here the form's part comes with its first use.
+  await navigateInApp(page, `/xrm/entity/${ENTITY}/form?id=${AMINA}`);
+  await expect(page.getByTestId('record-title')).toHaveText('Amina Haddad');
+  await navigateInApp(page, `/xrm/entity/${ENTITY}/list`);
+  await expect(page.getByText('Omar Saleh')).toBeVisible();
 
   // The share is taken away on the server; the next sync tells the device.
   server.shared.delete(OMAR);
@@ -249,6 +268,8 @@ test('lost access removes record', async ({ page, context }) => {
   await expect.poll(() => server.pulls).toBeGreaterThan(before);
   await expect(page.locator('[data-testid="sync-now"]')).toBeEnabled();
   await page.keyboard.press('Escape');
+
+  await keptOnPhone(page);
 
   // Offline, the list is the device's: Omar is gone from it, Amina stays.
   await context.setOffline(true);

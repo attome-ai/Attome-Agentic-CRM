@@ -54,12 +54,14 @@ export function lookOver(): string[] {
     }
   });
 
-  // What a reader presses: on the screen, whole, and under nothing else.
+  // What a reader presses: on the screen, whole, and under nothing else. The screen is as wide as the page is meant to be,
+  // not `innerWidth`: a phone zooms out until everything fits, and then nothing is off the screen.
+  const wide = document.documentElement.clientWidth;
   const PRESSED = 'button, a[href], input:not([type="hidden"]), select, textarea, summary, [role="tab"], [role="menuitem"]';
   for (const e of document.querySelectorAll(PRESSED)) {
     if (!shown(e) || above(e, style => /auto|scroll/.test(style.overflowX))) continue;
     const box = e.getBoundingClientRect();
-    if (box.left < -1 || box.right > innerWidth + 1) found.add(`off the screen: ${name(e)}`);
+    if (box.left < -1 || box.right > wide + 1) found.add(`off the screen: ${name(e)}`);
   }
   for (const e of document.querySelectorAll<HTMLElement>(`button, .btn, summary, label, legend, h1, h2, h3, th, dt, [role="tab"], base-status`)) {
     if (!shown(e) || e.title || e.closest('[title]')) continue;

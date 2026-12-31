@@ -32,7 +32,7 @@ const FAULTS: Record<string, { html: string; finds: string[] }> = {
 
 for (const [fault, { html, finds }] of Object.entries(FAULTS)) {
   test(`finds ${fault}`, async ({ page }) => {
-    await page.setContent(`<!doctype html><body style="font: 16px sans-serif">${html}</body>`);
+    await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body style="font: 16px sans-serif">${html}</body>`);
     expect((await page.evaluate(lookOver)).sort()).toEqual(finds.sort());
   });
 }
