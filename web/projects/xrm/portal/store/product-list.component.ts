@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, booleanAttribute, computed, inject, input, output, signal } from '@angular/core';
-import { Announcer, LangService, TranslatePipe } from '@attome/base';
+import { LangService, TranslatePipe } from '@attome/base';
 import { MessageComponent, ModalComponent } from '@attome/base/ui';
 import { answerTo } from '@attome/xrm/core/query/data';
 
 import { ProductCardComponent } from './product-card.component';
 import { type Added, ProductDetailComponent } from './product-detail.component';
-import { basketName, gridItems, productName, variantGroup } from './products';
+import { gridItems, productName, variantGroup } from './products';
 import { type CatalogueItem, StoreService } from './store.service';
 
 /** From this many products on, a search field stands above them. */
@@ -34,7 +34,7 @@ const SETTLED = 300;
         @for (item of shown(); track item.product_id) {
           <li [attr.data-product]="item.product_id">
             <xrm-product-card [item]="item" [members]="members()" [opens]="pageOf(item)" [options]="optionsOf(item).length" [held]="heldOf(item)"
-                              (add)="put({ item, quantity: 1 })" (choose)="choosing.set(item)" />
+                              (add)="add.emit({ item, quantity: 1 })" (choose)="choosing.set(item)" />
           </li>
         }
       </ul>
@@ -45,7 +45,7 @@ const SETTLED = 300;
     }
     <base-modal testId="shop-product" [open]="!!choosing()" [heading]="choosing() ? nameOf(choosing()!) : ''" (closed)="choosing.set(null)">
       @if (choosing(); as item) {
-        <xrm-product-detail [item]="item" [all]="products.value() ?? []" [members]="members()" (add)="put($event); choosing.set(null)" />
+        <xrm-product-detail [item]="item" [all]="products.value() ?? []" [members]="members()" (add)="add.emit($event); choosing.set(null)" />
       }
     </base-modal>
   `,
@@ -54,7 +54,6 @@ const SETTLED = 300;
 export class ProductListComponent {
   private readonly store = inject(StoreService);
   private readonly lang = inject(LangService);
-  private readonly announcer = inject(Announcer);
 
   /** The portal; nothing is asked before it is known. */
   readonly keyword = input.required<string | null>();
@@ -112,10 +111,5 @@ export class ProductListComponent {
   protected pageOf({ product_id }: CatalogueItem): string | null {
     const page = this.page();
     return page ? `/p/${encodeURIComponent(this.keyword()!)}/${page}?product=${encodeURIComponent(product_id)}` : null;
-  }
-
-  protected put(added: Added): void {
-    this.add.emit(added);
-    this.announcer.announce(this.lang.translate('shop.added', { name: basketName(added.item, this.lang.isRtl()) }));
   }
 }

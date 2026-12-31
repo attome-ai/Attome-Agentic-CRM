@@ -1,18 +1,17 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
-import { Announcer, TranslatePipe } from '@attome/base';
+import { TranslatePipe } from '@attome/base';
 import { MessageComponent } from '@attome/base/ui';
 import { answerTo } from '@attome/xrm/core/query/data';
 import { map, of } from 'rxjs';
 
 import { type BasketRow, BasketTableComponent } from '../basket-table.component';
 import { PlacedOrderComponent } from '../placed-order.component';
-import { type Added, ProductDetailComponent } from '../product-detail.component';
+import { ProductDetailComponent } from '../product-detail.component';
 import { ProductListComponent } from '../product-list.component';
-import { basketName, productName } from '../products';
+import { productName } from '../products';
 import { ShopOrdersComponent } from '../shop-orders.component';
-import { basketTotal, lineTotal } from './store-basket';
 import { StoreBlockDirective } from './store-block.directive';
 
 /**
@@ -33,10 +32,6 @@ import { StoreBlockDirective } from './store-block.directive';
 export class StoreProductGridComponent extends StoreBlockDirective {
   protected readonly held = (product: string) => this.basket.held(product);
   protected readonly page = computed(() => /^[a-z0-9-]+$/.exec(this.written('detail_page'))?.[0] ?? null);
-
-  protected put({ item, quantity }: Added): void {
-    this.basket.add(item, basketName(item, this.lang.isRtl()), quantity);
-  }
 }
 
 /**
@@ -66,7 +61,6 @@ export class StoreProductGridComponent extends StoreBlockDirective {
   styles: `:host { display: block; } .muted { margin: .75rem 0 0; }`,
 })
 export class StoreProductDetailComponent extends StoreBlockDirective {
-  private readonly announcer = inject(Announcer);
   private readonly address = toSignal(inject(ActivatedRoute, { optional: true })?.queryParamMap.pipe(map(query => query.get('product'))) ?? of(null));
 
   protected readonly wanted = computed(() => this.address() || this.written('product_id'));
@@ -83,12 +77,6 @@ export class StoreProductDetailComponent extends StoreBlockDirective {
   protected nameOf(item: Parameters<typeof productName>[0]): string {
     return productName(item, this.lang.isRtl());
   }
-
-  protected put({ item, quantity }: Added): void {
-    const name = basketName(item, this.lang.isRtl());
-    this.basket.add(item, name, quantity);
-    this.announcer.announce(this.lang.translate('shop.added', { name }));
-  }
 }
 
 /** F8-T10 — `store.cart`: the guest's basket: quantities, removal and the total including VAT. */
@@ -100,7 +88,7 @@ export class StoreProductDetailComponent extends StoreBlockDirective {
   host: { class: 'card', 'data-testid': 'store-cart' },
   template: `
     @if (rows().length) {
-      <xrm-basket-table [rows]="rows()" [currency]="basket.currency()" [total]="total()" [label]="'shop.totalWithVat' | translate" (chosen)="basket.set($event.id, $event.quantity)" />
+      <xrm-basket-table [rows]="rows()" [currency]="basket.currency()" [total]="basket.total()" [label]="'shop.totalWithVat' | translate" (chosen)="basket.set($event.id, $event.quantity)" />
     } @else {
       <base-message kind="empty" icon="las la-shopping-cart" [heading]="'shop.emptyBasket' | translate" [text]="'shop.emptyBasketText' | translate" />
     }
@@ -109,9 +97,8 @@ export class StoreProductDetailComponent extends StoreBlockDirective {
 })
 export class StoreCartComponent extends StoreBlockDirective {
   protected readonly rows = computed(() => this.basket.lines().map((line): BasketRow => ({
-    id: line.product_id, name: line.name, price: line.unit, quantity: line.quantity, total: lineTotal(line.unit, line.quantity),
+    id: line.product_id, name: line.name, price: line.unit, quantity: line.quantity, total: this.basket.amount(line),
   })));
-  protected readonly total = computed(() => basketTotal(this.basket.lines()));
 }
 
 /**

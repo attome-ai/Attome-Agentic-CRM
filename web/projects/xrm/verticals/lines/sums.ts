@@ -4,7 +4,8 @@ import type { RecordValues } from '@attome/xrm/core/entity/data';
 /*
  * The arithmetic of the server (`attome_sales::quote`, `attome_billing::tax`),
  * so that what somebody sees while typing is what will be stored. Every amount
- * is rounded to the currency's decimals where the server rounds it. All pure.
+ * is rounded to the currency's decimals where the server rounds it: what a
+ * line comes to, never the price of one, which may be finer. All pure.
  */
 
 const HUNDRED = Exact.of(100);
@@ -18,7 +19,7 @@ export function rateOf(value: unknown): Exact | null {
 export interface SoldLine { gross: Exact; net: Exact; rate: Exact | null; vat: Exact }
 
 export function soldLine(line: RecordValues, places: number): SoldLine {
-  const gross = Exact.of(line['quantity']).times(Exact.of(line['unit_price']).round(places)).round(places);
+  const gross = Exact.of(line['quantity']).times(Exact.of(line['unit_price'])).round(places);
   const net = gross.minus(Exact.of(line['discount_amount'])).atLeast(Exact.zero);
   const rate = rateOf(line['vat_rate']);
   return { gross, net, rate, vat: rate ? net.percent(rate).round(places) : Exact.of(line['tax_amount']) };

@@ -18,7 +18,7 @@
   }
 
   <base-data-table [label]="'timesheets.title' | translate" [columns]="columns()" [rows]="rows()" [loading]="loading() && !rows()" [error]="error()" [searchable]="false"
-                   [pageSize]="pageSize" [emptyHeading]="'timesheets.empty' | translate" [emptyText]="(status() ? 'timesheets.emptyState' : 'timesheets.emptyText') | translate" (retry)="load()">
+                   [total]="total()" [at]="page()" [pageSize]="pageSize" (turned)="page.set($event)" [emptyHeading]="'timesheets.empty' | translate" [emptyText]="(status() ? 'timesheets.emptyState' : 'timesheets.emptyText') | translate" (retry)="load()">
     <ng-template [baseCell]="rows()" column="week" let-row>
       <a class="cell-link" routerLink="/xrm/project/timesheet/week" [queryParams]="{ sheet: row.id }">{{ weekOf(row) }}</a>
     </ng-template>
@@ -38,5 +38,4 @@
       }
     </ng-template>
   </base-data-table>
-  @if (total() > pageSize) { <base-pager [page]="page()" [pageSize]="pageSize" [total]="total()" (pageChange)="page.set($event)" /> }
 </div>

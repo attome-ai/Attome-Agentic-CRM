@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { ApiComponents, ApiError, DayPipe, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { ApiComponents, ApiError, DayPipe, LangService, LocalFormat, SdkService, TranslatePipe } from '@attome/base';
 import { EntityService } from '@attome/xrm/core/entity';
 import { type Observable, forkJoin, map, of, switchMap } from 'rxjs';
 
@@ -91,7 +91,7 @@ export function place(seg: TimelineSegment, start: number, end: number): Placed 
             <span class="st-asof">
               @if (current(r.lineId); as c) {
                 {{ 'billingSubscriptionTimeline.quantity' | translate }} <span dir="ltr">{{ c.quantity }}</span>
-                · {{ 'billingSubscriptionTimeline.price' | translate }} <span dir="ltr">{{ c.unit_price }}</span>
+                · {{ 'billingSubscriptionTimeline.price' | translate }} <span dir="ltr">{{ format.price(c.unit_price, currency()) }}</span>
               } @else {
                 {{ 'billingSubscriptionTimeline.notInForce' | translate }}
               }
@@ -118,6 +118,7 @@ export class SubscriptionTimelineComponent {
   private readonly sdk = inject(SdkService);
   private readonly entities = inject(EntityService);
   protected readonly lang = inject(LangService);
+  protected readonly format = inject(LocalFormat);
 
   readonly subscriptionId = input.required<string>();
   /** The date to show the lines as of (`YYYY-MM-DD`); today when absent. */
@@ -125,6 +126,7 @@ export class SubscriptionTimelineComponent {
 
   readonly rows = signal<TimelineRow[]>([]);
   readonly asOfLines = signal<SubscriptionAsOf['lines']>([]);
+  protected readonly currency = signal<string | null>(null);
   readonly loaded = signal(false);
   readonly error = signal<string | null>(null);
 
@@ -155,9 +157,11 @@ export class SubscriptionTimelineComponent {
   private load(id: string, asOf: string): void {
     this.error.set(null);
     this.sdk.get<SubscriptionAsOf>(`/api/v1/billing/subscriptions/${encodeURIComponent(id)}`, { query: { as_of: asOf } }).pipe(
-      switchMap(({ lines }) => (lines.length ? forkJoin(lines.map((line, at) => this.row(line.line_id, at))) : of([])).pipe(map(rows => ({ lines, rows })))),
+      switchMap(({ subscription, lines }) => (lines.length ? forkJoin(lines.map((line, at) => this.row(line.line_id, at))) : of([])).pipe(map(rows => ({ subscription, lines, rows })))),
     ).subscribe({
-      next: ({ lines, rows }) => {
+      next: ({ subscription, lines, rows }) => {
+        const code: unknown = subscription['currency'];
+        this.currency.set(typeof code === 'string' ? code : null);
         this.asOfLines.set(lines);
         this.rows.set(rows);
         this.loaded.set(true);

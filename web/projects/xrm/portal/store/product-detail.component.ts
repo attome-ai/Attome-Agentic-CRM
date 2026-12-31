@@ -24,9 +24,9 @@ let nextField = 0;
     @let shown = chosen();
     @if (shown.sku) { <p class="row-note" dir="ltr">{{ shown.sku }}</p> }
     <div>
-      <p class="price" data-price>{{ format.money(members() ? shown.price : gross(shown), shown.currency) }}</p>
+      <p class="price" data-price>{{ format.price(members() ? shown.price : gross(shown), shown.currency) }}</p>
       @if (shown.vat; as vat) {
-        <p class="row-note" data-vat>{{ (members() ? 'shop.plusVat' : 'shop.priceParts') | translate: { net: format.money(shown.price, shown.currency), vat: format.money(vat, shown.currency) } }}</p>
+        <p class="row-note" data-vat>{{ (members() ? 'shop.plusVat' : 'shop.priceParts') | translate: { net: format.price(shown.price, shown.currency), vat: format.money(vat, shown.currency) } }}</p>
       }
     </div>
     @if (shown.stock; as stock) { <xrm-stock-badge [stock]="stock" /> }

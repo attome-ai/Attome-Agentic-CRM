@@ -32,6 +32,17 @@ describe('account plan whitespace (D27-T2)', () => {
     expect(page.saved()).toEqual([['patch', 'account_whitespace/w1', { status: 'competitor' }, 2]]);
   });
 
+  // regression: it asked for more rows at once than the server gives, and never showed anything but an error.
+  it('asks for no more rows at once than the server gives', async () => {
+    const page = await open([cell('w1', 'p1', 'HR', 'owned')]);
+    const asked = page.sent.filter(([, path]) => path === 'query/execute').map(([, , body]) => body as { page_size: number; filters: unknown[] });
+    expect(asked.length).toBeGreaterThan(0);
+    for (const { page_size, filters } of asked) {
+      expect(page_size).toBeLessThanOrEqual(200);
+      expect(filters).toEqual([{ field: 'account_plan_ref', op: 'eq', value: 'plan-1' }]);
+    }
+  });
+
   // regression: a plan without any product had no way to add the first one.
   it('starts an empty plan with a product and a department', async () => {
     const page = await open([]);

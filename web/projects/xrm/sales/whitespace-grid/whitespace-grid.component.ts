@@ -4,7 +4,7 @@ import { LangService, LocalFormat, SdkService, TranslatePipe, compareText } from
 import { type ComboOption, MessageComponent, OutcomeComponent, pageWork } from '@attome/base/ui';
 import { AccessService } from '@attome/xrm/core/access/data';
 import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
-import { answerTo } from '@attome/xrm/core/query/data';
+import { QueryService, answerTo } from '@attome/xrm/core/query/data';
 import { RecordNames } from '@attome/xrm/core/shipped-names';
 import { map } from 'rxjs';
 
@@ -32,6 +32,9 @@ export interface WhitespaceGrid {
 }
 
 const TONES: Readonly<Record<string, string>> = { owned: 'good', in_progress: 'info', opportunity: 'accent', competitor: 'danger' };
+
+/** The most choices of a plan that are read: 50 products in 20 departments. */
+const MOST = 1000;
 
 export function cellKey(product: string, department: string): string {
   return `${product}|${department}`;
@@ -121,6 +124,7 @@ export function pivot(rows: readonly WhitespaceCell[]): WhitespaceGrid {
 })
 export class WhitespaceGridComponent {
   private readonly sdk = inject(SdkService);
+  private readonly query = inject(QueryService);
   private readonly lang = inject(LangService);
   private readonly names = inject(RecordNames);
   private readonly rights = inject(AccessService);
@@ -132,10 +136,9 @@ export class WhitespaceGridComponent {
   protected readonly statuses = WHITESPACE_STATUSES;
   protected readonly key = cellKey;
   private readonly turn = signal(0);
-  protected readonly found = answerTo(() => { const id = this.recordId(); return id ? { id, turn: this.turn() } : null; }, ({ id }) => this.sdk.post<{ data: { records: Record<string, unknown>[] } }>(
-    '/api/v1/query/execute',
-    { body: { entity: 'account_whitespace', page: 1, page_size: 500, order_by: '', order_dir: 'asc', filters: [{ field: 'account_plan_ref', op: 'eq', value: id }], include_total: false } },
-  ).pipe(map(answer => (answer.data?.records ?? []).map((row): WhitespaceCell => ({
+  protected readonly found = answerTo(() => { const id = this.recordId(); return id ? { id, turn: this.turn() } : null; }, ({ id }) => this.query.execute({
+    entity: 'account_whitespace', page_size: MOST, filters: [{ field: 'account_plan_ref', op: 'eq', value: id }],
+  }).pipe(map(answer => answer.data.records.map((row): WhitespaceCell => ({
     id: String(row['id'] ?? ''), product_ref: String(row['product_ref'] ?? ''), department: String(row['department'] ?? ''), status: String(row['status'] ?? ''),
     estimated_value: row['estimated_value'] === null || row['estimated_value'] === undefined ? null : Number(row['estimated_value']), row_version: Number(row['row_version'] ?? 0),
   })))));

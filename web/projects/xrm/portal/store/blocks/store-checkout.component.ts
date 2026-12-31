@@ -8,7 +8,7 @@ import { answerTo } from '@attome/xrm/core/query/data';
 import { OrderSumComponent } from '../order-sum.component';
 import { PlacedOrderComponent } from '../placed-order.component';
 import type { ShippingOption } from '../store.service';
-import { type BasketLine, basketTotal } from './store-basket';
+import type { BasketLine } from './store-basket';
 import { StoreBlockDirective } from './store-block.directive';
 
 /** What a guest writes before the order can be placed. */
@@ -177,7 +177,7 @@ export class StoreCheckoutComponent extends StoreBlockDirective {
   private readonly pressed = signal(false);
 
   protected readonly countries = computed(() => countryChoices(this.lang.intlLocale()));
-  private readonly products = computed(() => basketTotal(this.basket.lines(), 'net'));
+  private readonly products = this.basket.net;
 
   /** The ways to have it delivered to the address, asked once a code was sent. */
   protected readonly options = answerTo(
@@ -231,9 +231,10 @@ export class StoreCheckoutComponent extends StoreBlockDirective {
     const keyword = this.keyword();
     if (!keyword || this.busy()) return;
     const lines = this.basket.lines();
+    const wanted = lines.map(line => ({ product_id: line.product_id, quantity: String(line.quantity) }));
     this.busy.set(true);
     this.error.set(null);
-    this.store.guestStart(keyword, asciiDigits(this.phone()).trim(), lines.map(line => ({ product_id: line.product_id, quantity: String(line.quantity) }))).subscribe({
+    this.store.guestStart(keyword, asciiDigits(this.phone()).trim(), wanted, this.lang.intlLocale()).subscribe({
       next: started => {
         this.busy.set(false);
         this.changed.set(false);

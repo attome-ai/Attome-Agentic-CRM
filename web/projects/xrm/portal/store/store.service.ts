@@ -146,9 +146,9 @@ export class StoreService {
     });
   }
 
-  /** F8-T7: texts a code to `phone` for these lines. */
-  guestStart(keyword: string, phone: string, lines: { product_id: string; quantity: string }[]): Observable<GuestStarted> {
-    return this.sdk.post<GuestStarted>(`${this.base(keyword)}/shop/guest/start`, { body: { phone, lines } });
+  /** F8-T7: texts a code to `phone` for these lines, in the buyer's language. */
+  guestStart(keyword: string, phone: string, lines: { product_id: string; quantity: string }[], locale: string): Observable<GuestStarted> {
+    return this.sdk.post<GuestStarted>(`${this.base(keyword)}/shop/guest/start`, { body: { phone, lines, locale } });
   }
 
   /** F8-T7: places the order; the same `key` returns the same order again. */

@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { pageProviders } from '../../../testing/page-providers';
 import { gridItems, variantGroup, variantName } from '../products';
 import type { CatalogueItem } from '../store.service';
-import { StoreBasket, basketTotal, lineTotal } from './store-basket';
+import { StoreBasket, lineTotal } from './store-basket';
 import { StoreCartComponent, StoreOrderStatusComponent, StoreProductDetailComponent, StoreProductGridComponent } from './store-blocks';
 import { StoreCheckoutComponent, checkoutMissing, validCode } from './store-checkout.component';
 
@@ -127,6 +127,10 @@ describe('store blocks (F8-T10)', () => {
     expect(JSON.parse(sessionStorage.getItem('attome-store:shop:basket')!)).toHaveLength(1);
     await write('[data-line="p1"] input', '3', 'change');
     expect(basket.held('p1')).toBe(3);
+    // An emptied field is no wish to have it taken out.
+    await write('[data-line="p1"] input', '', 'change');
+    expect(basket.held('p1')).toBe(3);
+    expect(root.querySelector<HTMLInputElement>('[data-line="p1"] input')?.value).toBe('3');
     await press('[data-line="p1"] [data-remove]');
     expect(root.textContent).toContain('shop.emptyBasket');
   });
@@ -143,7 +147,7 @@ describe('store blocks (F8-T10)', () => {
 
   it('sends a code to the phone, and places no order without it', async () => {
     const { root, press, write, basket } = await atTheCode();
-    expect(api.post).toHaveBeenCalledWith('/shop/api/v1/shop/guest/start', { phone: '050 123 4567', lines: [{ product_id: 'p1', quantity: '2' }] });
+    expect(api.post).toHaveBeenCalledWith('/shop/api/v1/shop/guest/start', { phone: '050 123 4567', lines: [{ product_id: 'p1', quantity: '2' }], locale: 'en-GB' });
     expect(api.get).toHaveBeenCalledWith('/shop/api/v1/shop/shipping', { country: 'SA', city: undefined, total: '200' });
     await press('[data-place]');
     expect([...root.querySelectorAll('[data-missing]')].map(fault => fault.getAttribute('data-missing'))).toEqual(['code', 'name', 'address']);
@@ -213,10 +217,15 @@ describe('what the shop works out itself (F8-T10)', () => {
     expect(checkoutMissing({ code: '123456', name: 'Sara', address: 'Rd', country: 'SA', rate: 'r1' })).toEqual({});
   });
 
-  it('adds amounts up exactly', () => {
-    expect(lineTotal('0.1', 3)).toBe('0.3');
-    const line = { product_id: 'a', name: 'A', quantity: 3, unit: '0.115', net: '0.1', currency: 'BHD' };
-    expect([basketTotal([line, { ...line, unit: '0.2' }]), basketTotal([line], 'net')]).toEqual(['0.945', '0.3']);
+  it('adds amounts up exactly, each line to the decimals of its currency', () => {
+    expect(lineTotal('0.1', 3, 2)).toBe('0.3');
+    // A price may be finer than the currency: 100,000 at 0.045, and three at 0.3335 dinar.
+    expect([lineTotal('0.045', 100_000, 2), lineTotal('0.3335', 3, 3)]).toEqual(['4500.00', '1.001']);
+    TestBed.configureTestingModule({ providers: pageProviders({}) });
+    const basket = TestBed.inject(StoreBasket);
+    const line = { product_id: 'a', name: 'A', quantity: 3, unit: '0.3335', net: '0.1', currency: 'BHD' };
+    basket.lines.set([line, { ...line, product_id: 'b' }]);
+    expect([basket.total(), basket.net()]).toEqual(['2.002', '0.6']);
   });
 
   it('shows the variants of a product together', () => {

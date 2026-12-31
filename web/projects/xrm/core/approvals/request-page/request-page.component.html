@@ -25,6 +25,14 @@
           </section>
         }
 
+        @if (erases(); as erased) {
+          <section class="card" data-testid="rq-erases">
+            <h2>{{ 'approvalRequest.erases' | translate }}</h2>
+            <p>{{ erased.text }}</p>
+            @if (erased.link; as link) { <a [routerLink]="link | address">{{ 'approvalRequest.whichRecords' | translate }}</a> }
+          </section>
+        }
+
         @if (recommendations().length) {
           <section class="card" data-testid="rq-recommendations">
             <h2>{{ 'approvalRequest.recommendations' | translate }}</h2>

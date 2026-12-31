@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { LangService, apiErrorOf } from '@attome/base';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { pageProviders } from '../../testing/page-providers';
@@ -107,6 +107,84 @@ describe('StoreComponent (F7-T2)', () => {
     await press('[data-line="p1"] [data-remove]');
     expect(put).toHaveBeenLastCalledWith('/acme/api/v1/shop/cart/lines/p1', { quantity: '0' });
     expect(root.textContent).toContain('shop.emptyBasket');
+  });
+
+  /** Types how many of the first product there should be, and leaves the field. */
+  const type = (root: HTMLElement, text: string) => {
+    const many = root.querySelector<HTMLInputElement>('[data-line="p1"] input')!;
+    many.value = text;
+    many.dispatchEvent(new Event('change'));
+    return many;
+  };
+
+  // regression: "Place order" right after a new quantity ordered the old one.
+  it('orders only once a quantity that was just typed is in the basket', async () => {
+    const api = shop({}, 3);
+    const onItsWay = new Subject<Cart>();
+    api.put.mockReturnValueOnce(onItsWay);
+    const { post, root, press, settle } = await open(api, '/shop?tab=cart');
+    type(root, '50');
+    await press('[data-testid="ps-checkout"]');
+    expect(post).not.toHaveBeenCalled();
+    onItsWay.next(holding(50));
+    onItsWay.complete();
+    await settle();
+    expect(post).toHaveBeenCalledOnce();
+  });
+
+  // negative: when the new quantity is refused, nothing is ordered, and the field shows what the basket holds.
+  it('orders nothing when the quantity before it was refused', async () => {
+    const api = shop({}, 3);
+    const onItsWay = new Subject<Cart>();
+    api.put.mockReturnValueOnce(onItsWay);
+    const { post, root, press, see, settle } = await open(api, '/shop?tab=cart');
+    const many = type(root, '50');
+    await press('[data-testid="ps-checkout"]');
+    onItsWay.error(apiErrorOf(422, { error: 'validation_error', message: 'Too many' }, null));
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('words for the error');
+    expect(many.value).toBe('3');
+    await press('[data-testid="ps-checkout"]');
+    expect(post).toHaveBeenCalledOnce();
+    expect(see('ps-notice')).not.toBeNull();
+  });
+
+  // regression: a product added before the basket was read replaced what it held.
+  it('adds to what the basket holds, also before it was read', async () => {
+    const reading = new Subject<Cart>();
+    const { put, press, settle } = await open(shop({ cart: () => reading }));
+    await press('[data-product="p1"] [data-add]');
+    expect(put).not.toHaveBeenCalled();
+    reading.next(holding(5));
+    reading.complete();
+    await settle();
+    expect(put).toHaveBeenCalledExactlyOnceWith('/acme/api/v1/shop/cart/lines/p1', { quantity: '6' });
+  });
+
+  // regression: a basket that could not be read kept on loading for ever.
+  it('offers to read the basket again when that went wrong', async () => {
+    let down = true;
+    const broken = shop({ cart: () => (down ? throwError(() => apiErrorOf(500, { error: 'internal_error' }, null)) : undefined) }, 2);
+    const { press, root, see } = await open(broken, '/shop?tab=cart');
+    expect(see('message-error')?.textContent).toContain('words for the error');
+    down = false;
+    await press('[data-testid="try-again"]');
+    expect(root.querySelector<HTMLInputElement>('[data-line="p1"] input')?.value).toBe('2');
+  });
+
+  // regression: a quick order said that everything was in the basket, whatever the server had refused.
+  it('keeps the lines of a quick order that the server refused, and says why', async () => {
+    const { put, press, root, see, settle } = await open(shop(), '/shop?tab=quick');
+    put.mockReturnValueOnce(throwError(() => apiErrorOf(422, { error: 'validation_error', message: 'The basket is full' }, null)));
+    const field = root.querySelector<HTMLTextAreaElement>('#ps-quick')!;
+    field.value = 'WID-1 3';
+    field.dispatchEvent(new Event('input'));
+    await settle();
+    await press('form button[type="submit"]');
+    expect(field.value).toBe('WID-1 3');
+    expect(see('ps-quick-fault')?.textContent).toBe('words for the error');
+    expect(see('ps-notice')).toBeNull();
   });
 
   // regression: a quick order replaced what the basket held, and its codes were gone when one was wrong.

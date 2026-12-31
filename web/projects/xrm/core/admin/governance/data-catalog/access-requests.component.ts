@@ -30,10 +30,13 @@ const PAGE = 50;
           <button type="button" [attr.aria-pressed]="waiting() === one" [attr.data-waiting]="one" (click)="waiting.set(one)">{{ (one ? 'dataCatalog.waiting' : 'dataCatalog.all') | translate }}</button>
         }
       </div>
-      <ng-template [baseCell]="found.value()?.items" column="requester_id" let-row><xrm-record-name [entity]="person" [id]="row.requester_id" avatar /></ng-template>
+      <ng-template [baseCell]="found.value()?.items" column="requester_id" let-row>
+        <xrm-record-name [entity]="person" [id]="row.requester_id" avatar />
+        @if (row.status === 'pending' && !row.can_grant) { <span class="row-note" data-own>{{ 'dataCatalog.yourOwn' | translate }}</span> }
+      </ng-template>
       <ng-template [baseRowActions]="found.value()?.items" let-row>
         @if (row.status === 'pending') {
-          <button type="button" class="btn btn-sm" [attr.data-give]="row.id" (click)="giving.set(row)">{{ 'dataCatalog.give' | translate }}</button>
+          @if (row.can_grant) { <button type="button" class="btn btn-sm" [attr.data-give]="row.id" (click)="giving.set(row)">{{ 'dataCatalog.give' | translate }}</button> }
           <button type="button" class="btn-text" [attr.data-refuse]="row.id" [disabled]="busy()" (click)="refuse(row)">{{ 'dataCatalog.refuse' | translate }}</button>
         }
       </ng-template>

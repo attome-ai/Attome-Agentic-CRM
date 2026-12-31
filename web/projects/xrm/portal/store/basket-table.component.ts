@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, linkedSignal, output } from '@angular/core';
 import { LocalFormat, TranslatePipe } from '@attome/base';
 
 /** One line of a basket, its amounts as decimals in text. */
@@ -36,15 +36,15 @@ export interface BasketRow {
                 {{ row.name ?? ('shop.gone' | translate) }}
                 @if (row.price === null) { <span class="badge" data-tone="warning">{{ 'shop.offSale' | translate }}</span> }
               </td>
-              <td class="num" [attr.data-label]="'shop.price' | translate">{{ row.price === null ? '—' : format.money(row.price, currency(), true) }}</td>
+              <td class="num" [attr.data-label]="'shop.price' | translate">{{ row.price === null ? '—' : format.price(row.price, currency(), true) }}</td>
               <td class="num" [attr.data-label]="'shop.quantity' | translate">
-                <input type="number" min="0" step="1" inputmode="numeric" [value]="row.quantity"
+                <input type="number" min="0" step="1" inputmode="numeric" [value]="typed()[row.id] ?? row.quantity" [disabled]="disabled()"
                        [attr.aria-label]="'shop.quantityOf' | translate: { name: row.name ?? ('shop.gone' | translate) }"
-                       (change)="chosen.emit({ id: row.id, quantity: howMany($any($event.target).value) })" />
+                       (change)="want(row, $any($event.target))" />
               </td>
               <td class="num" [attr.data-label]="'shop.amount' | translate">{{ row.total === null ? '—' : format.money(row.total, currency(), true) }}</td>
               <td class="actions">
-                <button type="button" class="icon-btn" data-remove [attr.aria-label]="'shop.removeOf' | translate: { name: row.name ?? ('shop.gone' | translate) }"
+                <button type="button" class="icon-btn" data-remove [disabled]="disabled()" [attr.aria-label]="'shop.removeOf' | translate: { name: row.name ?? ('shop.gone' | translate) }"
                         (click)="chosen.emit({ id: row.id, quantity: 0 })"><i class="las la-trash" aria-hidden="true"></i></button>
               </td>
             </tr>
@@ -68,11 +68,22 @@ export class BasketTableComponent {
   /** The total with the words that say whether VAT is in it. */
   readonly total = input.required<string>();
   readonly label = input.required<string>();
+  /** Nothing in it can change now: it is being ordered. */
+  readonly disabled = input(false);
   /** How many of a line somebody wants; none takes it out. */
   readonly chosen = output<{ id: string; quantity: number }>();
 
-  protected howMany(text: string): number {
-    const wanted = Math.floor(Number(text));
-    return Number.isFinite(wanted) && wanted > 0 ? wanted : 0;
+  /** What somebody typed, until the basket says how many there are now. */
+  protected readonly typed = linkedSignal<readonly BasketRow[], Readonly<Partial<Record<string, number>>>>({ source: this.rows, computation: () => ({}) });
+
+  protected want({ id, quantity }: BasketRow, field: HTMLInputElement): void {
+    const wanted = Math.floor(Number(field.value));
+    // An empty field, or one with something else in it, is no wish to take the product out.
+    if (!field.value.trim() || !(wanted >= 0) || wanted === quantity) {
+      field.value = String(quantity);
+      return;
+    }
+    this.typed.update(all => ({ ...all, [id]: wanted }));
+    this.chosen.emit({ id, quantity: wanted });
   }
 }

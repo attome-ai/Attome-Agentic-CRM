@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
+import { MenuService } from '@attome/xrm/core/admin/data';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { pageProviders } from '../../../testing/page-providers';
@@ -31,11 +32,13 @@ const DETAIL: ApprovalDetail = {
 };
 
 describe('ApprovalRequestPageComponent (M9-T4)', () => {
-  function create(detail: ApprovalDetail | { status: number; kind: string } = DETAIL) {
+  function create(detail: ApprovalDetail | { status: number; kind: string } = DETAIL, opens: string[] = []) {
     const get = vi.fn((url: string): unknown => url.endsWith('/recommendations') ? of({ items: [] })
       : 'id' in detail ? of(detail) : throwError(() => detail));
     const post = vi.fn((_url: string, _body: unknown) => of({ id: 'r-2' }));
-    TestBed.configureTestingModule({ imports: [ApprovalRequestPageComponent], providers: pageProviders({ get, post }) });
+    TestBed.configureTestingModule({ imports: [ApprovalRequestPageComponent], providers: [
+      ...pageProviders({ get, post }), { provide: MenuService, useValue: { pages: () => opens.map(route => ({ route, name: route })) } },
+    ] });
     const fixture = TestBed.createComponent(ApprovalRequestPageComponent);
     fixture.componentRef.setInput('id', 'r-1');
     fixture.detectChanges();
@@ -53,6 +56,20 @@ describe('ApprovalRequestPageComponent (M9-T4)', () => {
     const { fixture } = create();
     const cells = [...(fixture.nativeElement as HTMLElement).querySelectorAll('[data-attribute="discount"] td')].map(td => td.textContent?.trim());
     expect(cells).toEqual(['Discount', '15', '25']);
+  });
+
+  // regression: whoever approved an erasure was not told how much it erases.
+  it('says how many records an erasure empties, and leads to them whoever may open that page', () => {
+    const erasure = (records: number) => ({ ...DETAIL, action_type: 'dsr.fulfill_erasure', changes: [], payload: { request_id: 'd-1', scopes: [], records } });
+    const page = create(erasure(40), ['/xrm/admin/data-protection/dsr']);
+    expect(page.find('rq-erases')?.textContent).toContain('dataRequests.eraseText 40 40');
+    expect(page.find('rq-erases')?.querySelector('a')?.getAttribute('href')).toBe('/xrm/admin/data-protection/dsr?id=d-1');
+    TestBed.resetTestingModule();
+    const other = create(erasure(0));
+    expect(other.find('rq-erases')?.textContent).toContain('dataRequests.eraseListsText');
+    expect(other.find('rq-erases')?.querySelector('a')).toBeNull();
+    TestBed.resetTestingModule();
+    expect(create().find('rq-erases')).toBeNull();
   });
 
   it('lists the decisions so far with their comments', () => {

@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { ApiError, AuthService, LangService, MomentPipe, SdkService, TranslatePipe } from '@attome/base';
-import { MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { ApiError, AuthService, LangService, LocalFormat, MomentPipe, SdkService, TranslatePipe } from '@attome/base';
+import { AddressPipe, MessageComponent, PageHeaderComponent, StatusComponent } from '@attome/base/ui';
+import { MenuService } from '@attome/xrm/core/admin/data';
 import { ApprovalWords, EntityNamePipe, RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
 import { Observable } from 'rxjs';
 import { ChangeTableComponent, ChangedAttribute, changeLabel } from '../changes/change-table.component';
@@ -41,6 +42,9 @@ export interface ApprovalDetail {
   decisions: DecisionEntry[];
 }
 
+/** Where people's requests about their data are answered. */
+const DATA_REQUESTS = '/xrm/admin/data-protection/dsr';
+
 /**
  * One request (roadmap M9-T4): what is asked, by whom and why, each changed
  * field with its value now and after, every decision so far, and for whoever
@@ -51,7 +55,7 @@ export interface ApprovalDetail {
   selector: 'xrm-approval-request-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChangeTableComponent, EntityNamePipe, MessageComponent, MomentPipe, PageHeaderComponent, RecordNameComponent, RouterLink, StatusComponent, TranslatePipe],
+  imports: [AddressPipe, ChangeTableComponent, EntityNamePipe, MessageComponent, MomentPipe, PageHeaderComponent, RecordNameComponent, RouterLink, StatusComponent, TranslatePipe],
   templateUrl: './request-page.component.html',
 })
 export class ApprovalRequestPageComponent {
@@ -62,6 +66,8 @@ export class ApprovalRequestPageComponent {
   private readonly words = inject(ApprovalWords);
   private readonly names = inject(RecordNames);
   private readonly router = inject(Router);
+  private readonly menu = inject(MenuService);
+  private readonly format = inject(LocalFormat);
 
   /** The request id, bound from the route's `:id`. */
   readonly id = input('');
@@ -85,6 +91,15 @@ export class ApprovalRequestPageComponent {
     if (!d) return '';
     const name = d.regarding_entity && d.regarding_id ? this.names.record(d.regarding_entity, d.regarding_id) : null;
     return this.words.about(d.action_type, name, d.title);
+  });
+  /** What an erasure of a person's data empties, and the request it answers for whoever may open that one. */
+  readonly erases = computed(() => {
+    const d = this.detail();
+    if (d?.action_type !== 'dsr.fulfill_erasure') return null;
+    const { records, request_id } = d.payload as { records: number; request_id: string };
+    const text = records ? this.lang.translate('dataRequests.eraseText', { count: records, n: this.format.number(records) }) : this.lang.translate('dataRequests.eraseListsText');
+    const opens = this.menu.pages().some(page => page.route.split('?')[0] === DATA_REQUESTS);
+    return { text, link: opens ? `${DATA_REQUESTS}?id=${request_id}` : null };
   });
   /** The latest decision first. */
   readonly decisions = computed(() => [...(this.detail()?.decisions ?? [])].reverse());

@@ -1,4 +1,5 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { CurrencyService, Exact } from '@attome/base';
 
 import type { CatalogueItem, GuestOrder } from '../store.service';
 
@@ -19,18 +20,9 @@ export interface PlacedOrder extends GuestOrder {
   cash: boolean;
 }
 
-/** No currency counts in anything smaller than a thousandth. */
-const PARTS = 1000;
-
-/** `quantity` of something that costs `unit`, exactly. Pure. */
-export function lineTotal(unit: string | null | undefined, quantity: number): string {
-  const one = Number(unit ?? '');
-  return String((Number.isFinite(one) ? Math.round(one * PARTS) * quantity : 0) / PARTS);
-}
-
-/** What the basket comes to: with VAT, or without it. Pure. */
-export function basketTotal(lines: readonly BasketLine[], price: 'unit' | 'net' = 'unit'): string {
-  return String(lines.reduce((sum, line) => sum + Math.round(Number(lineTotal(line[price], line.quantity)) * PARTS), 0) / PARTS);
+/** What `quantity` of something that costs `unit` come to, in the currency's `places` decimals: the price of one may be finer. Pure. */
+export function lineTotal(unit: string, quantity: number, places: number): string {
+  return Exact.of(unit).times(Exact.of(quantity)).round(places).toString();
 }
 
 /** The price a shopper sees for one: with VAT when the API gives it. Pure. */
@@ -47,8 +39,13 @@ export function shownPrice(item: CatalogueItem): string {
  */
 @Injectable({ providedIn: 'root' })
 export class StoreBasket {
+  private readonly currencies = inject(CurrencyService);
+
   readonly lines = signal<readonly BasketLine[]>([]);
   readonly currency = computed(() => this.lines()[0]?.currency ?? null);
+  /** What it comes to with VAT, and without it. */
+  readonly total = computed(() => this.sum('unit'));
+  readonly net = computed(() => this.sum('net'));
   /** The order placed last in this tab, for the order status block. */
   readonly lastOrder = signal<PlacedOrder | null>(null);
   private keyword: string | null = null;
@@ -60,6 +57,11 @@ export class StoreBasket {
     const saved = this.read(`attome-store:${keyword}:basket`);
     this.lines.set(Array.isArray(saved) ? (saved as BasketLine[]) : []);
     this.lastOrder.set(this.read(`attome-store:${keyword}:order`) as PlacedOrder | null);
+  }
+
+  /** What a line comes to, with VAT. */
+  amount({ unit, quantity }: BasketLine): string {
+    return lineTotal(unit, quantity, this.currencies.decimals(this.currency()));
   }
 
   /** How many of a product are in it. */
@@ -88,6 +90,11 @@ export class StoreBasket {
     this.lines.set([]);
     this.lastOrder.set({ ...order, currency, cash });
     this.save();
+  }
+
+  private sum(price: 'unit' | 'net'): string {
+    const places = this.currencies.decimals(this.currency());
+    return Exact.sum(this.lines().map(line => Exact.of(lineTotal(line[price], line.quantity, places)))).toString();
   }
 
   private save(): void {

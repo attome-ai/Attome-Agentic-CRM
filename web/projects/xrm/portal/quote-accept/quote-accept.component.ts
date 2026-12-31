@@ -69,7 +69,7 @@ export interface QuoteView {
                 <tr>
                   <td dir="auto">{{ product(line) || ('quoteAccept.unnamed' | translate) }}</td>
                   <td class="num" [attr.data-label]="'quoteAccept.quantity' | translate">{{ format.number(+(line.quantity ?? 1)) }}</td>
-                  <td class="num" [attr.data-label]="'quoteAccept.unitPrice' | translate">{{ money(line.unit_price) }}</td>
+                  <td class="num" [attr.data-label]="'quoteAccept.unitPrice' | translate">{{ format.price(line.unit_price, shown.currency, true) }}</td>
                   @if (hasDiscounts()) { <td class="num" [attr.data-label]="'quoteAccept.discount' | translate">{{ isSome(line.discount_amount) ? money(line.discount_amount) : '' }}</td> }
                   <td class="num" [attr.data-label]="'quoteAccept.lineTotal' | translate">{{ money(line.line_total) }}</td>
                 </tr>

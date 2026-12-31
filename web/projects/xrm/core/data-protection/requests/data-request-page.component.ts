@@ -8,7 +8,7 @@ import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
 import { type Observable, firstValueFrom } from 'rxjs';
 
 import { CloseRequestComponent } from './close-request.component';
-import { type DataRequestPage, type DataScope, DataRequestsService, type RequestOutcome } from './data-requests.service';
+import { type DataRequestPage, type DataScope, DataRequestsService, type RequestOutcome, type SubjectPlace } from './data-requests.service';
 import { RequestPlacesComponent } from './request-places.component';
 import { RequestWords, waits } from './request-words';
 
@@ -132,9 +132,10 @@ export class DataRequestPageComponent {
 
   protected reload(): void { this.turn.update(turn => turn + 1); }
 
-  protected async answer(asked: DataRequestPage, scopes: DataScope[]): Promise<void> {
+  protected async answer(asked: DataRequestPage, places: readonly SubjectPlace[]): Promise<void> {
     if (this.busy()) return;
-    if (asked.request_type === 'erasure') return this.erase(asked, scopes);
+    const scopes = places.map(({ entity_logicalname, match_attribute }) => ({ entity_logicalname, match_attribute }));
+    if (asked.request_type === 'erasure') return this.erase(asked, scopes, recordsIn(places));
     if (asked.request_type === 'restriction') return this.run(this.service.limit(asked.id, scopes), () => 'limited');
     const abroad = asked.copies_leave_region;
     if (abroad && !await this.dialogs.confirm({
@@ -143,12 +144,10 @@ export class DataRequestPageComponent {
     return this.run(this.service.copy(asked, scopes, !!abroad), () => 'copied');
   }
 
-  private async erase(asked: DataRequestPage, scopes: DataScope[]): Promise<void> {
-    const covered = asked.places.filter(place => scopes.some(one => one.entity_logicalname === place.entity_logicalname && one.match_attribute === place.match_attribute));
-    const records = covered.reduce((sum, place) => sum + place.records, 0);
+  private async erase(asked: DataRequestPage, scopes: DataScope[], records: number): Promise<void> {
     if (!await this.dialogs.confirm({
       title: this.words.say('eraseAsk', { reference: asked.subject_reference }),
-      message: scopes.length ? this.words.count('eraseText', records) : this.words.say('eraseListsText'),
+      message: records ? this.words.count('eraseText', records) : this.words.say('eraseListsText'),
       confirmText: this.words.say('do.erase'), variant: 'danger',
     })) return;
     return this.run(this.service.erase(asked.id, scopes), answer => (answer.approval_pending ? 'sentForApproval' : answer.status === 'blocked' ? null : 'erased'));
@@ -185,4 +184,10 @@ export class DataRequestPageComponent {
     this.told.set(key ? { at: this.id(), key } : null);
     this.reload();
   }
+}
+
+/** How many records these places hold; one that two of them hold counts once, as far as they list theirs. */
+function recordsIn(places: readonly SubjectPlace[]): number {
+  const listed = new Set(places.flatMap(place => place.record_ids));
+  return places.reduce((sum, place) => sum + place.records - place.record_ids.length, listed.size);
 }

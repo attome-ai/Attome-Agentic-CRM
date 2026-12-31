@@ -8,6 +8,26 @@ that makes it; the release gate's contract step refuses a release that breaks th
 ## [Unreleased]
 
 ### Breaking
+- The price of one piece keeps up to six decimals (`docs/money.md`): SAR 0.045 each is SAR 4,500 for 100,000, and no
+  longer 5,000. The unit prices of order, deal, invoice and subscription lines and the prices of price lists have the new
+  option `decimals` for it; what a line comes to is rounded to the currency as before.
+- `ScanService` of `@attome/base/scan` has no `stop()`: unsubscribing from `startCamera` releases the camera it opened, and
+  no other. `EntityService.bulkCreate` gave way to `saveEach`, which answers for each record.
+- `forecast_cell.adjusted_amount` is empty until somebody changes the amount. It was a copy of `pipeline_amount`, and the
+  forecast never followed a deal again. Read the forecast as `adjusted_amount`, else `pipeline_amount`; `null` gives an
+  amount back to the deals. The query "Sales: Forecast by Category" counts each deal once, for the one open period that
+  today is in, and has no column `quota` any more.
+- A confirmed order keeps its shipping cost and its billing rule, and an issued invoice its `source` (422).
+- Merging two quotes, orders or invoices moves lines only between two drafts in the same currency; anything else is a
+  422. A sent quote or an issued invoice took the lines of the other one, and its total stayed.
+- `POST /api/v1/catalog/access-requests/{id}/decide` refuses to grant a request of one's own (422), except to a full
+  administrator, and each request in the list says with `can_grant` whether the caller may give it. The owner of a data
+  domain could give themselves a role that way.
+- `@attome/xrm`: `RecordChangeNotifier` moved from `@attome/xrm/core/entity/fields` to `@attome/xrm/core/entity/data`,
+  and its `created` names the record type with the id.
+- The basket of the portal shop refuses a product beyond the hundredth (422); it left it out without a word.
+- `@attome/xrm/portal/store` no longer exports `cents`, `fromCents` and `basketTotal`: a `StoreBasket` says itself what it
+  comes to (`total`, `net`, `amount`), and `lineTotal` takes the decimals of the currency.
 - A phone call is the kind of activity `phone_call` everywhere. The CRM pack had its own word, `call`, and with it the
   server's phone features could not write a call down.
 - `POST /api/v1/{entity}/{id}/communications/{comm_id}/reply` answers emails and messages between colleagues. For a text
@@ -82,7 +102,8 @@ that makes it; the release gate's contract step refuses a release that breaks th
 - Personal data requests: `POST /api/v1/admin/dsr/requests/{id}/rectify` is gone (`POST .../close` ends any
   request), `evidence_ref` is out of the answers, and `block_reason` is only the name of the matter. An
   erasure now empties the records it covers for good, also those in the recycle bin, and refuses the
-  accounts people sign in with (422): close those where accounts are managed.
+  accounts people sign in with (422): close those where accounts are managed. It refuses record types that never
+  change once they are saved (messages, posted entries, the audit log) as well.
 - Imports: the mapping option `create_missing` is now `ignore_missing_links`, which is what it did. A move from
   another system (`source_kind` `connector`) has no `target_entity`, and the `problems` of its mapping are
   records with a `code` instead of English sentences.
@@ -171,6 +192,17 @@ that makes it; the release gate's contract step refuses a release that breaks th
   number of the order, the name of the subscription, or the number of the invoice and its line.
 
 ### Added
+- `GET /api/v1/consents/status` says with `restricted` that somebody asked that their data not be used, and an erasure
+  with `copies_deleted` how many copies made for earlier requests it took away.
+- `GET /api/v1/admin/dsr/requests/{id}/places` counts what one more field holds about the person who asks. A place that
+  is added by hand to an erasure shows its records before anything is erased, and whoever has to approve the erasure
+  reads how many records it empties. Both were told nothing about them before.
+- The forecast knows its targets: a revenue target (`sales_quota`) for a time inside the period stands beside the person
+  it is for, or beside the position with that id or name. What a team owns has a row of its own (`team:{id}`).
+- `GET /api/v1/sales/price-lists/{id}/products` takes `product`, up to 200 ids separated by commas, and finds a part of a
+  SKU with `q`.
+- `GET /api/v1/people` finds a colleague by name or email, for every signed-in person. Whoever is kept to their own
+  companies finds the people of those.
 - The Communications tab says of every message whom it came from or went to and what became of it: delivered, opened,
   came back. Messages are read and emails answered there, and a draft, such as the assistant's, is read over and then
   sent or discarded. Who wrote a received message is kept with it (`communication.from_address`); a new message takes
@@ -1308,6 +1340,57 @@ that makes it; the release gate's contract step refuses a release that breaks th
   when `ATTOME_KMS` is set; the node does not start when it cannot unwrap. See `docs/secrets.md`.
 
 ### Fixed
+- A record that cannot come back from the recycle bin says which rule refuses it: a value every record must have now, or
+  a line of an invoice that was issued since. The page said only that it did not work.
+- A web page with the same text as one whose knowledge article was deleted can be taken in, and an article somebody
+  edits at that moment no longer ends the import of the others.
+- Somebody whose data may not be used gets no campaign, survey, sales call or order update any more; only marketing email
+  to people with an account here was held back. The Consent tab says so. The assistant and agents leave the data alone
+  whichever action they take; a search, a draft or a bulk change still used it.
+- A record under a legal hold no longer goes to the recycle bin when the record it belongs to is deleted; that delete is
+  refused instead.
+- A refusal written in two languages counts as the record's own. An import marks the row and goes on; it stopped there,
+  again each time it was resumed. A bulk change, the assistant and an outside agent say the reason, and a job goes on
+  with the next record.
+- An erasure also deletes the copies made for the person's earlier requests, the earlier versions of the records, what a
+  merge had kept of them, and links that waited for a consent to be confirmed. A copy could still be downloaded, and a
+  restored backup brings none back. A field that every record must have no longer stops an erasure.
+- What is typed in a form while it is being saved stays there and is saved with the next save. The form said "Saved" and
+  had not saved it.
+- A record with a designed form shows once the form is there, and says so when it cannot be read; the record stood there
+  without a field, and nothing said why. What an extension sets is filled in only where nobody has typed since, only from
+  its last answer, and on a stored record once somebody edits it: a record that was only read counted as changed. A second
+  press on Save while an extension is asked no longer stores a new record twice, and leaving the page then stores nothing.
+- "Cancel" also clears a box whose text was no value, an amount of "10x" for example. A new record starts with the
+  choices its type sets, also in a field that takes several.
+- An amount is selected when somebody goes into it, so that typing replaces it. The digits were added to the old amount.
+- A field with JSON that is not valid holds up the save; it was left out without a word, and the record said "Saved". What
+  the assistant suggests for a field can be undone. A suggestion, a text from the camera or a location that takes its time
+  is not written into the next record any more, and "Cancel" ends the reading of a text together with the camera.
+- Scanning many codes into a list waits until they are stored and names each one that was refused, with the reason; refused
+  lines were called saved. After a failure nothing is stored twice, a number field gets a number, and the dialog says so
+  when there is no camera.
+- The forecast follows the deals. An amount stayed what the deals first came to, a change was refused after the reason
+  for it was stored, a sales manager saw no amounts at all, and the nightly count got in the way of the first change of
+  the morning. Whoever may not change an amount is only shown it.
+- The page for configuring a bundle asks for the prices of its own products. It knew the first 200 of the price list, and
+  the total was too low where others were chosen; what is not on the price list is named now. A choice from an optional
+  group can be taken back, and another price list leaves the choices as they are.
+- The products of an account plan are shown again; the page asked for more at once than the server gives.
+- The first thing somebody saved after a quarter of an hour of reading failed with "Your session has expired": the session
+  was renewed, and the save itself was not sent again.
+- An approval opened from an email whose link had run out led to the sign-in page. It says now that the link has ended.
+- Offline, the phone app said "That item no longer exists" of what it has no copy of. It opens again with the connection,
+  and the app says that now.
+- Tables go back a page when the last row of their last page is gone, and rows without a value stand last whichever way a
+  column is sorted.
+- The portal shop places an order only after the quantities typed before it are in the basket, a quick order adds to what
+  the basket holds and keeps the lines that were refused with the reason, and what the shop refuses is said in the buyer's
+  language. The code of a guest's order is texted in that language too (`locale` of `POST
+  /{keyword}/api/v1/shop/guest/start`), and VAT is worked out in the decimals of the currency, three for a dinar.
+- Promotions round what they take off to the decimals of the currency, three for a dinar and none for a yen, and tax
+  amounts in VND, CLP, ISK and UGX have none.
+- A printed invoice writes its amounts the way people read them, "5,175.00 SAR"; it said "5175.000000 SAR".
 - "Reply" in a record's timeline did nothing. An answer to a received email went to our own mailbox, one between
   colleagues left out whoever wrote it, and an email said "Queued" for ever.
 - A phone call that was written down in the timeline stayed there as open work, and one that was only partly saved was

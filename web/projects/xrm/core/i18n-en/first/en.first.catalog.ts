@@ -331,7 +331,6 @@ export const xrmEnFirst = {
     },
   },
   offline: {
-    notOnDevice: 'This record is not on this device. It opens again once you are back online.',
     pendingNumber: 'Number pending (assigned when this device syncs)',
     ruleFailed: 'This change breaks a rule of this record type.',
     unsaved: {
@@ -541,7 +540,7 @@ export const xrmEnFirst = {
     // U9 (D-604/D-605) — formula, rich text, image, address and rollup.
     formulaHint: 'Calculated automatically',
     geoPlaceholder: 'Latitude, longitude (e.g. 24.7136, 46.6753)',
-    jsonInvalid: 'This is not valid JSON; the last valid value is kept.',
+    jsonInvalid: 'This is not valid JSON, so it cannot be saved.',
     rollupHint: '{function, select, count {Number of related records} distinct_count {Number of different related values} sum {Total of the related records} avg {Average of the related records} min {Smallest of the related records} max {Largest of the related records} first {First of the related records} last {Latest of the related records} other {Calculated from the related records}}{records, select, none {} other {: {records}}}',
     formulaTrue: 'Yes', formulaFalse: 'No',
     richTextToolbar: 'Text formatting',
@@ -568,7 +567,9 @@ export const xrmEnFirst = {
       addAgain: 'Add again',
       skip: 'Skip',
       written: '{count} saved, {pending} waiting',
+      refused: 'These were not added:',
       done: 'Done',
+      leave: 'Close without the others',
       cameraDenied: 'The camera could not be opened. Allow it in the browser, or use a scanner.',
     },
     cancel: 'Cancel', add: 'Add',
@@ -938,6 +939,7 @@ export const xrmEnFirst = {
     heading: 'What they allow',
     lead: 'Messages and calls go out only for what is allowed here.',
     leadCompany: 'When a company withdraws, nothing goes to anybody there, whatever they said themselves.',
+    restricted: 'They asked that their data not be used. Nothing that needs their consent goes out to them until that is allowed again, whatever is listed here.',
     none: 'No purposes yet',
     noneText: 'A purpose says what you ask people about, such as a newsletter. What they said to each one is shown here.',
     purposes: 'Set up purposes',

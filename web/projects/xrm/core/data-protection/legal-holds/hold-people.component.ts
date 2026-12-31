@@ -19,7 +19,7 @@ import { type HoldPerson, type LegalHold, LegalHoldsService } from './legal-hold
     <base-modal side testId="hold-people" [open]="true" [heading]="hold().matter_reference" [lead]="'legalHolds.peopleLead' | translate" (closed)="closed.emit()">
       <div class="page-stack">
         @if (done(); as text) { <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
-        <base-data-table testId="hold-people-list" rowKey="user_id" sort="-acknowledged_at" [columns]="columns()" [rows]="found.value()" [error]="found.error()" (retry)="turn.set(turn() + 1)"
+        <base-data-table testId="hold-people-list" rowKey="user_id" [columns]="columns()" [rows]="people()" [error]="found.error()" (retry)="turn.set(turn() + 1)"
                          [label]="'legalHolds.people' | translate" [emptyHeading]="'legalHolds.nobody' | translate" [emptyText]="hold().released_at ? '' : ('legalHolds.nobodyText' | translate)">
           <ng-template [baseCell]="found.value()" column="user_id" let-row><xrm-record-name [id]="row.user_id" avatar /></ng-template>
         </base-data-table>
@@ -50,6 +50,11 @@ export class HoldPeopleComponent {
 
   protected readonly turn = signal(0);
   protected readonly found = answerTo(() => ({ id: this.hold().id, turn: this.turn() }), ({ id }) => this.service.people(id));
+  /** In the order they were told, and whoever has not confirmed it yet first. */
+  protected readonly people = computed(() => {
+    const people = this.found.value();
+    return people && [...people].sort((a, b) => Number(!!a.acknowledged_at) - Number(!!b.acknowledged_at));
+  });
   protected readonly columns = computed<DataColumn<HoldPerson>[]>(() => [
     { key: 'user_id', label: this.words.say('person'), value: row => this.words.person(row.user_id) },
     { key: 'notified_at', label: this.words.say('toldOn'), kind: 'day' },

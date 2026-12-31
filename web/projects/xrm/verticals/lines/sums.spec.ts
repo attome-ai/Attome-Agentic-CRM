@@ -12,8 +12,10 @@ describe('sums of quotes, orders and invoices', () => {
   it('never lets a line come to less than nothing, and rounds to the currency', () => {
     expect(soldLine(line(3, 100, 50), 2).net.toNumber()).toBe(250);
     expect(soldLine(line(1, 10, 50), 2).net.toNumber()).toBe(0);
-    // A dinar has three decimals; a price is rounded before it is multiplied.
-    expect(soldLine(line(3, 0.3335), 3).net.toNumber()).toBe(1.002);
+    // regression: the price of one was rounded before it was multiplied, and 100,000 messages at 0.045 were sold at 0.05.
+    expect(soldLine(line(100_000, 0.045), 2).net.toNumber()).toBe(4500);
+    // A dinar has three decimals.
+    expect(soldLine(line(3, 0.3335), 3).net.toNumber()).toBe(1.001);
   });
 
   it('takes VAT on what the discounts leave', () => {

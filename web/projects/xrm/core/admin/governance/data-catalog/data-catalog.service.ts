@@ -69,7 +69,11 @@ export interface CatalogRequest {
   approval_request_id: string | null;
   created_at: string;
 }
-export interface CatalogRequestItem extends CatalogRequest { asset: CatalogAsset }
+export interface CatalogRequestItem extends CatalogRequest {
+  asset: CatalogAsset;
+  /** It waits, and this person may give it: nobody gives what they asked for themselves. */
+  can_grant: boolean;
+}
 export interface AccessRole { id: string; name: string; description: string | null; privileges: number }
 
 /** Everything about one asset. What does not go with its kind is null. */

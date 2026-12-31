@@ -1,11 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { ApiError, LangService, LocalFormat, SdkService, TranslatePipe, absentAs } from '@attome/base';
+import { LangService, LocalFormat, SdkService, TranslatePipe, absentAs, compareText } from '@attome/base';
 import { ComboComponent, ComboOption, MessageComponent, PageHeaderComponent } from '@attome/base/ui';
-import { EntityService } from '@attome/xrm/core/entity';
+import type { EntityRecord } from '@attome/xrm';
+import { EntityService } from '@attome/xrm/core/entity/data';
 import { AddRecordComponent } from '@attome/xrm/core/entity/pickers';
+import { answerTo } from '@attome/xrm/core/query/data';
 import { RecordNames } from '@attome/xrm/core/shipped-names';
-import { forkJoin, map, of } from 'rxjs';
+import { type Observable, forkJoin, map, of, switchMap } from 'rxjs';
 
 /** One option a question offers. */
 export interface OptionChoice {
@@ -45,6 +47,15 @@ interface PricedProduct {
   list_price: string | null;
 }
 
+/** A bundle's option groups as they are stored, and what is in them. */
+interface StoredBundle { bundle: string; groups: readonly EntityRecord[]; options: readonly EntityRecord[] }
+
+/** The most products whose prices are asked for at once: their ids go in the address. */
+const AT_ONCE = 100;
+
+const productOf = (option: EntityRecord): string => String(option.data['product_ref'] ?? '');
+const priceOf = (product: PricedProduct | undefined): number | null => (product?.list_price == null ? null : Number(product.list_price));
+
 /** The list-price total of a configuration: the bundle plus each chosen option. Pure. */
 export function listTotal(bundlePrice: number | null, options: OptionChoice[], chosen: ReadonlySet<string>): number {
   return options
@@ -58,7 +69,8 @@ export function listTotal(bundlePrice: number | null, options: OptionChoice[], c
  * already chosen. Every change is checked by the server
  * (`POST /api/v1/sales/cpq/validate`, the same rules an agent gets) and
  * each problem is explained; the price is the bundle's list price plus
- * the chosen options' from the price list, updated as choices change. The
+ * the chosen options' from the price list, updated as choices change. What
+ * has no price there is named: the total leaves it out. The
  * quote line itself is priced by the CPQ waterfall when it is saved. The
  * address names the bundle and the price list; opened without a bundle the
  * page asks for one of the products that have option groups.
@@ -71,10 +83,9 @@ export function listTotal(bundlePrice: number | null, options: OptionChoice[], c
   template: `
     <section class="page-stack">
       <base-page-header [heading]="'configurator.title' | translate" [lead]="'configurator.lead' | translate" />
-      @if (error(); as message) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p> }
 
-      @if (failed(); as message) {
-        <base-message kind="error" [text]="message" (retry)="loadChoices()" />
+      @if (bundles() === null && choices.error(); as message) {
+        <base-message kind="error" [text]="message" (retry)="again()" />
       } @else if (bundles() === null) {
         <base-message kind="loading" [rows]="4" />
       } @else if (!bundles()!.length && !bundleId()) {
@@ -98,6 +109,8 @@ export function listTotal(bundlePrice: number | null, options: OptionChoice[], c
         </div>
         @if (!bundleId()) {
           <base-message kind="empty" icon="las la-boxes" [heading]="'configurator.chooseFirst' | translate" [text]="'configurator.chooseFirstText' | translate" data-testid="cfg-choose" />
+        } @else if (problem(); as message) {
+          <base-message kind="error" [text]="message" (retry)="again()" />
         } @else if (loading()) {
           <base-message kind="loading" [rows]="4" />
         } @else {
@@ -106,13 +119,13 @@ export function listTotal(bundlePrice: number | null, options: OptionChoice[], c
               @for (q of questions(); track q.id) {
                 <fieldset class="card cfg-q" [attr.data-question]="q.id">
                   <legend>{{ label(q.name, q.nameAr) }}</legend>
-                  <p class="hint">{{ (q.max === 1 ? 'configurator.pickOne' : 'configurator.pickUpTo') | translate: { max: q.max ?? q.options.length, min: q.min } }}</p>
+                  <p class="hint">{{ 'configurator.' + ask(q) | translate: { max: q.max ?? q.options.length, min: q.min } }}</p>
                   @for (o of q.options; track o.productId) {
                     <label class="cfg-option">
-                      <input [type]="q.max === 1 ? 'radio' : 'checkbox'" [name]="q.id" [attr.data-option]="o.productId"
+                      <input [type]="ask(q) === 'pickOne' ? 'radio' : 'checkbox'" [name]="q.id" [attr.data-option]="o.productId"
                              [checked]="chosen().has(o.productId)" (change)="toggle(q, o.productId)" />
                       <span dir="auto">{{ label(o.name, o.nameAr) }}</span>
-                      @if (o.listPrice !== null) { <span class="cfg-price">{{ format.money(o.listPrice, currency()) }}</span> }
+                      @if (o.listPrice !== null) { <span class="cfg-price">{{ format.price(o.listPrice, currency()) }}</span> }
                     </label>
                   }
                 </fieldset>
@@ -125,16 +138,21 @@ export function listTotal(bundlePrice: number | null, options: OptionChoice[], c
                 <h2>{{ 'configurator.summary' | translate }}</h2>
                 <ul class="cfg-lines">
                   @for (line of lines(); track line.id) {
-                    <li><span dir="auto">{{ line.name }}</span><span>{{ line.price === null ? '—' : format.money(line.price, currency(), true) }}</span></li>
+                    <li><span dir="auto">{{ line.name }}</span><span>{{ line.price === null ? '—' : format.price(line.price, currency(), true) }}</span></li>
                   }
                 </ul>
-                <p class="cfg-total"><span>{{ 'configurator.total' | translate }}</span><strong data-total>{{ format.money(total(), currency(), true) }}</strong></p>
-                @if (problems().length) {
+                <p class="cfg-total"><span>{{ 'configurator.total' | translate }}</span><strong data-total>{{ format.money(total(), currency(), true) || '—' }}</strong></p>
+                @if (unpriced(); as products) {
+                  <p class="notice" data-tone="warning" role="status" data-testid="cfg-unpriced"><i class="las la-exclamation-triangle" aria-hidden="true"></i>{{ 'configurator.unpriced' | translate: { products } }}</p>
+                }
+                @if (check.error(); as message) {
+                  <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+                } @else if (problems().length) {
                   <div class="notice" data-tone="warning" role="status">
                     <i class="las la-exclamation-triangle" aria-hidden="true"></i>
                     <div>@for (p of problems(); track $index) { <div data-problem>{{ explain(p) }}</div> }</div>
                   </div>
-                } @else if (questions().length) {
+                } @else if (check.value() && !check.loading()) {
                   <p class="notice" data-tone="good" role="status"><i class="las la-check-circle" aria-hidden="true"></i>{{ 'configurator.fits' | translate }}</p>
                 }
               </div>
@@ -153,7 +171,8 @@ export function listTotal(bundlePrice: number | null, options: OptionChoice[], c
     .cfg-lines { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
     .cfg-lines li, .cfg-total { display: flex; justify-content: space-between; gap: 1rem; font-variant-numeric: tabular-nums; }
     .cfg-total { margin-block: .75rem; padding-block-start: .75rem; border-block-start: 1px solid var(--color-line); font-size: var(--text-section); }
-    .cfg-total + .notice { margin: 0; }
+    .cfg-total ~ .notice { margin: 0; }
+    .cfg-total ~ .notice + .notice { margin-block-start: .5rem; }
   `],
 })
 export class ConfiguratorComponent {
@@ -169,56 +188,105 @@ export class ConfiguratorComponent {
   /** The price list the prices come from (none: no prices shown). */
   readonly priceListId = input<string | null>(null);
 
-  readonly questions = signal<OptionQuestion[]>([]);
-  readonly chosen = signal<ReadonlySet<string>>(new Set());
-  readonly problems = signal<CpqProblem[]>([]);
-  readonly bundlePrice = signal<number | null>(null);
-  readonly loading = signal(false);
-  readonly error = signal<string | null>(null);
-  /** Why there is nothing to choose from. */
-  readonly failed = signal<string | null>(null);
+  private readonly turn = signal(0);
 
+  /** The option groups of every bundle, and the price lists. */
+  protected readonly choices = answerTo(() => this.turn(), () => forkJoin({
+    groups: this.entities.list('product_option_group', { limit: 1000 }),
+    lists: this.entities.list('price_list', { sorts: [{ field: 'name', dir: 'asc' }], limit: 200 }).pipe(absentAs(null)),
+  }));
   /** The products that have option groups; null while they are read. */
-  readonly bundles = signal<ComboOption[] | null>(null);
-  readonly priceLists = signal<(ComboOption & { currency: string })[]>([]);
+  readonly bundles = computed<ComboOption[] | null>(() => {
+    const groups = this.choices.value()?.groups.data;
+    if (!groups) return null;
+    const bundles = new Map(groups.map(g => [String(g.data['bundle_product_ref'] ?? ''), g.lookups?.['bundle_product_ref']?.name ?? '']));
+    return [...bundles].filter(([id, name]) => id && name).map(([value, label]) => ({ value, label }))
+      .sort((a, b) => compareText(a.label, b.label, this.lang.intlLocale()));
+  });
+  readonly priceLists = computed(() => (this.choices.value()?.lists?.data ?? []).filter(l => l.data['is_active_list'] !== false).map(l => ({
+    value: l.id, label: String(l.data['name'] ?? ''), note: String(l.data['currency'] ?? ''), currency: String(l.data['currency'] ?? ''),
+  })));
   readonly currency = computed(() => this.priceLists().find(l => l.value === this.priceListId())?.currency ?? null);
+
+  private readonly stored = answerTo(() => {
+    const bundle = this.bundleId();
+    return bundle ? { bundle, turn: this.turn() } : null;
+  }, ({ bundle }) => this.optionsOf(bundle));
+  /** The bundle in the address; null while it is on its way. */
+  private readonly bundle = computed(() => {
+    const stored = this.stored.value();
+    return stored && stored.bundle === this.bundleId() ? stored : null;
+  });
+
+  private readonly priced = answerTo(() => {
+    const [bundle, list] = [this.bundle(), this.priceListId()];
+    return bundle && list ? { list, products: [...new Set([bundle.bundle, ...bundle.options.map(productOf)])] } : null;
+  }, ({ list, products }) => this.pricesOn(list, products));
+  /** What its products cost on the price list in the address; null without one, or while they are on their way. */
+  private readonly prices = computed(() => {
+    const priced = this.priced.value();
+    return priced && priced.list === this.priceListId() ? priced.products : null;
+  });
+
+  protected readonly loading = computed(() => !this.bundle() || (!!this.priceListId() && !this.prices()));
+  /** Why the bundle cannot be shown. A wrong total is worse than none, so its prices count as well. */
+  protected readonly problem = computed(() => {
+    if (!this.loading() || this.stored.loading() || this.priced.loading()) return null;
+    return this.stored.error() ?? this.priced.error();
+  });
+
+  readonly questions = computed<OptionQuestion[]>(() => {
+    const [bundle, prices] = [this.bundle(), this.prices()];
+    return (bundle?.groups ?? []).map(({ id: group, data }) => ({
+      id: group,
+      name: String(data['name'] ?? ''),
+      nameAr: (data['name_ar'] as string | null) ?? null,
+      min: Number(data['min_choices'] ?? 0),
+      max: data['max_choices'] == null ? null : Number(data['max_choices']),
+      options: bundle!.options.filter(option => option.data['group_ref'] === group).map(option => {
+        const id = productOf(option);
+        const product = prices?.get(id);
+        const name = product?.name ?? option.lookups?.['product_ref']?.name ?? this.names.record('product', id);
+        return { productId: id, name: name ?? '', nameAr: product?.name_ar ?? null, listPrice: priceOf(product) };
+      }),
+    }));
+  });
+  /** Everything the bundle offers, a product that is in two of its groups once. */
+  private readonly offered = computed(() => [...new Map(this.questions().flatMap(q => q.options).map(o => [o.productId, o])).values()]);
+  /** What is chosen: to begin with what the bundle suggests. Another price list leaves it as it is. */
+  readonly chosen = linkedSignal<ReadonlySet<string>>(() =>
+    new Set((this.bundle()?.options ?? []).filter(option => option.data['is_default'] === true).map(productOf)));
+
+  /** What the server says about the choice; asked again with every change of it. */
+  protected readonly check = answerTo(() => {
+    const bundle = this.bundle();
+    return bundle?.groups.length ? { bundle_product_id: bundle.bundle, chosen: [...this.chosen()] } : null;
+  }, body => this.sdk.post<{ valid: boolean; problems: CpqProblem[] }>('/api/v1/sales/cpq/validate', { body }));
+  readonly problems = computed(() => this.check.value()?.problems ?? []);
+
   /** The bundle and what was chosen for it, as the quote would list them. */
   readonly lines = computed(() => {
     const bundle = this.bundleId();
-    const chosen = this.questions().flatMap(q => q.options).filter(o => this.chosen().has(o.productId))
+    const chosen = this.offered().filter(o => this.chosen().has(o.productId))
       .map(o => ({ id: o.productId, name: this.label(o.name, o.nameAr), price: o.listPrice }));
-    return bundle ? [{ id: bundle, name: this.bundleName(bundle), price: this.bundlePrice() }, ...chosen] : chosen;
+    return bundle ? [{ id: bundle, name: this.bundleName(bundle), price: priceOf(this.prices()?.get(bundle)) }, ...chosen] : chosen;
   });
+  /** What the choice costs; null without a price list. */
+  readonly total = computed(() => {
+    const [prices, bundle] = [this.prices(), this.bundleId()];
+    return prices && bundle ? listTotal(priceOf(prices.get(bundle)), this.offered(), this.chosen()) : null;
+  });
+  /** What was chosen and has no price on the list, in words. */
+  protected readonly unpriced = computed(() =>
+    (this.prices() ? this.format.list(this.lines().filter(line => line.price === null).map(line => line.name)) : ''));
 
-  readonly total = computed(() =>
-    listTotal(this.bundlePrice(), this.questions().flatMap(q => q.options), this.chosen()));
+  protected again(): void { this.turn.update(turn => turn + 1); }
 
-  constructor() {
-    this.loadChoices();
-    effect(() => {
-      const bundle = this.bundleId();
-      const priceList = this.priceListId();
-      untracked(() => { if (bundle) this.load(bundle, priceList); });
-    });
-  }
-
-  /** The bundles and the price lists to choose from. */
-  loadChoices(): void {
-    this.failed.set(null);
-    forkJoin({
-      groups: this.entities.list('product_option_group', { limit: 500 }),
-      lists: this.entities.list('price_list', { sorts: [{ field: 'name', dir: 'asc' }], limit: 200 }).pipe(absentAs(null)),
-    }).subscribe({
-      next: ({ groups, lists }) => {
-        const bundles = new Map(groups.data.map(g => [String(g.data['bundle_product_ref'] ?? ''), g.lookups?.['bundle_product_ref']?.name ?? '']));
-        this.bundles.set([...bundles].filter(([id, name]) => id && name).map(([value, label]) => ({ value, label }))
-          .sort((a, b) => a.label.localeCompare(b.label)));
-        this.priceLists.set((lists?.data ?? []).filter(l => l.data['is_active_list'] !== false).map(l => ({
-          value: l.id, label: String(l.data['name'] ?? ''), note: String(l.data['currency'] ?? ''), currency: String(l.data['currency'] ?? ''),
-        })));
-      },
-      error: (e: ApiError) => this.failed.set(this.lang.errorText(e)),
-    });
+  /** How a question is asked. One that may stay open can be left open again as well. */
+  protected ask({ min, max }: OptionQuestion): 'pickOne' | 'pickOneOrNone' | 'pickAny' | 'pickUpTo' | 'pickExactly' | 'pickBetween' {
+    if (max === 1) return min > 0 ? 'pickOne' : 'pickOneOrNone';
+    if (min <= 0) return max === null ? 'pickAny' : 'pickUpTo';
+    return min === max ? 'pickExactly' : 'pickBetween';
   }
 
   /** The choice goes into the address, so it can be sent on and opened again. */
@@ -233,24 +301,20 @@ export class ConfiguratorComponent {
 
   toggle(question: OptionQuestion, productId: string): void {
     const next = new Set(this.chosen());
-    if (question.max === 1) {
-      for (const o of question.options) next.delete(o.productId);
-      next.add(productId);
-    } else if (next.has(productId)) {
+    if (next.has(productId) && this.ask(question) !== 'pickOne') {
       next.delete(productId);
     } else {
+      if (question.max === 1) for (const o of question.options) next.delete(o.productId);
       next.add(productId);
     }
     this.chosen.set(next);
-    this.validate();
   }
 
   /** A problem in the reader's words. */
   explain(p: CpqProblem): string {
     if (p.code === 'rule_failed' && p.message) return p.message;
     const name = (id: string | null) => {
-      const all = this.questions().flatMap(q => q.options);
-      const o = all.find(x => x.productId === id);
+      const o = this.offered().find(x => x.productId === id);
       if (o) return this.label(o.name, o.nameAr);
       const q = this.questions().find(x => x.id === id);
       return q ? this.label(q.name, q.nameAr) : '';
@@ -268,74 +332,28 @@ export class ConfiguratorComponent {
     return this.bundles()?.find(b => b.value === id)?.label || this.names.record('product', id) || '';
   }
 
-  private load(bundle: string, priceList: string | null): void {
-    this.error.set(null);
-    this.problems.set([]);
-    this.loading.set(true);
-    const prices$ = priceList
-      ? this.sdk.get<{ items: PricedProduct[] }>(
-        `/api/v1/sales/price-lists/${encodeURIComponent(priceList)}/products`,
-        { query: { page_size: '200' } },
-      ).pipe(map(page => page.items))
-      : of([] as PricedProduct[]);
-    forkJoin({
-      groups: this.entities.list('product_option_group', {
-        filters: [{ field: 'bundle_product_ref', op: 'eq', value: bundle }],
-        sorts: [{ field: 'sort_order', dir: 'asc' }],
-        limit: 50,
-      }),
-      prices: prices$,
-    }).subscribe({
-      next: ({ groups, prices }) => {
-        const price = (id: string) => {
-          const p = prices.find(x => x.product_id === id);
-          return p?.list_price != null ? Number(p.list_price) : null;
-        };
-        this.bundlePrice.set(price(bundle));
-        if (!groups.data.length) { this.questions.set([]); this.chosen.set(new Set()); this.loading.set(false); return; }
-        forkJoin(groups.data.map(g => this.entities.list('product_option', {
-          filters: [{ field: 'group_ref', op: 'eq', value: g.id }],
-          limit: 100,
-        }))).subscribe({
-          next: lists => {
-            const defaults = new Set<string>();
-            const questions = groups.data.map((g, i) => ({
-              id: g.id,
-              name: String(g.data['name'] ?? ''),
-              nameAr: (g.data['name_ar'] as string | null) ?? null,
-              min: Number(g.data['min_choices'] ?? 0),
-              max: g.data['max_choices'] == null ? null : Number(g.data['max_choices']),
-              options: lists[i].data.map(o => {
-                const id = String(o.data['product_ref'] ?? '');
-                if (o.data['is_default'] === true) defaults.add(id);
-                const p = prices.find(x => x.product_id === id);
-                return { productId: id, name: p?.name ?? this.names.record('product', id) ?? '', nameAr: p?.name_ar ?? null, listPrice: price(id) };
-              }),
-            }));
-            this.questions.set(questions);
-            this.chosen.set(defaults);
-            this.loading.set(false);
-            this.validate();
-          },
-          error: (e: ApiError) => { this.loading.set(false); this.error.set(this.lang.errorText(e)); },
-        });
-      },
-      error: (e: ApiError) => { this.loading.set(false); this.error.set(this.lang.errorText(e)); },
-    });
+  private optionsOf(bundle: string): Observable<StoredBundle> {
+    return this.entities.list('product_option_group', {
+      filters: [{ field: 'bundle_product_ref', op: 'eq', value: bundle }],
+      sorts: [{ field: 'sort_order', dir: 'asc' }],
+      limit: 50,
+    }).pipe(switchMap(({ data: groups }) => (groups.length ? this.entities.list('product_option', {
+      filters: [{ field: 'group_ref', op: 'in', value: groups.map(group => group.id) }],
+      sorts: [{ field: 'created_at', dir: 'asc' }],
+      limit: 1000,
+    }).pipe(map(({ data }) => data)) : of<EntityRecord[]>([])).pipe(map(options => ({ bundle, groups, options })))));
   }
 
-  private validate(): void {
-    const bundle = this.bundleId();
-    if (!bundle) return;
-    this.sdk.post<{ valid: boolean; problems: CpqProblem[] }>(
-      '/api/v1/sales/cpq/validate',
-      { body: {
-      bundle_product_id: bundle,
-      chosen: [...this.chosen()],
-    } },
-    ).subscribe({
-      next: r => this.problems.set(r.problems),
-      error: (e: ApiError) => this.error.set(this.lang.errorText(e)),
-    });
+  private pricesOn(list: string, products: readonly string[]): Observable<{ list: string; products: ReadonlyMap<string, PricedProduct> }> {
+    const parts = Array.from({ length: Math.ceil(products.length / AT_ONCE) }, (_, at) => products.slice(at * AT_ONCE, (at + 1) * AT_ONCE));
+    return forkJoin(parts.map(part => this.sdk.get<{ items: PricedProduct[] }>(
+      `/api/v1/sales/price-lists/${encodeURIComponent(list)}/products`,
+      { query: { product: part.join(','), page_size: '200' } },
+    ))).pipe(map(pages => {
+      // A product that is on the list twice costs what its first entry says, as on a deal.
+      const found = new Map<string, PricedProduct>();
+      for (const item of pages.flatMap(page => page.items)) if (!found.has(item.product_id)) found.set(item.product_id, item);
+      return { list, products: found };
+    }));
   }
 }

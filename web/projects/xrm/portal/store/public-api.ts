@@ -28,5 +28,5 @@ export { StoreCartComponent, StoreOrderStatusComponent, StoreProductDetailCompon
 export { StoreCheckoutComponent, checkoutMissing, validCode } from './blocks/store-checkout.component';
 export type { CheckoutEntries } from './blocks/store-checkout.component';
 export { StoreBlockDirective } from './blocks/store-block.directive';
-export { StoreBasket, basketTotal, lineTotal, shownPrice } from './blocks/store-basket';
+export { StoreBasket, lineTotal, shownPrice } from './blocks/store-basket';
 export type { BasketLine, PlacedOrder } from './blocks/store-basket';

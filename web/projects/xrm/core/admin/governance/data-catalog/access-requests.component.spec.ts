@@ -10,7 +10,7 @@ import { AccessRequestsComponent } from './access-requests.component';
 
 const REQUESTS = '/api/v1/catalog/access-requests';
 const request = (more: object = {}) => ({
-  id: 'r-1', asset_id: 'a-3', requester_id: 'u-1', reason: 'Payroll in January', status: 'pending', decided_by: null, decided_at: null, approval_request_id: null, created_at: '2026-12-22T09:00:00Z',
+  id: 'r-1', asset_id: 'a-3', requester_id: 'u-1', reason: 'Payroll in January', status: 'pending', decided_by: null, decided_at: null, approval_request_id: null, created_at: '2026-12-22T09:00:00Z', can_grant: true,
   asset: { id: 'a-3', kind: 'attribute', ref: 'employee.salary', parent_ref: 'employee', name_en: 'Salary', name_ar: null }, ...more,
 });
 const ROLES = [{ id: 'role-1', name: 'Payroll', description: 'Reads salaries.', privileges: 7 }, { id: 'role-2', name: 'Head of HR', description: null, privileges: 86 }];
@@ -89,6 +89,15 @@ describe('AccessRequestsComponent (L4-T3)', () => {
     await click('[data-role="role-1"] input');
     await submit();
     expect(text('#give-access [role="alert"]')).toContain('dataCatalog.answeredAlready');
+  });
+
+  // regression: a data owner could give themselves a role by answering their own request.
+  it('leaves one\'s own request to somebody else, and lets them take it back', async () => {
+    const { api, root, text, click } = await open({ items: [request({ can_grant: false })] });
+    expect(root.querySelector('[data-give]')).toBeNull();
+    expect(text('[data-own]')).toBe('dataCatalog.yourOwn');
+    await click('[data-refuse="r-1"]');
+    expect(api.post).toHaveBeenCalledExactlyOnceWith(`${REQUESTS}/r-1/decide`, { grant: false });
   });
 
   it('declines after a question', async () => {

@@ -7,9 +7,8 @@ import { AmountComponent, ComboComponent, OutcomeComponent, pageWork } from '@at
 import type { ComboOption } from '@attome/base/ui';
 import { dayOf } from '@attome/xrm';
 import { FeatureFlagsService } from '@attome/xrm/core/admin/data';
-import { EntityService, RECORD_PAGE } from '@attome/xrm/core/entity/data';
+import { EntityService, RECORD_PAGE, RecordChangeNotifier } from '@attome/xrm/core/entity/data';
 import type { LineRecord, LineRulesFactory, RecordValues } from '@attome/xrm/core/entity/data';
-import { RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
 import { LineTableComponent } from '@attome/xrm/core/entity/line-table';
 import type { LineList } from '@attome/xrm/core/entity/line-table';
 import { isEmptyFieldValue } from '@attome/xrm/core/entity/rules';

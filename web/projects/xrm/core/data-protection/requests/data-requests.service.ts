@@ -83,6 +83,11 @@ export class DataRequestsService {
     return this.sdk.get<DataRequestPage>(address(id));
   }
 
+  /** What a place the request did not find by itself holds about the person. */
+  place(id: string, { entity_logicalname, match_attribute }: DataScope): Observable<SubjectPlace> {
+    return this.sdk.get<SubjectPlace>(`${address(id)}/places`, { query: { entity_logicalname, match_attribute } });
+  }
+
   add(subject_reference: string, request_type: RequestKind): Observable<DataRequest> {
     return this.sdk.post<DataRequest>(REQUESTS, { body: { subject_reference, request_type } });
   }

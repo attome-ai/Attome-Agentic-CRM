@@ -33,9 +33,15 @@ describe('DataRequestsComponent (L11-T3)', () => {
   /** `request` answers for the opened request; a list of them, one after the other. */
   async function open(inputs: Inputs = {}, { items = [asked('r-1')] as unknown[], request = [opened()] as unknown[], yes = true } = {}) {
     const pages = [...request];
+    /** What a place somebody names holds; one that is not here cannot be looked into. */
+    const places = new Map<string, object>();
     const api = {
-      get: vi.fn((path: string, _query?: Record<string, unknown>) => {
+      get: vi.fn((path: string, query?: Record<string, unknown>) => {
         if (path === REQUESTS) return of({ items, total: items.length, page: 1, page_size: 50 });
+        if (path.endsWith('/places')) {
+          const place = places.get(`${query?.['entity_logicalname']}.${query?.['match_attribute']}`);
+          return place ? of(place) : throwError(() => apiErrorOf(422, { error: 'validation', message: 'x' }, null));
+        }
         const answer = path.startsWith(`${REQUESTS}/`) ? (pages.length > 1 ? pages.shift() : pages[0]) : { items: [], fields: [], attributes: [] };
         return answer instanceof Error || (answer as { kind?: string }).kind ? throwError(() => answer) : of(answer);
       }),
@@ -61,7 +67,7 @@ describe('DataRequestsComponent (L11-T3)', () => {
     const click = async (selector: string): Promise<void> => { page.querySelector<HTMLElement>(selector)!.click(); await settle(); await settle(); };
     const submit = async (id: string): Promise<void> => { page.querySelector(`#${id}`)!.dispatchEvent(new Event('submit', { cancelable: true })); await settle(); };
     const boxes = () => [...page.querySelectorAll<HTMLInputElement>('[data-testid="request-places"] input[type="checkbox"]')];
-    return { api, confirm, navigate, fixture, page, give, settle, text, texts, click, submit, boxes };
+    return { api, places, confirm, navigate, fixture, page, give, settle, text, texts, click, submit, boxes };
   }
 
   it('lists who waits for an answer, what they ask for, and by when it is due', async () => {
@@ -221,19 +227,52 @@ describe('DataRequestsComponent (L11-T3)', () => {
     expect(text('[data-resolution]')).toBe('The address was right.');
   });
 
-  it('covers a place somebody adds, an erasure included', async () => {
-    const { api, fixture, page, settle, text, click, submit } = await open({ id: 'r-1' }, { request: [opened({ request_type: 'erasure', places: [] })] });
-    expect(text('xrm-request-places')).toContain('dataRequests.nothingText jane@example.com');
-    await click('[data-add-place]');
-    fixture.debugElement.query(By.directive(TypePickerComponent)).componentInstance.value.set('lead');
+  /** Names a record type and one of its fields in the form for another place. */
+  async function name({ fixture, settle, click, submit }: Awaited<ReturnType<typeof open>>, type: string, field: string): Promise<void> {
+    if (!fixture.debugElement.query(By.directive(TypePickerComponent))) await click('[data-add-place]');
+    fixture.debugElement.query(By.directive(TypePickerComponent)).componentInstance.value.set(type);
     await settle();
-    fixture.debugElement.query(By.directive(FieldPickerComponent)).componentInstance.value.set('email_address');
+    fixture.debugElement.query(By.directive(FieldPickerComponent)).componentInstance.value.set(field);
     await settle();
     await submit('add-place');
-    expect(page.querySelector<HTMLInputElement>('[data-place="lead.email_address"] input')!.checked).toBe(true);
-    expect(text('[data-place="lead.email_address"]')).toContain('dataRequests.byYou');
+    await settle();
+  }
+
+  // regression: the records of a place somebody added were erased without a number, here and on the approval.
+  it('covers a place somebody adds, an erasure included, with the records it holds', async () => {
+    const lead = { entity_logicalname: 'lead', match_attribute: 'email_address' };
+    const page = await open({ id: 'r-1' }, { request: [opened({ request_type: 'erasure', places: [] })] });
+    expect(page.text('xrm-request-places')).toContain('dataRequests.nothingText jane@example.com');
+    page.places.set('lead.email_address', { ...lead, records: 40, held: 2, record_ids: ['l-1', 'l-2'] });
+    await name(page, 'lead', 'email_address');
+    expect(page.api.get).toHaveBeenCalledWith(`${REQUESTS}/r-1/places`, lead);
+    expect(page.page.querySelector<HTMLInputElement>('[data-place="lead.email_address"] input')!.checked).toBe(true);
+    const row = page.text('[data-place="lead.email_address"]');
+    for (const part of ['dataRequests.records 40 40', 'dataRequests.byYou', 'name of l-1', 'dataRequests.more 38 38', 'dataRequests.held 2 2']) expect(row).toContain(part);
+    await page.click('[data-answer]');
+    expect(page.confirm.mock.calls[0][0].message).toBe('dataRequests.eraseText 40 40');
+    expect(page.api.post).toHaveBeenCalledWith(`${REQUESTS}/r-1/fulfill-erasure`, { scopes: [lead] });
+  });
+
+  it('says why a place cannot be looked into, and what an empty one means', async () => {
+    const page = await open({ id: 'r-1' }, { request: [opened({ request_type: 'erasure', places: [] })] });
+    await name(page, 'lead', 'full_name');
+    expect(page.text('#add-place [data-refused]')).toBe('words for the error');
+    expect(page.page.querySelector('[data-place]')).toBeNull();
+    page.places.set('lead.phone', { entity_logicalname: 'lead', match_attribute: 'phone', records: 0, held: 0, record_ids: [] });
+    await name(page, 'lead', 'phone');
+    expect(page.page.querySelector('#add-place')).toBeNull();
+    expect(page.text('[data-place="lead.phone"]')).toContain('dataRequests.noRecords');
+    await page.click('[data-answer]');
+    expect(page.confirm.mock.calls[0][0].message).toBe('dataRequests.eraseListsText');
+  });
+
+  it('counts a record once that two places hold', async () => {
+    const again = { entity_logicalname: 'contact', match_attribute: 'second_email', records: 1, held: 0, record_ids: ['c-1'] };
+    const { confirm, click, boxes } = await open({ id: 'r-1' }, { request: [opened({ request_type: 'erasure', places: [PLACES[0], again] })] });
+    for (const box of boxes()) box.dispatchEvent(new Event('change'));
     await click('[data-answer]');
-    expect(api.post).toHaveBeenCalledWith(`${REQUESTS}/r-1/fulfill-erasure`, { scopes: [{ entity_logicalname: 'lead', match_attribute: 'email_address' }] });
+    expect(confirm.mock.calls[0][0].message).toBe('dataRequests.eraseText 3 3');
   });
 
   it('says so when somebody else answered meanwhile, and shows how the request stands', async () => {

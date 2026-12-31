@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { ApiError, LangService, SdkService, TranslatePipe } from '@attome/base';
+import { ApiError, LangService, SdkService, TranslatePipe, newId } from '@attome/base';
 import { DataColumn, DataTableComponent, ModalComponent, PageHeaderComponent, RowActionsDirective } from '@attome/base/ui';
 import { apiName } from '@attome/xrm/core/admin/data';
 import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
@@ -29,7 +29,7 @@ export interface EnrolOutcome {
 
 /** A logical name from a display name; nobody sees it, so a name in another script gets a made-up one. */
 export function logicalNameOf(name: string): string {
-  return apiName(name) || `sequence_${crypto.randomUUID().slice(0, 8)}`;
+  return apiName(name) || `sequence_${newId().slice(-8)}`;
 }
 
 /**

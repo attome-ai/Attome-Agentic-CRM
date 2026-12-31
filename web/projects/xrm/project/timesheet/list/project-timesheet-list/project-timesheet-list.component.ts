@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { ApiError, AuthService, LangService, LocalFormat, TranslatePipe, addDays } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import {
-  CellDirective, DataColumn, DataTableComponent, PageHeaderComponent, PagerComponent, RowActionsDirective, Tone, stateText,
+  CellDirective, DataColumn, DataTableComponent, PageHeaderComponent, RowActionsDirective, Tone, stateText,
 } from '@attome/base/ui';
 import { AccessService } from '@attome/xrm/core/access/data';
 import { QueryService } from '@attome/xrm/core/query/data';
@@ -38,7 +38,7 @@ interface Row {
   selector: 'attome-project-timesheet-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CellDirective, DataTableComponent, PageHeaderComponent, PagerComponent, RecordNameComponent, RouterLink, RowActionsDirective, TranslatePipe],
+  imports: [CellDirective, DataTableComponent, PageHeaderComponent, RecordNameComponent, RouterLink, RowActionsDirective, TranslatePipe],
   templateUrl: './project-timesheet-list.component.html',
 })
 export class ProjectTimesheetListComponent {

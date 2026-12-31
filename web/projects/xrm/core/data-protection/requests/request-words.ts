@@ -6,7 +6,7 @@ import { EntityNames } from '@attome/xrm/core/shipped-names';
 import type { DataRequest, RequestKind } from './data-requests.service';
 
 /** What a copy or an erasure always covers besides records. */
-const LISTS = new Set(['memory', 'audit_consent', 'webportal_consent']);
+const LISTS = new Set(['memory', 'audit_consent', 'webportal_consent', 'dsr_copy']);
 
 const TONES: Record<DataRequest['status'], Tone> = { pending: 'info', blocked: 'danger', fulfilled: 'good', rejected: 'neutral' };
 

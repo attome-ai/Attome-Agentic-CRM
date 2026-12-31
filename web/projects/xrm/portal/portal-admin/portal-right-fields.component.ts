@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { TranslatePipe } from '@attome/base';
 import type { EntitySchema, FieldSchema } from '@attome/xrm';
 import { FieldPickerComponent } from '@attome/xrm/core/entity/pickers';
@@ -40,7 +40,7 @@ import { isFile, isShowable, isWritable } from './right-draft';
       </table></div>
     }
     <div class="field"><label for="right-field">{{ 'portalAdmin.right.addField' | translate }}</label>
-      <xrm-field-picker [entity]="schemaOf()" [except]="hidden()" inputId="right-field" testId="right-field" (chosen)="add($event?.value)" /></div>
+      <xrm-field-picker adds [entity]="schemaOf()" [except]="hidden()" inputId="right-field" testId="right-field" (chosen)="add($event?.value)" /></div>
   `,
   styles: 'td, thead th:not(:first-child) { text-align: center; } .checkbox-row { font-weight: 400; margin-block-start: .25rem; white-space: normal; }',
 })
@@ -52,7 +52,6 @@ export class PortalRightFieldsComponent {
   readonly writes = input.required<boolean>();
   readonly changed = output<FieldRight[]>();
 
-  private readonly picker = viewChild(FieldPickerComponent);
   protected readonly schemaOf = computed(() => this.type());
   private readonly known = computed(() => new Map(this.schema().fields.map(field => [field.name, field])));
   /** What cannot be added: what is there, and what no portal may show. */
@@ -67,7 +66,5 @@ export class PortalRightFieldsComponent {
   protected add(field: string | undefined): void {
     if (!field) return;
     this.changed.emit([...this.fields(), { field, can_read: true, can_write: false, can_filter: false, allow_sensitive: false }]);
-    // The box is emptied for the next one once it has shown this choice.
-    queueMicrotask(() => this.picker()?.value.set(null));
   }
 }

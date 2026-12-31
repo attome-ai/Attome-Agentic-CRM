@@ -37,7 +37,7 @@ export class StockBadgeComponent {
     </h3>
     @if (members() && item().sku) { <p class="row-note" dir="ltr">{{ item().sku }}</p> }
     <div>
-      <p class="price" data-price>{{ format.money(price(), item().currency) }}</p>
+      <p class="price" data-price>{{ format.price(price(), item().currency) }}</p>
       @if (item().vat; as vat) {
         <p class="row-note">{{ (members() ? 'shop.plusVat' : 'shop.vatIncluded') | translate: { vat: format.money(vat, item().currency) } }}</p>
       }
