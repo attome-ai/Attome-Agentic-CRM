@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test';
+import { expect, type Page, type Route } from '@playwright/test';
 import { type Filling, answerOf } from './api-shapes';
 
 /**
@@ -10,11 +10,17 @@ import { type Filling, answerOf } from './api-shapes';
  */
 export type MockRoutes = Record<string, unknown>;
 
+/** The page has said what it has to say: nothing on it still loads. */
+export async function settled(page: Page): Promise<void> {
+  await page.waitForLoadState('networkidle');
+  await expect.soft(page.getByTestId('message-loading').filter({ visible: true }), 'still loading').toHaveCount(0);
+}
+
 /** The signed-in person. */
 export const ME = '00000000-0000-7000-8000-000000000001';
 
 /** What a route gives whose shape the API document does not say. */
-const EMPTY = { items: [], total: 0, page: 1, page_size: 50 };
+export const EMPTY = { items: [], total: 0, page: 1, page_size: 50 };
 
 const entry = (name: string, route: string, child: unknown[] = []) => ({ id: name, name, route, icon: 'las la-star', color: '', child });
 
@@ -58,7 +64,7 @@ export const SHELL: MockRoutes = {
   '/api/v1/live': EMPTY,
 };
 
-function headers(route: Route): Record<string, string> {
+export function headers(route: Route): Record<string, string> {
   return {
     'access-control-allow-origin': route.request().headers()['origin'] ?? '*',
     'access-control-allow-credentials': 'true',

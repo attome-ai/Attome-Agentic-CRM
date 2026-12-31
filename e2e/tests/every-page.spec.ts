@@ -1,9 +1,10 @@
-import { type Page, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { en } from '../../web/projects/base/src/lib/i18n/en.catalog';
 import { xrmEnFirst } from '../../web/projects/xrm/core/i18n-en/first/en.first.catalog';
 import { xrmEnRest } from '../../web/projects/xrm/core/i18n-en/rest/en.rest.catalog';
 import { hostEn } from '../../web/src/app/i18n/en.catalog';
-import { mockApi } from '../helpers/mock-api';
+import { lookOver } from '../helpers/look-over';
+import { mockApi, settled } from '../helpers/mock-api';
 import { SAMPLE } from '../helpers/samples';
 import { xrmStaticRoutes } from '../helpers/xrm-routes';
 
@@ -28,12 +29,6 @@ const WORK_WITHOUT = ['/xrm/entity/role/form'];
 /** What looks like an empty message there is a question ("Choose a record type"), and no answer. */
 const BEGIN_WITH_A_QUESTION = ['/xrm/admin/metadata-layers', '/xrm/admin/security/record-shares', '/xrm/search'];
 
-/** The page has said what it has to say: nothing on it still loads. */
-async function settled(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle');
-  await expect.soft(page.getByTestId('message-loading').filter({ visible: true }), 'still loading').toHaveCount(0);
-}
-
 for (const route of xrmStaticRoutes()) {
   test(`${route} is built like every other page`, async ({ page }) => {
     const problems: string[] = [];
@@ -46,9 +41,7 @@ for (const route of xrmStaticRoutes()) {
     expect.soft(codesIn(await page.locator('body').innerText()), 'codes instead of words').toEqual([]);
     await expect.soft(page.locator('main h1').filter({ visible: true }), 'one title').toHaveCount(1);
     expect.soft(await page.locator('main :is(button, a).btn-primary').filter({ visible: true }).count(), 'main buttons').toBeLessThanOrEqual(1);
-    const wide = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.xrm-main')]
-      .filter(e => e.scrollWidth > e.clientWidth + 1).map(e => `${e.tagName} ${e.scrollWidth} > ${e.clientWidth}`));
-    expect.soft(wide, 'sideways scrolling').toEqual([]);
+    expect.soft(await page.evaluate(lookOver), 'what a reader can see is wrong').toEqual([]);
   });
 
   test(`${route} says so when nothing can be loaded`, async ({ page }) => {
