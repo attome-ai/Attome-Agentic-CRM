@@ -3,7 +3,7 @@ import { ActivatedRoute, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ForgotPasswordPageComponent } from './forgot-password-page.component';
-import { AuthService, ATTOME_CONFIG, BrandService, provideAttomeI18n, LangService } from '@attome/base';
+import { AuthService, ATTOME_CONFIG, provideAttomeI18n, LangService } from '@attome/base';
 import type { ApiError } from '@attome/base';
 
 /**
@@ -59,7 +59,6 @@ describe('ForgotPasswordPageComponent', () => {
         provideAttomeI18n(),
         provideRouter([]),
         { provide: AuthService, useValue: { requestPasswordReset: () => of({ ok: true }) } },
-        { provide: BrandService, useValue: { current: () => null } },
       ],
     });
     const fixture = TestBed.createComponent(ForgotPasswordPageComponent);

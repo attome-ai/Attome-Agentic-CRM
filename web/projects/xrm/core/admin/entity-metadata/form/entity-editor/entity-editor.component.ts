@@ -75,7 +75,7 @@ export class EntityEditorComponent {
   readonly columns = computed<DataColumn<AttributeMeta>[]>(() => {
     const t = (key: string) => this.lang.translate(`recordType.fields.${key}`);
     const columns: DataColumn<AttributeMeta>[] = [
-      { key: 'name', label: t('name'), value: field => this.fieldName(field), note: field => field.logicalname },
+      { key: 'name', label: t('name'), value: field => this.fieldName(field), codeName: field => field.logicalname },
       { key: 'field_type', label: t('holds'), value: field => this.lang.translate(`fieldTypes.${field.field_type}`) },
       { key: 'is_required', label: t('required'), kind: 'yes-no' },
     ];

@@ -148,7 +148,7 @@ export class AuditSearchComponent {
     return [
       { key: 'created_at', label: say('when'), kind: 'moment' },
       { key: 'who', label: say('who'), value: row => this.who(row), note: row => (row.user_email === this.who(row) ? null : row.user_email), link: row => (this.known(row) ? `/xrm/entity/user_account/form?id=${row.user_id}` : null) },
-      { key: 'what', label: say('what'), value: row => auditAction(row.event_name, row.operation, this.lang), note: row => row.event_name },
+      { key: 'what', label: say('what'), value: row => auditAction(row.event_name, row.operation, this.lang), codeName: row => row.event_name },
       { key: 'about', label: say('about'), value: row => this.about(row) || this.typeOf(row), note: row => (this.about(row) ? this.typeOf(row) : null), link: row => (this.about(row) ? `/xrm/entity/${row.entity_name}/form?id=${row.record_id}` : null) },
     ];
   });

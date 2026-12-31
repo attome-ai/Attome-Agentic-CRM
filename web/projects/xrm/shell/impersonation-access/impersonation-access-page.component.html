@@ -7,11 +7,11 @@
   <form class="card" (submit)="grant(); $event.preventDefault()">
     <div class="section-header"><h2>{{ 'impersonationAccess.allowHeading' | translate }}</h2></div>
     <div class="form-row-2">
-      <label class="field">
-        <span>{{ 'impersonationAccess.admin' | translate }}</span>
-        <xrm-record-picker [(value)]="person" required testId="ia-person" />
+      <div class="field">
+        <label for="ia-person">{{ 'impersonationAccess.admin' | translate }}</label>
+        <xrm-record-picker [(value)]="person" required inputId="ia-person" testId="ia-person" />
         <span class="hint">{{ 'impersonationAccess.adminHint' | translate }}</span>
-      </label>
+      </div>
       <label class="field">
         <span>{{ 'impersonationAccess.hours' | translate }}</span>
         <input type="number" min="1" max="72" data-testid="ia-hours" [value]="hours()" (input)="hours.set($any($event.target).valueAsNumber || 0)" />

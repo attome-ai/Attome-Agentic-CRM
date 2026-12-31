@@ -25,6 +25,8 @@ export interface DataColumn<T> {
   readonly currency?: (row: T) => string | null | undefined;
   /** A second, quieter line. */
   readonly note?: (row: T) => Shown;
+  /** The name it has in code, as such a line. */
+  readonly codeName?: (row: T) => Shown;
   /** How many levels under another row this one sits, for rows given in the order of a tree; sorted or searched, they stand side by side. */
   readonly indent?: (row: T) => number;
   /** Where the cell leads; an address may carry a `?…`. */
@@ -169,6 +171,7 @@ export class PagerComponent {
                           <span dir="auto">{{ text(column, row) || '—' }}</span>
                         }
                         @if (column.note?.(row); as note) { <span class="cell-muted" dir="auto">{{ note }}</span> }
+                        @if (column.codeName?.(row); as name) { <code class="cell-muted">{{ name }}</code> }
                       </span>
                     }
                   </td>
@@ -246,7 +249,7 @@ export class DataTableComponent<T extends object> {
     const only = this.choices().map(one => ({ column: one.column, word: this.narrowed()[one.column.key] })).filter(one => one.word);
     const rows = (this.rows() ?? []).filter(row => only.every(one => this.text(one.column, row) === one.word));
     const kept = !words.length ? [...rows] : rows.filter(row => {
-      const all = fold(this.columns().map(c => `${this.text(c, row)} ${c.note?.(row) ?? ''}`).join(' '));
+      const all = fold(this.columns().map(c => `${this.text(c, row)} ${c.note?.(row) ?? ''} ${c.codeName?.(row) ?? ''}`).join(' '));
       return words.every(word => all.includes(word));
     });
     const column = this.columns().find(c => c.key === this.sortKey());

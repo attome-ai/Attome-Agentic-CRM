@@ -73,10 +73,10 @@
         <base-combo [inputId]="field().name" [options]="currencyChoices()" [text]="ctrl.value" [formControlName]="field().name"
                     [required]="field().is_required" [invalid]="isRefused()" />
       } @else if (long()) {
-        <textarea xfBox class="xf-input" dir="auto" rows="4" [attr.maxlength]="field().max_length || null" [formControlName]="field().name"></textarea>
+        <textarea xrmFieldBox class="xf-input" dir="auto" rows="4" [attr.maxlength]="field().max_length || null" [formControlName]="field().name"></textarea>
       } @else {
         <div class="with-buttons">
-          <input xfBox class="xf-input" dir="auto" [type]="textType()" [attr.maxlength]="field().max_length || null"
+          <input xrmFieldBox class="xf-input" dir="auto" [type]="textType()" [attr.maxlength]="field().max_length || null"
                  [formControlName]="field().name" [placeholder]="textPlaceholder()" />
           @if (encrypted()) {
             <button type="button" class="icon-btn" data-testid="reveal-button" [attr.aria-pressed]="revealed()"
@@ -101,7 +101,7 @@
 
     @case ('number') {
       <div class="with-buttons">
-        <input xfBox type="number" class="xf-input" [formControlName]="field().name" />
+        <input xrmFieldBox type="number" class="xf-input" [formControlName]="field().name" />
         <ng-container [ngTemplateOutlet]="scanButton" />
       </div>
     }
@@ -120,11 +120,11 @@
       @if (currencyBaseHint(); as hint) { <p class="hint">{{ hint }}</p> }
     }
 
-    @case ('time') { <input xfBox type="time" step="60" class="xf-input" [formControlName]="field().name" /> }
+    @case ('time') { <input xrmFieldBox type="time" step="60" class="xf-input" [formControlName]="field().name" /> }
 
     @case ('geolocation') {
       <div class="with-buttons">
-        <input xfBox type="text" dir="ltr" inputmode="decimal" class="xf-input"
+        <input xrmFieldBox type="text" dir="ltr" inputmode="decimal" class="xf-input"
                [placeholder]="'fieldInput.geoPlaceholder' | translate" [value]="geoText()" (change)="setGeo($any($event.target).value)" />
         <button type="button" class="icon-btn" data-testid="geo-check-in"
                 [attr.aria-label]="'fieldInput.checkIn' | translate" [title]="'fieldInput.checkIn' | translate" (click)="checkIn()">
@@ -135,21 +135,21 @@
     }
 
     @case ('json') {
-      <textarea xfBox dir="ltr" rows="6" class="xf-input mono-input"
+      <textarea xrmFieldBox dir="ltr" rows="6" class="xf-input mono-input"
                 [value]="jsonText()" (change)="setJson($any($event.target).value)"></textarea>
       @if (jsonError()) { <p class="field-error" role="alert">{{ 'fieldInput.jsonInvalid' | translate }}</p> }
     }
 
     @case ('date_time') {
       @if (holdsDay()) {
-        <input xfBox type="date" class="xf-input" [value]="dayValue()" (change)="setDay($any($event.target).value)" />
+        <input xrmFieldBox type="date" class="xf-input" [value]="dayValue()" (change)="setDay($any($event.target).value)" />
       } @else {
-        <input xfBox type="datetime-local" class="xf-input" [value]="localDateTime()" (change)="setDateTime($any($event.target).value)" />
+        <input xrmFieldBox type="datetime-local" class="xf-input" [value]="localDateTime()" (change)="setDateTime($any($event.target).value)" />
       }
     }
 
     @case ('date') {
-      <input xfBox type="date" class="xf-input" [formControlName]="field().name" />
+      <input xrmFieldBox type="date" class="xf-input" [formControlName]="field().name" />
       @if (hijriEntry()) {
         <div class="hijri-entry" role="group" [attr.aria-label]="'fieldInput.hijriDate' | translate" data-testid="hijri-entry">
           <input type="number" class="xf-input hijri-day" min="1" max="30" [attr.aria-label]="'fieldInput.hijriDay' | translate"
@@ -184,7 +184,7 @@
                     [invalid]="isRefused()" [placeholder]="'fieldInput.choose' | translate" />
       } @else {
         <div class="xf-select-wrap">
-          <select xfBox class="xf-input" [formControlName]="field().name">
+          <select xrmFieldBox class="xf-input" [formControlName]="field().name">
             <option value="">{{ 'fieldInput.choose' | translate }}</option>
             @for (c of choices(); track c) { <option [value]="c">{{ choiceLabel(c) }}</option> }
           </select>
@@ -207,7 +207,7 @@
 
     @case ('icon') {
       <div class="with-buttons">
-        <input xfBox type="text" dir="ltr" class="xf-input" placeholder="la-star" [formControlName]="field().name" />
+        <input xrmFieldBox type="text" dir="ltr" class="xf-input" placeholder="la-star" [formControlName]="field().name" />
         @if (ctrl.value) { <i class="las {{ ctrl.value }} icon-preview" aria-hidden="true"></i> }
       </div>
     }
@@ -215,7 +215,7 @@
     @case ('color') {
       <div class="with-buttons">
         <input type="color" class="color-swatch-input" [attr.aria-label]="caption()" [formControlName]="field().name" />
-        <input xfBox type="text" dir="ltr" class="xf-input" placeholder="#8b5cf6"
+        <input xrmFieldBox type="text" dir="ltr" class="xf-input" placeholder="#8b5cf6"
                [value]="ctrl.value ?? ''" (input)="ctrl.setValue($any($event.target).value); ctrl.markAsDirty()" />
       </div>
     }
@@ -233,7 +233,7 @@
       <xrm-image-upload [fieldName]="field().name" [entityName]="entityName()" [recordId]="recordId()" [label]="caption()" />
     }
 
-    @default { <input xfBox type="text" dir="auto" class="xf-input" [formControlName]="field().name" /> }
+    @default { <input xrmFieldBox type="text" dir="auto" class="xf-input" [formControlName]="field().name" /> }
   }
   @if (hint(); as text) { <p class="hint" [id]="hintId()">{{ text }}</p> }
   @if (scanError(); as e) { <p class="field-error" role="alert" data-testid="scan-error">{{ e | translate }}</p> }

@@ -65,7 +65,7 @@ export class EntityManagerComponent {
   });
 
   readonly columns = computed<DataColumn<RecordTypeRow>[]>(() => [
-    { key: 'name', label: this.lang.translate('recordTypes.name'), note: row => row.logicalname,
+    { key: 'name', label: this.lang.translate('recordTypes.name'), codeName: row => row.logicalname,
       link: row => `/xrm/admin/entity?id=${row.id}` },
     { key: 'area', label: this.lang.translate('recordTypes.area') },
     { key: 'attribute_count', label: this.lang.translate('recordTypes.fields'), kind: 'number' },

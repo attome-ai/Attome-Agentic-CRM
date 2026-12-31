@@ -16,7 +16,7 @@ const STACK: PropertyStack[] = [
 
 describe('LayerStackComponent (Y11-T15)', () => {
   async function open(address: Record<string, string> = { type: 'account' }, refused = false) {
-    const get = vi.fn((url: string) => of(url.endsWith('/layers') ? { items: STACK } : { items: [], fields: [], relationships: [] }));
+    const get = vi.fn((url: string) => of(url.endsWith('/layers') ? { items: STACK } : { items: [], name: '', plural_name: '', fields: [], relationships: [] }));
     const post = vi.fn((url: string, _body: unknown) => refused ? throwError(() => new Error('no'))
       : of(url.endsWith('/undo') ? undefined : { reset_id: url.includes('preview') ? null : 'r1', changes: [{ property: 'name', current: 'Client', after: 'Customer' }, { property: 'category', current: 'Sales', after: null }] }));
     TestBed.configureTestingModule({ imports: [LayerStackComponent], providers: pageProviders({ get, getAllPages: vi.fn(() => of([])), post }) });

@@ -73,7 +73,7 @@ export class FieldProfileComponent {
     const say = (key: string) => this.lang.translate(`fieldProfiles.${key}`);
     return [
       { key: 'entity', label: say('type'), value: right => this.types.label(right.entity_logicalname), choose: say('everyType') },
-      { key: 'field', label: say('field'), value: right => this.fields.of(right.entity_logicalname, right.field_logicalname), note: right => right.field_logicalname },
+      { key: 'field', label: say('field'), value: right => this.fields.of(right.entity_logicalname, right.field_logicalname), codeName: right => right.field_logicalname },
       { key: 'can_read', label: say('shown'), value: right => say(right.can_read ? `as.${shownAs(right)}` : 'no'), note: right => right.read_condition },
       { key: 'can_update', label: say('mayChange'), kind: 'yes-no' },
     ];

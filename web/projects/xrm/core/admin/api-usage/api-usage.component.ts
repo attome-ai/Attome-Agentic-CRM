@@ -88,7 +88,7 @@ export class ApiUsageComponent {
   protected readonly failed = signal<string | null>(null);
 
   protected readonly keyColumns = computed<DataColumn<ApiKeyUsageRow>[]>(() => [
-    { key: 'name', label: this.say('key'), note: row => row.public_key },
+    { key: 'name', label: this.say('key'), codeName: row => row.public_key },
     { key: 'owner', label: this.say('owner'), value: row => row.owner_name || this.say('ownerGone') },
     { key: 'total_requests', label: this.say('requests'), kind: 'number' },
     { key: 'last_used_at', label: this.say('lastUsed'), kind: 'ago' },

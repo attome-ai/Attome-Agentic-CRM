@@ -129,7 +129,7 @@ export class DataModelDiagramComponent {
   });
 
   readonly columns = computed<DataColumn<AttributeMeta>[]>(() => [
-    { key: 'name', label: this.lang.translate('recordType.fields.name'), note: field => field.logicalname },
+    { key: 'name', label: this.lang.translate('recordType.fields.name'), codeName: field => field.logicalname },
     { key: 'field_type', label: this.lang.translate('recordType.fields.holds'), value: field => this.holds(field) },
     { key: 'sensitivity', label: this.lang.translate('dataModel.sensitivity'), value: field => this.sensitivityOf(field) },
   ]);

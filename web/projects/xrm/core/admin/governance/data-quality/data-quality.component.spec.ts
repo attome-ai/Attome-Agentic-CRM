@@ -15,7 +15,7 @@ import { DataQualityComponent } from './data-quality.component';
 import { QualityWords } from './quality-words';
 
 const BASE = '/api/v1/admin/data/quality';
-const NOTHING = { items: [], total: 0, fields: [], relationships: [] };
+const NOTHING = { items: [], total: 0, name: '', plural_name: '', fields: [], relationships: [] };
 
 const score = (entity_logicalname: string, dimension: string, value: number, counts: [number, number] = [0, 0], period = '2026-12-24') => ({
   id: `${entity_logicalname}-${dimension}-${period}`, entity_logicalname, dimension, score: value, period, pass_count: counts[0], fail_count: counts[1], sample_size: counts[0] + counts[1],

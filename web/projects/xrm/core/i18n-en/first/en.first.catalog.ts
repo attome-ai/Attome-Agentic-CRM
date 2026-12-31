@@ -3338,4 +3338,26 @@ export const xrmEnFirst = {
     byHand: 'Contract changes are not made here',
     byHandText: 'They appear in the list when an amendment, a change order or a credit note changes a contract whose income is planned already.',
   },
+
+  // D22-T12: the call page (`@attome/xrm/callintel`), which the form of an analysed call opens with.
+  callPage: {
+    title: 'Call', recording: 'Recording', play: 'Play the recording', highlights: 'Highlights',
+    transcript: 'Transcript', noTranscript: 'This call has no transcript.',
+    talk: 'Talk patterns', coachingAid: 'A coaching aid, not a score.',
+    scorecard: 'Scorecard', comments: 'Comments', comment: 'Comment at this moment',
+    commentLabel: 'Your comment', commented: 'Comment added.', makeTask: 'Make a task', taskMade: 'The task is made.',
+    proposed: 'Suggested: {value}', confirmed: 'Confirmed: {value}',
+    kind: {
+      question: 'Question', objection: 'Objection', next_step: 'Next step', tracker_hit: 'Tracker',
+      competitor_mention: 'Competitor', price_mention: 'Price',
+    },
+    speaker: { staff: 'Us', customer: 'Customer' },
+    answer: { yes: 'Yes', no: 'No', unclear: 'Unclear', null: '—' },
+    metric: {
+      staff_talk_share: 'Our share of talk', longest_monologue_s: 'Longest monologue',
+      customer_longest_story_s: 'Customer\'s longest story', interruptions: 'Interruptions',
+      staff_questions: 'Our questions', customer_questions: 'Customer questions',
+      staff_words_per_minute: 'Our words per minute',
+    },
+  },
 };

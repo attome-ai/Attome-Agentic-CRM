@@ -1,21 +1,14 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
-import { ApiError, LangService, SdkService } from '@attome/base';
+import { type ApiComponents, ApiError, LangService, SdkService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { Observable, filter, firstValueFrom, of, tap } from 'rxjs';
 
+type Schemas = ApiComponents['schemas'];
+
 /** One kept item: a record, a view or a page (B9-T2). */
-export interface FavouriteItem {
-  id: string;
-  kind: 'record' | 'view' | 'page';
-  entity: string | null;
-  ref: string;
-  label: string | null;
-  pinned: boolean;
-  /** A record deleted since it was kept. */
-  deleted: boolean;
-}
+export type FavouriteItem = Required<Omit<Schemas['FavouriteItem'], 'kind'>> & { kind: 'record' | 'view' | 'page' };
 
 /** What is kept: a record under its type and id, a view the same way, a page under its address. */
 export type Kept = Pick<FavouriteItem, 'kind' | 'entity' | 'ref'>;
@@ -29,13 +22,7 @@ export interface FavouriteList {
 }
 
 /** A record the person opened lately. */
-export interface RecentItem {
-  entity: string;
-  record_id: string;
-  label: string | null;
-  opened_at: string;
-  deleted: boolean;
-}
+export type RecentItem = Required<Schemas['RecentItem']>;
 
 /** An item as saved: what the list endpoints take. */
 type FavouriteItemInput = Omit<FavouriteItem, 'id' | 'deleted'>;

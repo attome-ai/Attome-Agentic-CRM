@@ -4,8 +4,7 @@ import { provideRouter } from '@angular/router';
 import { describe, expect, it, vi } from 'vitest';
 import { ATTOME_CONFIG, provideAttomeI18n } from '@attome/base';
 import {
-  CellDirective, ComboComponent, DataColumn, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, PageHeaderComponent,
-  RowActionsDirective, StatusComponent, statusTone,
+  CellDirective, ComboComponent, DataColumn, DataTableComponent, MenuComponent, ModalComponent, PageHeaderComponent, RowActionsDirective, statusTone,
 } from './public-api';
 
 interface Invoice { id: string; number: string; customer: string; total: number | null; due: string; state: string }
@@ -17,7 +16,7 @@ const INVOICES: Invoice[] = [
 ];
 
 @Component({
-  imports: [CellDirective, DataTableComponent, MenuComponent, MessageComponent, ModalComponent, PageHeaderComponent, RowActionsDirective, StatusComponent],
+  imports: [CellDirective, DataTableComponent, MenuComponent, ModalComponent, PageHeaderComponent, RowActionsDirective],
   template: `
     <base-page-header heading="Invoices" lead="What customers owe." crumb="Finance" crumbLink="/finance"><button type="button">New</button></base-page-header>
     <base-data-table label="Invoices" [columns]="columns" [rows]="rows()" [error]="error()" [searchFrom]="0" [pageSize]="2" sort="number"
@@ -117,23 +116,36 @@ describe('@attome/base/ui', () => {
     expect(first.querySelector('.who')?.textContent).toBe('Café Riyadh');
   });
 
-  it('sets rows in under the one they belong to, as long as they stand in that order', () => {
-    interface Line { name: string; depth: number }
+  /** A table by itself, with the words typed into its search. */
+  function tableOf<T extends object>(columns: DataColumn<T>[], rows: T[]) {
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideAttomeI18n(), { provide: ATTOME_CONFIG, useValue: { apiUrl: '' } }] });
-    const fixture = TestBed.createComponent(DataTableComponent<Line>);
-    const columns: DataColumn<Line>[] = [{ key: 'name', label: 'Account', indent: line => line.depth }];
-    const rows = [{ name: 'Revenue', depth: 0 }, { name: 'Services', depth: 1 }, { name: 'Repairs', depth: 2 }];
-    for (const [name, value] of Object.entries({ label: 'Accounts', columns, rows, searchFrom: 0 })) fixture.componentRef.setInput(name, value);
-    const page = fixture.nativeElement as HTMLElement;
-    const setIn = () => { fixture.detectChanges(); return [...page.querySelectorAll<HTMLElement>('tbody .cell-body')].map(cell => cell.style.paddingInlineStart); };
+    const fixture = TestBed.createComponent(DataTableComponent<T>);
+    for (const [name, value] of Object.entries({ label: 'Rows', columns, rows, searchFrom: 0 })) fixture.componentRef.setInput(name, value);
+    const table = fixture.nativeElement as HTMLElement;
+    const all = (selector: string) => { fixture.detectChanges(); return [...table.querySelectorAll<HTMLElement>(selector)]; };
+    const search = (words: string) => {
+      const [box] = all('input[type="search"]') as HTMLInputElement[];
+      box.value = words;
+      box.dispatchEvent(new Event('input'));
+    };
+    return { all, search };
+  }
+
+  it('shows the name something has in code as code, and finds it by that name too', () => {
+    const { all, search } = tableOf([{ key: 'name', label: 'Record type', codeName: row => row.logicalname }], [{ name: 'Deal', logicalname: 'opportunity' }, { name: 'Company', logicalname: 'account' }]);
+    expect(all('tbody code').map(code => code.textContent)).toEqual(['opportunity', 'account']);
+    search('oppor');
+    expect(all('tbody tr').map(row => row.textContent?.trim())).toEqual(['Dealopportunity']);
+  });
+
+  it('sets rows in under the one they belong to, as long as they stand in that order', () => {
+    const { all, search } = tableOf([{ key: 'name', label: 'Account', indent: line => line.depth }], [{ name: 'Revenue', depth: 0 }, { name: 'Services', depth: 1 }, { name: 'Repairs', depth: 2 }]);
+    const setIn = () => all('tbody .cell-body').map(cell => cell.style.paddingInlineStart);
     expect(setIn()).toEqual(['', '1.25rem', '2.5rem']);
-    const search = page.querySelector<HTMLInputElement>('input[type="search"]')!;
-    search.value = 'r';
-    search.dispatchEvent(new Event('input'));
+    search('r');
     expect(setIn().every(padding => padding === '')).toBe(true);
-    search.value = '';
-    search.dispatchEvent(new Event('input'));
-    page.querySelector<HTMLButtonElement>('thead button')!.click();
+    search('');
+    all('thead button')[0].click();
     expect(setIn()).toEqual(['', '', '']);
   });
 

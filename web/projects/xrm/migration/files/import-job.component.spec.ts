@@ -64,7 +64,7 @@ describe('ImportJobComponent (A23-T8)', () => {
     // regression: a column without a heading was silently left out; it stands here by its place.
     expect(third).toContain('imports.noHeading 3');
     expect(has('[data-needed]')).toBe(false);
-    await choose('into-Full name', 'email');
+    await choose('[data-testid="into-Full name"]', 'email');
     expect(text('[data-needed]')).toContain('Name');
   });
 

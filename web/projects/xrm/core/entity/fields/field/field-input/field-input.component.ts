@@ -34,7 +34,7 @@ const LONG_LIST = 12;
 
 /** What the box of a field tells a screen reader: that it must be filled in, that it is not accepted, and why. */
 @Directive({
-  selector: '[xfBox]',
+  selector: '[xrmFieldBox]',
   standalone: true,
   host: {
     '[id]': 'of.field().name',

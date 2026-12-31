@@ -3,7 +3,7 @@ import { ActivatedRoute, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VerifyEmailPageComponent } from './verify-email-page.component';
-import { AuthService, ATTOME_CONFIG, BrandService, provideAttomeI18n, LangService } from '@attome/base';
+import { AuthService, ATTOME_CONFIG, provideAttomeI18n, LangService } from '@attome/base';
 import type { ApiError } from '@attome/base';
 
 /**
@@ -35,7 +35,6 @@ describe('VerifyEmailPageComponent', () => {
         provideAttomeI18n(),
         provideRouter([]),
         { provide: AuthService, useValue: { confirmEmailVerification, requestEmailVerification } },
-        { provide: BrandService, useValue: { current: () => null } },
         {
           provide: ActivatedRoute,
           useValue: {

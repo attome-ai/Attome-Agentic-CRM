@@ -55,7 +55,7 @@ export class OtherRightsComponent {
   protected readonly columns = computed<DataColumn<OtherRight>[]>(() => {
     const say = (key: string) => this.lang.translate(`rights.${key}`);
     return [
-      { key: 'name', label: say('right'), note: row => row.code },
+      { key: 'name', label: say('right'), codeName: row => row.code },
       { key: 'on', label: say('allowed'), value: row => say(row.on ? 'like.yes' : 'no'), choose: say('everyRight') },
     ];
   });

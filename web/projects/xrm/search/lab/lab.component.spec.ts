@@ -15,11 +15,11 @@ const HIT = {
 };
 
 describe('the search lab', () => {
-  function setUp(route: (q: string) => string | null) {
+  function setUp(route: (q: string) => string | null, matched_legs = HIT.matched_legs) {
     const api = { get: vi.fn((_path: string, query?: Record<string, string>) => {
       const taken = route(query?.['q'] ?? '');
       if (!taken) return throwError(() => apiErrorOf(422, { error: 'validation_error', message: 'x' }, null));
-      return of({ items: [HIT], total: { kind: 'exact', value: 1 }, page: 1, page_size: 10, has_more: false, route: taken, degraded: ['R4.vector'], facets: null, route_hint: null });
+      return of({ items: [{ ...HIT, matched_legs }], total: { kind: 'exact', value: 1 }, page: 1, page_size: 10, has_more: false, route: taken, degraded: ['R4.vector'], facets: null, route_hint: null });
     }) };
     TestBed.configureTestingModule({ providers: pageProviders(api) });
     return api;
@@ -36,6 +36,14 @@ describe('the search lab', () => {
     const [row] = page.rows('lab-results');
     // A way that came after this page was written keeps its own name.
     for (const said of ['Zenith Logistics', 'searchLab.leg.lexical and R9.unknown', 'searchLab.why.boost 2', 'searchLab.why.owner', 'searchLab.why.synonyms firm', '0.0312']) expect(row).toContain(said);
+  });
+
+  it('names a way once however many words took it, and says when a word stood in a note or an email', async () => {
+    setUp(() => 'hybrid', ['R4.word1', 'R4.word2', 'R5.word1', 'R4.word2.timeline']);
+    const page = await openInTest(SearchLabComponent);
+    await page.type('[data-testid="lab-query"]', 'zenith transport company');
+    await page.submit('[data-testid="lab-form"]');
+    expect(page.rows('lab-results')[0]).toMatch(/searchLab\.leg\.word, searchLab\.leg\.alike,? and searchLab\.leg\.timeline searchLab\.leg\.word(?! *,)/);
   });
 
   it('runs the checks one after the other and names the one that went wrong', async () => {
