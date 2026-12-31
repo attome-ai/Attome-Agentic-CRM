@@ -7,10 +7,10 @@ pub(super) const SYSTEM_COLS: &[&str] =
 /// Parses the `If-Match` header into an expected `row_version` (F027).
 /// Accepts `"3"` (quoted, as `@attome/base`'s ApiService sends) or `3`.
 /// Mandatory on every PATCH (D-079: entity contracts are database-enforced
-/// and evolution is fail-closed) â€” no header is a 422, not an unguarded
-/// last-write-wins update. `coding-guidelines.md` Â§2 Layer 3 still describes
+/// and evolution is fail-closed) — no header is a 422, not an unguarded
+/// last-write-wins update. `coding-guidelines.md` §2 Layer 3 still describes
 /// the older opt-in contract; that's the doc lagging D-079, not this being
-/// wrong â€” don't "fix" this back to optional without re-reading D-079 first.
+/// wrong — don't "fix" this back to optional without re-reading D-079 first.
 pub(super) fn expected_row_version(headers: &axum::http::HeaderMap) -> Result<i64, AppError> {
     let raw = headers
         .get(axum::http::header::IF_MATCH)

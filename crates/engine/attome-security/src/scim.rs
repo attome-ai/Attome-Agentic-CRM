@@ -416,9 +416,10 @@ fn from_app(error: AppError) -> Response {
             None,
             "this address may not use the token",
         ),
-        AppError::Validation(detail) => {
-            scim_error(StatusCode::BAD_REQUEST, Some("invalidValue"), &detail)
-        }
+        AppError::Validation(detail)
+        | AppError::Translated {
+            message: detail, ..
+        } => scim_error(StatusCode::BAD_REQUEST, Some("invalidValue"), &detail),
         AppError::Conflict(detail) => scim_error(StatusCode::CONFLICT, Some("uniqueness"), detail),
         other => {
             tracing::error!(error = %other, "SCIM request failed");

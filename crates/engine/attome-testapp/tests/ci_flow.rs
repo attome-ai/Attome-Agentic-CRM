@@ -12,6 +12,7 @@
 )]
 
 use attome_callintel::analysis::coach::{confirm_answer, create_task_from_finding};
+use attome_callintel::analysis::extract::extract;
 use attome_callintel::analysis::job::{JOB, on_transcript_final, run};
 use attome_core::EngineState;
 use attome_testapp::{TestApp, seed_user};
@@ -232,6 +233,31 @@ fn call_analysis_full_flow() {
         .await
         .unwrap();
         assert_eq!(confirmed, (Some("yes".to_owned()), Some(manager)));
+
+        // The customer asked that their data not be used: no model is asked
+        // about the call any more.
+        let customer = Uuid::now_v7();
+        sqlx::query("UPDATE activity SET entity_name = 'contact', record_id = $2 WHERE id = $1")
+            .bind(activity)
+            .bind(customer.to_string())
+            .execute(app.db())
+            .await
+            .unwrap();
+        assert!(extract(&app.state, analysis).await.unwrap() > 0);
+        sqlx::query(
+            "WITH asked AS ( \
+                 INSERT INTO dsr_request (subject_reference, request_type, requested_by) \
+                 VALUES ('a customer', 'restriction', $2) RETURNING id) \
+             INSERT INTO processing_restriction \
+                 (entity_logicalname, record_id, dsr_request_id, placed_by) \
+             SELECT 'contact', $1, id, $2 FROM asked",
+        )
+        .bind(customer)
+        .bind(manager)
+        .execute(app.db())
+        .await
+        .unwrap();
+        assert_eq!(extract(&app.state, analysis).await.unwrap(), 0);
 
         // The nightly job's trend rows for the day.
         let today = chrono::Utc::now().date_naive();

@@ -270,7 +270,7 @@ impl From<AppError> for GqlError {
         GqlError(match e {
             AppError::Forbidden => "forbidden".to_owned(),
             AppError::NotFound => "not found".to_owned(),
-            AppError::Validation(m) => m,
+            AppError::Validation(m) | AppError::Translated { message: m, .. } => m,
             other => {
                 tracing::warn!(error = %other, "a graphql read failed");
                 "the read failed".to_owned()

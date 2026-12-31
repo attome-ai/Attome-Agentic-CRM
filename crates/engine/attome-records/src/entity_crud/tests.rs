@@ -1,10 +1,10 @@
-// â”€â”€ Tests (P1.8 pure-logic units â€” the generic-CRUD SQL-shape helpers) â”€â”€â”€â”€â”€â”€â”€
+// ── Tests (P1.8 pure-logic units — the generic-CRUD SQL-shape helpers) ───────
 // There is no separate SQL-builder module today: the dormant JSONB
 // records model (store/builder/loader/query.rs, D-003) that the P1.8 plan's
 // "latent ORDER BY injection at builder.rs:124" note originally referred to
 // was already deleted by P1.6d. The live dynamic-SQL surface is these two
 // pure functions plus the `entity_name`/column-name interpolation in
-// create_record/update_record â€” both DB-sourced and validated (never
+// create_record/update_record — both DB-sourced and validated (never
 // request data), so there's no analogous ORDER BY (or any sort/filter)
 // construction left to regress-test here; list/sort/page lives in
 // query_exec.rs (already covered by attome-server/tests/query_exec.rs).
@@ -226,7 +226,7 @@ fn a_blank_required_field_and_a_nul_character_are_refused() {
 
 #[test]
 fn update_requires_if_match() {
-    // D-079: PATCH requires If-Match unconditionally â€” a missing header
+    // D-079: PATCH requires If-Match unconditionally — a missing header
     // is a 422, not an unguarded last-write-wins update.
     let headers = axum::http::HeaderMap::new();
     assert!(matches!(
@@ -266,7 +266,7 @@ fn if_none_match_parses_bare_quoted_and_weak_forms_and_never_errors() {
 
     // Malformed values (e.g. a real client's `*` or a corrupted proxy
     // cache) degrade to "always do the full read", not a request failure
-    // â€” this header is a caching optimization, not a concurrency guard.
+    // — this header is a caching optimization, not a concurrency guard.
     let mut headers = axum::http::HeaderMap::new();
     headers.insert(
         axum::http::header::IF_NONE_MATCH,
@@ -336,7 +336,7 @@ fn json_to_str_converts_each_json_scalar_type() {
 
 #[test]
 fn json_to_str_formats_arrays_as_pg_literals_and_stringifies_objects_rather_than_failing() {
-    // D-078: arrays are the multi-select Choice case â€” a Postgres array
+    // D-078: arrays are the multi-select Choice case — a Postgres array
     // literal now, not JSON (see json_to_str_formats_arrays_as_postgres_text_array_literals
     // for the string-element case this function actually receives in
     // practice; this covers non-string elements too, for completeness).
@@ -347,7 +347,7 @@ fn json_to_str_formats_arrays_as_pg_literals_and_stringifies_objects_rather_than
         Some(r#"{"1","2","3"}"#.to_owned())
     );
     // Objects have no meaning as a bindable SQL value in this codebase
-    // today â€” falling through to JSON stringification rather than
+    // today — falling through to JSON stringification rather than
     // panicking is a deliberate "don't crash" default, not a supported shape.
     let obj = serde_json::json!({"a": 1});
     assert_eq!(json_to_str(&obj, &non_file), Some(obj.to_string()));

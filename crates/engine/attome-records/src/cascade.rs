@@ -28,6 +28,70 @@ use uuid::Uuid;
 
 use crate::entity_mutation::record_cascade_batch;
 
+/// The refusal of a delete that would take a record under a legal hold along.
+const HELD_BELOW: AppError = AppError::Conflict(
+    "legal_hold_below: a record that would be deleted along with this one is under an active \
+     legal hold",
+);
+
+/// Refuses while a hold keeps one of `ids`, records of `entity` a delete is
+/// taking along.
+pub(crate) async fn refuse_held(
+    conn: &mut PgConnection,
+    entity: &str,
+    ids: &[Uuid],
+) -> Result<(), AppError> {
+    if attome_core::legal_hold::any_is_held(&mut *conn, entity, ids).await? {
+        return Err(HELD_BELOW);
+    }
+    Ok(())
+}
+
+/// [`refuse_held`] for a group left to a job, the live records of `dep_entity`
+/// pointing at one of `parents`: the job runs when the delete is done, so the
+/// hold is asked for now.
+pub(crate) async fn refuse_held_group(
+    conn: &mut PgConnection,
+    dep_entity: &str,
+    dep_field: &str,
+    parents: &[Uuid],
+) -> Result<(), AppError> {
+    let held: bool = sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT 1 FROM {table} d JOIN legal_hold h \
+             ON h.entity_logicalname = $2 AND (h.record_id = d.id OR h.record_id IS NULL) \
+          WHERE d.{field} = ANY($1) AND d.is_active = TRUE \
+            AND h.released_at IS NULL AND h.is_deleted = false)",
+        table = quote_ident(dep_entity),
+        field = quote_ident(dep_field)
+    ))
+    .bind(parents)
+    .bind(dep_entity)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(AppError::internal)?;
+    if held { Err(HELD_BELOW) } else { Ok(()) }
+}
+
+/// Why a record does not come back from the recycle bin. The database holds
+/// records in use to rules (a value each has, a range, a list of choices), and
+/// one of them can be newer than the delete.
+pub(crate) fn not_back(error: sqlx::Error) -> AppError {
+    let breaks_a_rule = error
+        .as_database_error()
+        .is_some_and(|e| e.is_check_violation());
+    if !breaks_a_rule {
+        return attome_db::classify(error);
+    }
+    tracing::info!(%error, "a restore was refused by a rule newer than the delete");
+    AppError::in_words(
+        "It cannot come back as it is: a value that every record needs now is missing, or one is \
+         no longer allowed, on it or on a record that comes back with it. An administrator can \
+         loosen the rule of that field; restore it then and correct the value.",
+        "لا يمكن استعادته كما هو: قيمة أصبحت إلزامية ناقصة، أو قيمة لم تعد مسموحة، فيه أو في سجل يعود \
+         معه. يمكن للمسؤول تخفيف قاعدة هذا الحقل؛ استعده بعدها ثم صحّح القيمة.",
+    )
+}
+
 /// Records below the first level one delete deactivates in its own
 /// transaction; past this, the rest goes to jobs.
 pub const CASCADE_TREE_LIMIT: usize = 1_000;
@@ -320,6 +384,7 @@ pub(crate) async fn cascade_below(
                         .await
                         .map_err(AppError::internal)?;
                         if over {
+                            refuse_held_group(tx, &dep_entity, &dep_field, &level.ids).await?;
                             queue_groups(tx, &level, &dep_entity, &dep_field, user_id).await?;
                             *budget = 0;
                             summary.push(format!("{step}: queued for async processing"));
@@ -459,7 +524,7 @@ pub(crate) async fn restore_below(
             .bind(frontier.iter().map(Uuid::to_string).collect::<Vec<_>>())
             .fetch_all(&mut *conn)
             .await
-            .map_err(AppError::internal)?;
+            .map_err(not_back)?;
             sqlx::query(
                 "DELETE FROM cascade_deactivation \
                   WHERE parent_record_id = ANY($1) AND dependent_entity = $2 AND dependent_field = $3",

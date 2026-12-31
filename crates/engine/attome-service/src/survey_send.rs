@@ -842,7 +842,7 @@ async fn post_form(
     };
     match store(&state, &doc, &entity, row, &form_answers(&doc, &pairs)).await {
         Ok(()) => page("Thank you for your answers.", "شكراً لإجاباتك."),
-        Err(AppError::Validation(message)) => {
+        Err(AppError::Validation(message) | AppError::Translated { message, .. }) => {
             page(&message, "يرجى مراجعة الإجابات والمحاولة مرة أخرى.")
         }
         Err(_) => page(

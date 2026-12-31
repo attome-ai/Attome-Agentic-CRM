@@ -118,7 +118,9 @@ pub(crate) struct Target {
 /// run, its batch rolls back, and the next run resumes. Pure.
 pub(crate) fn refusal_code(error: &AppError) -> Option<&'static str> {
     Some(match error {
-        AppError::Validation(_) | AppError::FieldValidation(_) => "invalid",
+        AppError::Validation(_) | AppError::FieldValidation(_) | AppError::Translated { .. } => {
+            "invalid"
+        }
         AppError::RuleViolation { .. } => "rule_violation",
         AppError::Forbidden | AppError::AttributeNotWritable(_) => "forbidden",
         AppError::NotFound => "not_found",
@@ -650,6 +652,19 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    // regression: a row refused in two languages counted as "not the row's
+    // fault" and stopped the whole import.
+    #[test]
+    fn a_refusal_marks_the_row_and_a_fault_stops_the_run() {
+        for refusal in [
+            AppError::Validation("too long".into()),
+            AppError::in_words("this quote was sent", "أُرسل عرض السعر"),
+        ] {
+            assert_eq!(refusal_code(&refusal), Some("invalid"));
+        }
+        assert_eq!(refusal_code(&AppError::internal("db down")), None);
+    }
 
     #[test]
     fn a_row_writes_its_mapped_fields_without_the_id() {

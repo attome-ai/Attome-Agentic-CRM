@@ -319,6 +319,7 @@ pub async fn rebalance(state: &EngineState) -> Result<usize, AppError> {
                 error @ (AppError::Forbidden
                 | AppError::AttributeNotWritable(_)
                 | AppError::Validation(_)
+                | AppError::Translated { .. }
                 | AppError::Conflict(_)
                 | AppError::VersionConflict
                 | AppError::VersionConflictAt { .. }),

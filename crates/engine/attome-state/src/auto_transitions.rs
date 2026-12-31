@@ -206,7 +206,11 @@ async fn check_record(
         Ok(_) => Ok(true),
         // Someone wrote the record in between; the next pass sees it again.
         Err(AppError::VersionConflict) | Err(AppError::NotFound) => Ok(false),
-        Err(e @ (AppError::Validation(_) | AppError::TransitionNotAllowed(_))) => {
+        Err(
+            e @ (AppError::Validation(_)
+            | AppError::Translated { .. }
+            | AppError::TransitionNotAllowed(_)),
+        ) => {
             tracing::info!(
                 entity,
                 record = %id,

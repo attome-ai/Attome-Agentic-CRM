@@ -5,7 +5,7 @@ use attome_types::AppError;
 use serde_json::Value;
 use uuid::Uuid;
 
-// â”€â”€ Entity + attribute lookup â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Entity + attribute lookup ─────────────────────────────────────────────────
 
 /// The direct-Postgres resolver, used when `cache.metadata_registry_enabled`
 /// is off and by callers that hold only a `DbPool`.
@@ -111,7 +111,7 @@ pub async fn resolve_entity_from_db(
     ))
 }
 
-/// D-383 â€” refuses an entity owned by an engine whose module this licence
+/// D-383 — refuses an entity owned by an engine whose module this licence
 /// does not include.
 ///
 /// Entity provisioning (`seed()`) runs unconditionally at boot regardless of
@@ -151,12 +151,12 @@ fn check_entity_license(
 }
 
 /// Resolves an entity + its attributes by logicalname. Serves from the
-/// arc-swap metadata registry (Plan 1.2) â€” one atomic read, no per-request
-/// Postgres query â€” unless the `cache.metadata_registry_enabled` rollback
+/// arc-swap metadata registry (Plan 1.2) — one atomic read, no per-request
+/// Postgres query — unless the `cache.metadata_registry_enabled` rollback
 /// flag is off, in which case it falls back to the pre-1.2 direct query.
 ///
-/// Every generic entity path funnels through here â€” `entity_crud`'s reads,
-/// mutations, hierarchy and merge, plus `bulk`/`bulk_graph` â€” which is why
+/// Every generic entity path funnels through here — `entity_crud`'s reads,
+/// mutations, hierarchy and merge, plus `bulk`/`bulk_graph` — which is why
 /// D-383's licence gate lives at this single choke point rather than being
 /// repeated per handler. A new generic path inherits the gate by construction.
 pub async fn resolve_entity(

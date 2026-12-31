@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::resolve::resolve_entity;
 
-// â”€â”€ Audit helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Audit helpers ─────────────────────────────────────────────────────────────
 
 /// Moved to `attome_audit::fetch_audit_ctx` (ARCH-5): the compliance route
 /// bundles that call it now live in `attome-compliance`, which cannot reach
@@ -126,7 +126,7 @@ pub(crate) async fn invalidate_privilege_grant_user(state: &EngineState, user_id
     }
 }
 
-// â”€â”€ D-133: record-level access gate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── D-133: record-level access gate ──────────────────────────────────────
 
 /// Pre-check gate for `get_record`/`update_record`/`delete_record`: does
 /// `ctx` have `required` capability on `record_id`? Runs as a standalone
@@ -405,7 +405,7 @@ pub async fn require_record_access_with(
 /// entity, no `lookup_entity_ref` FK enforced — see `seed.rs`'s comment on
 /// that column), so the generic hierarchy/lookup machinery has no metadata
 /// shape for it; this is a narrow, explicitly-named exception to "generic
-/// dispatch only, no per-entity code" (guidelines Â§9), not a template for
+/// dispatch only, no per-entity code" (guidelines §9), not a template for
 /// other entities. Covers single-record reads (`get_record`) directly, and
 /// `query_exec.rs`'s single-entity list/search path via the same
 /// `attome_security::polymorphic_audit_predicate` (D-140 follow-up, resolves the
@@ -552,14 +552,14 @@ pub(super) const FILE_MIRROR_ENTITY: &str = "attome_document";
 
 /// Looks up the business `(entity_name, record_id)` a polymorphic-reference
 /// row is about, for the entities in `POLYMORPHIC_AUDIT_ENTITIES`. `Ok(None)`
-/// both for every other entity (zero extra query on the hot path â€” matched
+/// both for every other entity (zero extra query on the hot path — matched
 /// away before any SQL runs) and for an audit row that legitimately has no
-/// business-record reference (`entity_name`/`record_id` are nullable there â€”
+/// business-record reference (`entity_name`/`record_id` are nullable there —
 /// e.g. a login/logout or admin-action audit event isn't "about" any entity
 /// record, so there's nothing to scope against). `attome_document` rows are
 /// required-non-null on both columns (D-36x), so this only ever returns
 /// `None` for them via the same `WHERE ... IS NOT NULL` guard finding no row
-/// at all (e.g. a stale/deleted id) â€” not a target-less-by-design case.
+/// at all (e.g. a stale/deleted id) — not a target-less-by-design case.
 pub(super) async fn polymorphic_audit_target(
     state: &EngineState,
     entity_name: &str,
@@ -613,7 +613,7 @@ pub(super) async fn polymorphic_audit_target(
 /// `Forbidden`, matching `require_record_access`'s existing
 /// can't-distinguish-missing-from-hidden convention) on either a missing
 /// privilege or an entity name that no longer resolves (e.g. the audited
-/// entity was later renamed/removed) â€” an audit row referencing a target
+/// entity was later renamed/removed) — an audit row referencing a target
 /// the caller can't independently read must not be readable just because
 /// the audit entity itself was.
 ///
@@ -1013,7 +1013,7 @@ pub async fn resolve_cascade_dependent_access(
 
 /// D-133 follow-up / cascade-delete-authz: `apply_dependents_on_delete`'s
 /// `CascadeDeactivate` policy silently deactivates rows on *other* entities
-/// the caller may hold no privilege on at all â€” entity-level `delete` on the
+/// the caller may hold no privilege on at all — entity-level `delete` on the
 /// target entity (checked by every call site before this) says nothing about
 /// `dep_entity`. This mirrors `merge_records`'s dependent-redirect guard
 /// exactly: require entity-level `delete` on every cascade-dependent entity,
@@ -1022,7 +1022,7 @@ pub async fn resolve_cascade_dependent_access(
 /// them falls inside the caller's record-level scope. Must run inside the
 /// same transaction whose later `apply_dependents_on_delete` call performs
 /// the actual cascade `UPDATE`, so the locks taken here are still held when
-/// that statement executes â€” same reasoning merge gives for why this isn't a
+/// that statement executes — same reasoning merge gives for why this isn't a
 /// TOCTOU race against a concurrent write to these rows.
 ///
 /// Restrict/orphan dependents need no check here: `Restrict` only ever blocks
@@ -1121,7 +1121,7 @@ pub async fn guard_cascade_dependent_access(
             // At least one dependent row referencing `record_id` falls
             // outside the caller's record-level access on `dep_entity`.
             // Reject the whole delete rather than cascade only the rows the
-            // caller happens to be authorized on â€” a partially-cascaded
+            // caller happens to be authorized on — a partially-cascaded
             // delete leaves the rest pointing at a retired parent, same
             // failure mode merge's own comment calls out.
             return Err(AppError::Forbidden);

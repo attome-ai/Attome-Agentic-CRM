@@ -555,6 +555,39 @@ fn a_page_whose_item_was_deleted_can_be_taken_in_again() {
     });
 }
 
+// regression: it counted as the same page, which has no item any more.
+#[test]
+fn a_page_with_the_text_of_a_deleted_item_can_be_taken_in() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        definitions(&app).await;
+        let admin = app.state.base.security.resolve(app.admin.id).await.unwrap();
+        let target = source(&app, "review").await;
+        let old = page(&app, target, "/news", "Same words").await;
+        let moved = page(&app, target, "/news/today", "Same words").await;
+        let import = async |page: Uuid| {
+            attome_webcrawl::import::import_pages(&app.state, &admin, target, &[page], false)
+                .await
+                .unwrap()
+        };
+        assert_eq!(import(old).await.imported_count, 1);
+        assert_eq!(import(moved).await.aliased_count, 1);
+        sqlx::query("UPDATE knowledge_data_item SET is_active = false WHERE id = $1")
+            .bind(item_of(&app, old).await)
+            .execute(app.db())
+            .await
+            .unwrap();
+
+        assert_eq!(import(moved).await.imported_count, 1);
+        let (text, _, _) = item(&app, item_of(&app, moved).await).await;
+        assert_eq!(text.as_deref(), Some("Same words"));
+        // The first page is the copy now.
+        assert_eq!(import(old).await.aliased_count, 1);
+    });
+}
+
 // regression: a page the site answers with 404 while something still links to
 // it never counted as missing, so its item stayed.
 #[test]

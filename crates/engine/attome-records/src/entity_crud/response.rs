@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::row_version::SYSTEM_COLS;
 use utoipa::ToSchema;
 
-// â”€â”€ Response type matching Angular EntityRecord interface â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Response type matching Angular EntityRecord interface ─────────────────────
 
 #[derive(Serialize, ToSchema)]
 #[schema(
@@ -35,11 +35,11 @@ pub struct EntityRecordResponse {
     #[schema(value_type = Option<String>, format = DateTime)]
     updated_at: Value,
     pub(super) row_version: i64,
-    /// P-entity-contract-hardening item (a) â€” supersedes D-057's read-time
+    /// P-entity-contract-hardening item (a) — supersedes D-057's read-time
     /// nulling (DECISIONS.md). `data` always carries the stored UUID for a
     /// lookup field, unmodified; this sibling map carries the tombstone
     /// metadata a client needs instead of a fabricated `null`. `None` (and
-    /// therefore omitted from the JSON body â€” `skip_serializing_if`) for any
+    /// therefore omitted from the JSON body — `skip_serializing_if`) for any
     /// entity with no populated lookup fields, so a non-lookup entity's
     /// response is byte-identical to before this field existed.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -454,18 +454,18 @@ pub(super) struct LookupMeta {
 /// record still exists, is live, is visible under this caller's own RLS on
 /// the target entity, plus its display value when the target entity
 /// declares a `primary_name_attribute`. Supersedes `null_stale_lookups`
-/// (D-057) â€” see `EntityRecordResponse::lookups`' doc comment and DECISIONS.md.
+/// (D-057) — see `EntityRecordResponse::lookups`' doc comment and DECISIONS.md.
 /// M01-core C-05: a target the caller's RLS excludes now renders exactly
-/// like a target that doesn't exist â€” `{exists: false, is_active: false,
-/// name: null}` â€” instead of leaking its `primary_name_attribute`.
+/// like a target that doesn't exist — `{exists: false, is_active: false,
+/// name: null}` — instead of leaking its `primary_name_attribute`.
 ///
 /// Batches by distinct target entity: every lookup field on this row that
 /// points at the same target entity is resolved by one call to
 /// [`super::lookup_names::resolve_visible`] (one `WHERE id = ANY($1)` query,
-/// RLS-spliced), not one query per field â€” typically zero or one query for a
+/// RLS-spliced), not one query per field — typically zero or one query for a
 /// whole row (most entities have zero or one distinct lookup target).
 /// Best-effort, same stance as the code it replaces: a query failure is
-/// logged and that target's fields are simply omitted from the map â€” this is
+/// logged and that target's fields are simply omitted from the map — this is
 /// a data-hygiene concern, not a security control, and must never fail the
 /// read.
 pub(super) async fn resolve_lookup_meta(
@@ -582,7 +582,7 @@ pub(super) fn build_response(
         .collect();
 
     // F027: real value from the row; 0 only for rows created before the
-    // column was backfilled â€” same as the default. Read before `row` is
+    // column was backfilled — same as the default. Read before `row` is
     // consumed below.
     let row_version = row.get("row_version").and_then(|v| v.as_i64()).unwrap_or(0);
 

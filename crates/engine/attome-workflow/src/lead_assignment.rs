@@ -377,7 +377,12 @@ pub async fn sweep(state: &EngineState) -> Result<usize, AppError> {
         match assign_lead(state, e.record_id).await {
             Ok(true) => assigned += 1,
             Ok(false) => {}
-            Err(error @ (AppError::Forbidden | AppError::NotFound | AppError::Validation(_))) => {
+            Err(
+                error @ (AppError::Forbidden
+                | AppError::NotFound
+                | AppError::Validation(_)
+                | AppError::Translated { .. }),
+            ) => {
                 tracing::warn!(lead = %e.record_id, %error, "lead assignment: not assigned");
             }
             Err(error) => return Err(error),

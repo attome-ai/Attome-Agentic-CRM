@@ -76,3 +76,26 @@ where
         record_id,
     }))
 }
+
+/// Whether an active hold keeps at least one of `ids`, records of
+/// `entity_logicalname` (at least one id): one that names it, or a hold on
+/// the whole entity.
+pub async fn any_is_held<'e, E>(
+    executor: E,
+    entity_logicalname: &str,
+    ids: &[Uuid],
+) -> Result<bool, AppError>
+where
+    E: sqlx::Executor<'e, Database = Postgres>,
+{
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM legal_hold h \
+          WHERE h.released_at IS NULL AND h.is_deleted = false AND h.entity_logicalname = $1 \
+            AND (h.record_id IS NULL OR h.record_id = ANY($2)))",
+    )
+    .bind(entity_logicalname)
+    .bind(ids)
+    .fetch_one(executor)
+    .await
+    .map_err(AppError::internal)
+}

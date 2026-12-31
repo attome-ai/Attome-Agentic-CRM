@@ -313,7 +313,11 @@ pub async fn bulk_clone(
             Ok(_) => "failed",
             Err(AppError::NotFound) => "not_found",
             Err(AppError::Forbidden) => "forbidden",
-            Err(AppError::Validation(_) | AppError::FieldValidation(_)) => "invalid",
+            Err(
+                AppError::Validation(_)
+                | AppError::FieldValidation(_)
+                | AppError::Translated { .. },
+            ) => "invalid",
             Err(AppError::Conflict(_) | AppError::VersionConflict) => "conflict",
             Err(error) => {
                 tracing::warn!(%error, %entity, record_id = %source,

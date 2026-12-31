@@ -176,7 +176,7 @@ use row_version::{
 #[cfg(test)]
 use serde_json::Value;
 
-// â”€â”€ Routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Routes ────────────────────────────────────────────────────────────────────
 
 /// P-api-contract Phase 1 — this sub-tree's slice of the workspace OpenAPI
 /// document; merged by `crate::openapi::openapi_document`.

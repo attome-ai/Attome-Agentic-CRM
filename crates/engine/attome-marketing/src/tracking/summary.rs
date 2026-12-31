@@ -238,7 +238,11 @@ pub async fn summarise_closed_sessions(state: &EngineState) -> Result<usize, App
         .await
         {
             Ok(_) => written += 1,
-            Err(error @ (AppError::Forbidden | AppError::Validation(_))) => {
+            Err(
+                error @ (AppError::Forbidden
+                | AppError::Validation(_)
+                | AppError::Translated { .. }),
+            ) => {
                 tracing::warn!(session = %id, %error, "web visit summary: not written");
             }
             Err(error) => return Err(error),

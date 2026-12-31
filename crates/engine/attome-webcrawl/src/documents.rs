@@ -369,7 +369,10 @@ async fn attach(
     )
     .await
     {
-        Ok(_) | Err(AppError::Conflict(_)) => Ok(()),
+        Ok(_)
+        | Err(
+            AppError::Conflict(_) | AppError::VersionConflict | AppError::VersionConflictAt { .. },
+        ) => Ok(()),
         Err(e) => Err(e),
     }
 }

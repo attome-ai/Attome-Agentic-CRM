@@ -131,6 +131,44 @@ fn what_was_deleted_is_listed_and_comes_back() {
     });
 }
 
+// regression: every refusal was said to be a record it points at that is gone.
+#[test]
+fn a_refused_restore_says_why_in_the_readers_language() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let entity = entity(&app).await;
+        let gone = record(&app, &entity, "gone").await;
+        delete(&app, &entity, gone, "").await;
+        // A rule that is newer than the delete: titles of one letter.
+        sqlx::query(&format!(
+            "ALTER TABLE \"{entity}\" ADD CONSTRAINT short_title \
+             CHECK (length(title) = 1 OR is_active IS NOT TRUE)"
+        ))
+        .execute(app.db())
+        .await
+        .unwrap();
+        let restore = async |language: &str| {
+            let items = json!({ "items": [{ "entity": entity, "id": gone }] });
+            let headers = [("accept-language", language)];
+            app.request_with(Method::POST, "/api/v1/bin/restore", &headers, Some(items))
+                .await
+        };
+
+        let (status, body) = restore("en").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["restored"], 0, "{body}");
+        let failure = &body["failed"][0];
+        assert_eq!(failure["code"], "invalid", "{body}");
+        let said = failure["message"].as_str().unwrap_or_default();
+        assert!(said.contains("no longer allowed"), "{body}");
+        let (_, body) = restore("ar").await;
+        let said = body["failed"][0]["message"].as_str().unwrap_or_default();
+        assert!(said.contains("لا يمكن استعادته"), "{body}");
+    });
+}
+
 // feature: A18
 #[test]
 fn an_erased_record_is_offered_to_nobody() {

@@ -46,10 +46,10 @@ use attome_types::ErrorResponse;
 ///
 /// For lookup-typed fields, also resolves `old_lookup_entity`/`old_lookup_name`/
 /// `new_lookup_entity`/`new_lookup_name` for `audit_detail` (previously
-/// hardcoded to `None` unconditionally â€” DECISIONS.md D-057's own note flagged
+/// hardcoded to `None` unconditionally — DECISIONS.md D-057's own note flagged
 /// this as a separate, pre-existing gap). Resolution batches by distinct target
 /// entity across every lookup field touched by this change (old and new value
-/// together), same shape as `resolve_lookup_meta` â€” at most one query per
+/// together), same shape as `resolve_lookup_meta` — at most one query per
 /// distinct target entity, never one per field.
 /// M01 Core C-12: `conn` is the caller's own already-open mutation
 /// transaction connection (`&mut *tx`), never the pool. Every call site
@@ -189,7 +189,7 @@ pub async fn field_changes_from_obj(
         .collect()
 }
 
-// â”€â”€ GET /api/v1/{entity}/{id} â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── GET /api/v1/{entity}/{id} ─────────────────────────────────────────────────
 
 /// Read a record
 ///
@@ -270,12 +270,12 @@ pub(super) async fn get_record(
     let table = quote_ident(&entity_name);
 
     // P1.12: routes to the readonly pool when configured, unless ctx.user_id
-    // wrote recently (sticky-primary) â€” see AppState::read_pool.
+    // wrote recently (sticky-primary) — see AppState::read_pool.
     let pool = state.base.read_pool(ctx.user_id).await;
 
     // Caching-efficiency fix (2026-07-30): a matching `If-None-Match` short-
-    // circuits before the wide, per-field-grant-filtered SELECT below â€” the
-    // whole point being to save that query, not just the wire payload â€” via
+    // circuits before the wide, per-field-grant-filtered SELECT below — the
+    // whole point being to save that query, not just the wire payload — via
     // one cheap PK-indexed probe of just `row_version`. Runs only when the
     // header is present and parses; absent/malformed always falls through
     // to the full read unchanged, matching today's behavior byte-for-byte
@@ -285,7 +285,7 @@ pub(super) async fn get_record(
     // confirm the planner uses the `id` primary-key index for this probe
     // (expected, `id` is the PK) and that the two-query path is actually a
     // net win over the single wide SELECT under real traffic before calling
-    // this optimization validated â€” see coding-guidelines.md Â§14
+    // this optimization validated — see coding-guidelines.md §14
     // (performance work is evidence-driven).
     // A1-T10: an earlier version is never answered with 304.
     if as_of.as_of.is_none()
@@ -308,7 +308,7 @@ pub(super) async fn get_record(
 
         // `None` (record missing/inactive) deliberately falls through to the
         // full read below, which resolves to the correct `AppError::NotFound`
-        // â€” a 304 must never be the way a caller learns a record disappeared.
+        // — a 304 must never be the way a caller learns a record disappeared.
         if let Some(current_version) = current_version
             && current_version == if_none_match
         {
@@ -389,12 +389,12 @@ pub(super) async fn get_record(
 /// extractor, no `If-None-Match`, no ETag, no `Response`.
 ///
 /// Extracted so `attome-ai`'s `record.get` reuses THIS, rather than growing a
-/// second SELECT with its own opinion about field grants (guidelines Â§9: reuse
+/// second SELECT with its own opinion about field grants (guidelines §9: reuse
 /// the shared engine path, never bypass it with route-local SQL). The
-/// record-level authorization above it is likewise shared â€” see
+/// record-level authorization above it is likewise shared — see
 /// [`read_record`], which is the entry point an action calls.
 ///
-/// Explicit column projection (external review, 2026-07-21): no `SELECT *` â€”
+/// Explicit column projection (external review, 2026-07-21): no `SELECT *` —
 /// the registry-sourced `attrs` already says which columns exist and which are
 /// readable, so a wide entity's unrequested/sensitive columns are never pulled
 /// across the wire, not fetched-then-pruned in Rust. Per-field grant
@@ -456,7 +456,7 @@ pub(crate) async fn project_row(
         ),
     };
     // P1.12: routes to the readonly pool when configured, unless this caller
-    // wrote recently (sticky-primary) â€” see AppState::read_pool.
+    // wrote recently (sticky-primary) — see AppState::read_pool.
     let pool = state.base.read_pool(ctx.user_id).await;
     // Q15-T3: a live record read on the interactive surface shows each
     // conditional field whose condition the record meets, as granted.
@@ -540,7 +540,7 @@ pub(crate) async fn project_row(
 }
 
 /// Read one record as `ctx`, with the full record-level authorization the HTTP
-/// GET applies â€” resolution, the polymorphic-audit carve-out, `require_record_access`,
+/// GET applies — resolution, the polymorphic-audit carve-out, `require_record_access`,
 /// per-field grants, and lookup metadata.
 ///
 /// This is the entry point `attome-ai`'s `record.get` calls. It exists so
@@ -605,7 +605,7 @@ async fn read_record_for(
     .await
 }
 
-// â”€â”€ POST /api/v1/{entity} â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── POST /api/v1/{entity} ─────────────────────────────────────────────────────
 
 /// Create a record
 ///
@@ -762,6 +762,7 @@ pub async fn validate_create(
         }),
         Err(
             error @ (AppError::Validation(_)
+            | AppError::Translated { .. }
             | AppError::Conflict(_)
             | AppError::Forbidden
             | AppError::NotFound),

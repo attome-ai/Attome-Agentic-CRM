@@ -297,7 +297,12 @@ pub async fn sweep(state: &EngineState) -> Result<usize, AppError> {
         }
         match bill_shipment(state, e.record_id).await {
             Ok(n) => created += n,
-            Err(AppError::Validation(reason)) => {
+            Err(
+                AppError::Validation(reason)
+                | AppError::Translated {
+                    message: reason, ..
+                },
+            ) => {
                 tracing::warn!(shipment = %e.record_id, %reason, "shipment billing: not requested");
             }
             Err(error) => return Err(error),

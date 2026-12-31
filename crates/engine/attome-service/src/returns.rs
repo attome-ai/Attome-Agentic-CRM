@@ -231,7 +231,9 @@ pub async fn run(
             Ok(Acted::Now(reference)) => outcome("done", Some(reference), None),
             Ok(Acted::Before(reference)) => outcome("already_done", Some(reference), None),
             Ok(Acted::Busy) => outcome("busy", None, None),
-            Err(AppError::Validation(message)) => outcome("failed", None, Some(message)),
+            Err(AppError::Validation(message) | AppError::Translated { message, .. }) => {
+                outcome("failed", None, Some(message))
+            }
             Err(AppError::Conflict(message)) => outcome("failed", None, Some(message.to_owned())),
             Err(AppError::Forbidden) => outcome(
                 "failed",

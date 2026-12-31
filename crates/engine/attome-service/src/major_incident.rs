@@ -464,7 +464,9 @@ pub async fn declare(
             .await
             {
                 Ok(meeting) => (Some(meeting.join_url), None),
-                Err(AppError::Validation(message)) => (None, Some(message)),
+                Err(AppError::Validation(message) | AppError::Translated { message, .. }) => {
+                    (None, Some(message))
+                }
                 Err(error) => {
                     tracing::warn!(%ticket, %error, "major incident: no bridge");
                     (None, Some("the bridge could not be opened".to_owned()))

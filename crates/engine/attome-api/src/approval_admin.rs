@@ -1969,7 +1969,7 @@ async fn batch_decide(
                 id: item.id,
                 status: None,
                 error: Some(match &error {
-                    AppError::Validation(m) => m.clone(),
+                    AppError::Validation(m) | AppError::Translated { message: m, .. } => m.clone(),
                     AppError::FieldValidation(errors) => {
                         attome_types::types::FieldError::summary(errors)
                     }
@@ -2334,7 +2334,9 @@ fn bulk_error_code(error: &AppError) -> &'static str {
         AppError::Conflict(_) => "decided",
         AppError::Forbidden => "forbidden",
         AppError::NotFound => "not_found",
-        AppError::Validation(_) | AppError::FieldValidation(_) => "invalid",
+        AppError::Validation(_) | AppError::FieldValidation(_) | AppError::Translated { .. } => {
+            "invalid"
+        }
         _ => "error",
     }
 }

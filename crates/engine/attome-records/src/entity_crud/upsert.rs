@@ -34,7 +34,7 @@ use super::response::{EntityRecordResponse, build_response, resolve_lookup_meta}
 use super::row_version::expected_upsert_row_version;
 use attome_types::ErrorResponse;
 
-// â”€â”€ POST /api/v1/{entity}/upsert â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── POST /api/v1/{entity}/upsert ──────────────────────────────────────────────
 
 /// M01 Core C-06: same "full-table-scan-shaped DDL never runs unbounded on
 /// the request thread" size gate `ATTRIBUTE_INDEX_INLINE_ROW_LIMIT`
@@ -55,16 +55,16 @@ pub(super) struct UpsertQuery {
     key: Option<String>,
 }
 
-/// F023 â€” match-or-create by unique key. Body: `{ "match": {...}, "data": {...} }`.
+/// F023 — match-or-create by unique key. Body: `{ "match": {...}, "data": {...} }`.
 /// `match` selects the candidate row (AND-ed equality, at least one field);
-/// `data` overrides/extends it â€” the merged field set is what's actually
+/// `data` overrides/extends it — the merged field set is what's actually
 /// written on either branch, so a match field's value is preserved on insert
 /// without needing to repeat it in `data`.
 ///
 /// M01 Core C-06: once the natural-key resolution below has settled on
 /// insert vs. update, the write itself goes through the same
 /// `entity_mutation::create_one`/`update_one` primitives interactive CRUD
-/// uses â€” never a hand-rolled `INSERT ... ON CONFLICT`. That is what buys
+/// uses — never a hand-rolled `INSERT ... ON CONFLICT`. That is what buys
 /// upsert autovalue, state-model initial-state defaulting, rule evaluation,
 /// the file-upload trust anchor (`lock_file_field_sessions`),
 /// `file_version`, and the change-feed row for free, and is why the
@@ -207,7 +207,7 @@ async fn upsert_record_inner(
     validate_body(&attrs, match_obj, false)?;
     validate_body(&attrs, &data_obj, false)?;
 
-    // Merged field set: `data` overrides `match` for any overlapping key â€”
+    // Merged field set: `data` overrides `match` for any overlapping key —
     // this is what's written on both branches.
     let mut merged = match_obj.clone();
     for (k, v) in &data_obj {

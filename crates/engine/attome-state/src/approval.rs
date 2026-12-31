@@ -267,7 +267,11 @@ pub async fn execute_approved_transition(
                 "the record changed while its transition approval was open",
             ))
         }
-        Err(AppError::TransitionNotAllowed(why) | AppError::Validation(why)) => {
+        Err(
+            AppError::TransitionNotAllowed(why)
+            | AppError::Validation(why)
+            | AppError::Translated { message: why, .. },
+        ) => {
             tracing::warn!(
                 request_id = %request.id,
                 entity = %payload.entity,

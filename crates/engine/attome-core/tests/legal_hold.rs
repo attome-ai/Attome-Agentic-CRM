@@ -23,7 +23,7 @@
     reason = "test helpers: a failed setup step should panic with its message"
 )]
 
-use attome_core::legal_hold::record_is_held;
+use attome_core::legal_hold::{any_is_held, record_is_held};
 use attome_db::DbPool;
 use attome_testkit::skip_if_no_db;
 use sqlx::postgres::PgPoolOptions;
@@ -73,6 +73,16 @@ async fn per_record_hold_matches_only_its_own_record() {
         .expect("query");
     assert!(held.is_some(), "the exact held record must be found");
     assert_eq!(held.unwrap().matter_reference, "matter-A");
+    assert!(
+        any_is_held(&db, &entity, &[other_record, held_record])
+            .await
+            .expect("query")
+    );
+    assert!(
+        !any_is_held(&db, &entity, &[other_record])
+            .await
+            .expect("query")
+    );
 
     let not_held = record_is_held(&db, &entity, other_record)
         .await

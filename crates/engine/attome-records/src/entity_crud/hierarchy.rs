@@ -21,11 +21,11 @@ use super::resolve::resolve_entity;
 use super::response::{EntityRecordResponse, build_response};
 use attome_types::ErrorResponse;
 
-// â”€â”€ GET /api/v1/{entity}/{id}/ancestors, /descendants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── GET /api/v1/{entity}/{id}/ancestors, /descendants ─────────────────────────
 
-/// F019 â€” finds the entity's self-referencing hierarchy field: a lookup
+/// F019 — finds the entity's self-referencing hierarchy field: a lookup
 /// attribute whose `lookup_entity_ref` is the entity's own id. Exactly one
-/// is supported today (the "org/case tree" shape the plan describes) â€”
+/// is supported today (the "org/case tree" shape the plan describes) —
 /// zero is a 422 naming the gap, and more than one is a 422 asking for the
 /// (currently unbuilt) disambiguation a `?field=` query param would need,
 /// rather than silently guessing which hierarchy the caller meant.
@@ -79,18 +79,18 @@ pub(crate) fn hierarchy_field<'a>(
 /// RECURSIVE` query already shaped to select `row_to_json(t)` per matched
 /// row, ordered by hierarchy depth) and builds the same response shape a
 /// single-record read would, minus the tombstone/`lookups` enrichment
-/// (`resolve_lookup_meta`) â€” a deliberate simplification: a hierarchy walk
+/// (`resolve_lookup_meta`) — a deliberate simplification: a hierarchy walk
 /// can return many rows, and that enrichment is one extra query per row.
 ///
 /// D-102 follow-up: each caller's final join now sources the row from
 /// `(SELECT {cols} FROM {table}) t` instead of bare `{table} t`, `{cols}`
 /// built by the same `attome_core::select_columns(&attrs, ctx.is_admin)`
-/// `get_record` uses â€” the recursive CTE definition itself is untouched
+/// `get_record` uses — the recursive CTE definition itself is untouched
 /// (it only ever needs `id`/the hierarchy field/`depth` to walk the graph,
 /// never the full row, and structural traversal must see every row
 /// regardless of field-level visibility; only the final row-fetch join is
 /// privilege-projected). Unverified against a live Postgres in this
-/// session â€” see this repo's `/testing` skill before trusting it in
+/// session — see this repo's `/testing` skill before trusting it in
 /// production; a wrong column reference here would surface as a query error
 /// on first real use, not silently.
 async fn hierarchy_rows(
@@ -106,7 +106,7 @@ async fn hierarchy_rows(
 
     // D-133 follow-up: the recursive walk above deliberately reads the raw
     // table (structural traversal must see every row), but the final
-    // row-fetch join was never record-level filtered â€” only field-level
+    // row-fetch join was never record-level filtered — only field-level
     // (`select_columns_filtered`). Without this, a narrowed-access caller
     // who can see the starting record could still receive ancestors/
     // descendants they have no record-level access to. $1/$2 are always
@@ -332,7 +332,7 @@ pub(super) async fn list_descendants(
     let table = quote_ident(&entity_name);
     let field_ident = quote_ident(&field.logicalname);
     // `chain` starts at the given record's direct children (depth 0: rows
-    // whose hierarchy field equals $1) and walks downward â€” every row this
+    // whose hierarchy field equals $1) and walks downward — every row this
     // recursion ever adds is by construction a descendant, so unlike
     // ancestors there's no self-row to exclude. Same D-102 split as
     // `list_ancestors`: the recursive `chain` definition stays unprojected

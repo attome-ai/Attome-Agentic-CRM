@@ -371,9 +371,20 @@ type ItemRow = (
     Option<f64>,
 );
 
+/// Whether a write failed because somebody changed or deleted the item just
+/// then; the next crawl tries again.
+fn meanwhile(error: &AppError) -> bool {
+    matches!(
+        error,
+        AppError::Conflict(_)
+            | AppError::VersionConflict
+            | AppError::VersionConflictAt { .. }
+            | AppError::NotFound
+    )
+}
+
 /// Brings one imported item up to date with its changed page. Returns what
-/// it did; a conflict or a missing item is `Nothing` (the next crawl tries
-/// again).
+/// it did; a conflict or a missing item is `Nothing` ([`meanwhile`]).
 async fn update_item(
     state: &EngineState,
     ctx: &SecurityContext,
@@ -456,7 +467,7 @@ async fn update_item(
     .await
     {
         Ok(_) => {}
-        Err(AppError::Conflict(_) | AppError::NotFound) => return Ok(Change::Nothing),
+        Err(error) if meanwhile(&error) => return Ok(Change::Nothing),
         Err(e) => return Err(e),
     }
     if change == Change::Replace {
@@ -483,9 +494,9 @@ async fn update_item(
     Ok(change)
 }
 
-/// Forgets the items of these pages that somebody deleted since, and with
-/// them that a page has the same text as one of those, so that the pages are
-/// new again.
+/// Forgets the items of these pages, and of pages with the same text, that
+/// somebody deleted since, and with them that a page has the same text as one
+/// of those, so that the pages are new again.
 async fn forget_deleted_items(
     db: &attome_db::DbPool,
     target_id: Uuid,
@@ -494,7 +505,9 @@ async fn forget_deleted_items(
     for sql in [
         "UPDATE webcrawl_page p SET imported_data_item_ref = NULL, \
                 imported_content_hash = NULL, imported_title = NULL \
-          WHERE p.target_ref = $1 AND p.id = ANY($2) AND p.imported_data_item_ref <> $3 \
+          WHERE p.target_ref = $1 AND p.imported_data_item_ref <> $3 \
+            AND (p.id = ANY($2) OR p.content_hash IN ( \
+                 SELECT c.content_hash FROM webcrawl_page c WHERE c.id = ANY($2))) \
             AND NOT EXISTS (SELECT 1 FROM knowledge_data_item k \
                              WHERE k.id = p.imported_data_item_ref \
                                AND k.is_active IS DISTINCT FROM false)",
@@ -932,7 +945,7 @@ pub async fn retire_missing(
                 )
                 .await;
             }
-            Err(AppError::Conflict(_) | AppError::NotFound) => {}
+            Err(error) if meanwhile(&error) => {}
             Err(e) => {
                 tracing::warn!(%target_id, %item, error = %e, "webcrawl: an item was not retired");
             }
@@ -986,6 +999,14 @@ async fn audit_item(state: &EngineState, user_id: Uuid, item: Uuid, event: &str,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // regression: an item somebody was editing stopped the import of the rest.
+    #[test]
+    fn an_item_changed_meanwhile_waits_for_the_next_crawl() {
+        assert!(meanwhile(&AppError::VersionConflict));
+        assert!(meanwhile(&AppError::NotFound));
+        assert!(!meanwhile(&AppError::Forbidden));
+    }
 
     #[test]
     fn a_published_item_from_a_review_source_is_flagged_not_replaced() {

@@ -228,6 +228,8 @@ pub enum AppError {
     /// `message`; the body adds `translations` (`{"ar": "…"}`), which
     /// attome-server's request-id body layer puts in `message` and `detail`
     /// for a caller who reads that language and removes for every caller.
+    /// Whoever sorts errors by their kind treats it as a `Validation`: an
+    /// import marks the row, a job goes on with the next record.
     #[error("{message}")]
     Translated {
         message: String,

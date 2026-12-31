@@ -193,6 +193,7 @@ fn kind_of(error: &AppError) -> ErrorKind {
     match error {
         AppError::Validation(_)
         | AppError::FieldValidation(_)
+        | AppError::Translated { .. }
         | AppError::AttributeNotWritable(_)
         | AppError::RuleViolation { .. }
         | AppError::TransitionNotAllowed(_) => ErrorKind::Validation,

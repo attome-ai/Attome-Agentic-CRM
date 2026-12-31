@@ -344,7 +344,7 @@ pub async fn tell_staff_decision(
     )
     .await
     {
-        Err(AppError::Validation(why)) => {
+        Err(AppError::Validation(why) | AppError::Translated { message: why, .. }) => {
             tracing::info!(system = %system_id, %why, "bot: a staff decision could not be sent");
             Ok(())
         }

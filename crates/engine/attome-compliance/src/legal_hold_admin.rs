@@ -1,5 +1,5 @@
-//! Legal holds: what nobody may delete, alter or purge while a legal matter
-//! runs, and the people asked to keep what they have about it.
+//! Legal holds: what nobody may delete, archive, purge or erase while a legal
+//! matter runs, and the people asked to keep what they have about it.
 //!
 //! A hold covers one record or every record of a type.
 //! `attome_core::legal_hold::record_is_held` is the check every deletion,

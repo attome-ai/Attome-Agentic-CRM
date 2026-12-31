@@ -351,7 +351,15 @@ fn outcome_of(error: &AppError) -> (MassItemStatus, Option<String>) {
             (MassItemStatus::Conflict, None)
         }
         AppError::Forbidden | AppError::NotFound => (MassItemStatus::Skipped, None),
-        AppError::Validation(message) => (MassItemStatus::Failed, Some(message.clone())),
+        AppError::Validation(message)
+        | AppError::Translated { message, .. }
+        | AppError::RuleViolation { message, .. } => {
+            (MassItemStatus::Failed, Some(message.clone()))
+        }
+        AppError::FieldValidation(errors) => (
+            MassItemStatus::Failed,
+            Some(attome_types::types::FieldError::summary(errors)),
+        ),
         other => {
             tracing::warn!(error = %other, "mass operation: a record failed");
             (
@@ -1968,6 +1976,35 @@ mod tests {
         assert!(validate_payload(MassKind::Reassign, &json!({})).is_err());
         assert_eq!(MassKind::Restore.rows(), Rows::Deleted);
         assert_eq!(MassKind::Reassign.action(), RecordAction::Update);
+    }
+
+    // regression: a record refused in two languages, or by a rule, said only
+    // that it "could not be changed".
+    #[test]
+    fn a_refused_record_says_why() {
+        let said = |error: AppError| {
+            let (status, message) = outcome_of(&error);
+            assert_eq!(status, MassItemStatus::Failed);
+            message.unwrap_or_default()
+        };
+        assert_eq!(said(AppError::Validation("too long".into())), "too long");
+        assert_eq!(
+            said(AppError::in_words("this quote was sent", "أُرسل عرض السعر")),
+            "this quote was sent"
+        );
+        assert_eq!(
+            said(AppError::RuleViolation {
+                rule_id: Uuid::nil(),
+                message: "a closed deal keeps its amount".into(),
+                details: None,
+            }),
+            "a closed deal keeps its amount"
+        );
+        assert_eq!(
+            said(AppError::internal("relation \"x\" does not exist")),
+            "the record could not be changed",
+            "what went wrong here is not told"
+        );
     }
 
     #[test]

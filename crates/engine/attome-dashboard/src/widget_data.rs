@@ -257,7 +257,9 @@ fn widget_error(error: &AppError) -> WidgetError {
     let (status, code, message) = match error {
         AppError::NotFound => (404, "not_found", "not found".to_owned()),
         AppError::Forbidden => (403, "forbidden", "forbidden".to_owned()),
-        AppError::Validation(message) => (422, "validation_error", message.clone()),
+        AppError::Validation(message) | AppError::Translated { message, .. } => {
+            (422, "validation_error", message.clone())
+        }
         AppError::Conflict(message) => (409, "conflict", (*message).to_owned()),
         AppError::FeatureHidden(module) => (
             403,

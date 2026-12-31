@@ -30,7 +30,9 @@ records it would leave pointing at a deleted record, and whether a reason is req
 | `POST /api/v1/bin/operations/{operation_id}/restore` | Everything one operation deleted (the list's Undo) |
 
 Each restore needs update access to the record, as a single restore does; a selection reports
-the records that could not come back and why (`not_found`, `forbidden`, `conflict`, `invalid`).
+the records that could not come back and why (`not_found`, `forbidden`, `conflict`, `invalid`; a
+`message` in the caller's language says which rule refused one). A rule that came after the delete,
+such as a field every record must have now, holds for a restored record too.
 A restore whose unique value another live record now holds is a `409`; a record whose lookup
 points at a deleted record is refused until that record is restored; its failure entry then
 carries `parent` (entity and id) when the caller may restore that record, and the bin page offers

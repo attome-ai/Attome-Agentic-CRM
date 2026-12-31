@@ -334,7 +334,12 @@ pub async fn run(state: &EngineState, phase: Phase, job: &PhaseJob) -> Result<()
             )
             .await
         }
-        Err(AppError::Validation(reason)) => {
+        Err(
+            AppError::Validation(reason)
+            | AppError::Translated {
+                message: reason, ..
+            },
+        ) => {
             tracing::warn!(job_id = %job.job_id, phase = phase.as_str(), %reason, "import failed");
             fail(state, job.job_id, &reason, None).await
         }

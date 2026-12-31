@@ -671,6 +671,7 @@ fn public_error(e: &AppError) -> String {
     match e {
         AppError::Validation(_)
         | AppError::FieldValidation(_)
+        | AppError::Translated { .. }
         | AppError::Forbidden
         | AppError::AttributeNotWritable(_) => e.to_string(),
         _ => "the reading could not be recorded".into(),

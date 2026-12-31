@@ -10,6 +10,12 @@
     reason = "test helpers: a failed setup step should panic with its message"
 )]
 
+use std::sync::Arc;
+
+use attome_core::EngineState;
+use attome_core::record_hooks::{
+    HookEvent, HookFuture, HookOutcome, HookRejection, HookStage, RecordHook,
+};
 use attome_document::import_stage::{header_names, stage_rows};
 use attome_records::{import_apply, import_undo, import_validate};
 use attome_testapp::TestApp;
@@ -162,6 +168,70 @@ fn apply_resumes_without_duplicates() {
             before + 2,
             "no row applied twice"
         );
+    });
+}
+
+/// Refuses the title "refused" of one entity, with its words in two languages.
+struct NoSuchTitle(String);
+
+impl RecordHook for NoSuchTitle {
+    fn name(&self) -> &str {
+        "test.no_such_title"
+    }
+    fn entity(&self) -> &str {
+        &self.0
+    }
+    fn stage(&self) -> HookStage {
+        HookStage::BeforeSave
+    }
+    fn run<'a>(&'a self, _state: &'a EngineState, event: HookEvent<'a>) -> HookFuture<'a> {
+        Box::pin(async move {
+            if event.values.get("title").and_then(Value::as_str) != Some("refused") {
+                return Ok(HookOutcome::Continue);
+            }
+            Ok(HookOutcome::Reject(HookRejection {
+                message: "this title is not used".to_owned(),
+                translations: [("ar".to_owned(), "هذا العنوان غير مستخدم".to_owned())].into(),
+            }))
+        })
+    }
+}
+
+// feature: A23
+// regression: a row refused in two languages stopped the whole import, and
+// stopped it again each time it was resumed.
+#[test]
+fn a_row_refused_in_two_languages_is_marked_and_the_rest_applied() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        let entity = fixture(&app).await;
+        let mut state = app.state.clone();
+        state.record_hooks = Arc::new(vec![
+            Arc::new(NoSuchTitle(entity.clone())) as Arc<dyn RecordHook>
+        ]);
+        let before = live(&app, &entity).await;
+        let job = validated_job(
+            &app,
+            &entity,
+            &[["new a", "2"], ["refused", "3"], ["new b", "4"]],
+            false,
+        )
+        .await;
+        let counts = import_apply::apply(&state, job).await.expect("apply");
+        assert_eq!(counts.applied, 2);
+        assert_eq!(counts.apply_failed, 1);
+        assert_eq!(live(&app, &entity).await, before + 2);
+        assert_eq!(job_status(&app, job).await, "applied");
+        let why: Value = sqlx::query_scalar(
+            "SELECT error FROM import_stage WHERE job_id = $1 AND status = 'invalid'",
+        )
+        .bind(job)
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        assert_eq!(why["errors"][0]["code"], "invalid", "{why}");
     });
 }
 

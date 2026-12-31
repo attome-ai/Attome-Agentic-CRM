@@ -2582,7 +2582,7 @@ pub async fn create_one_as(
     }
 
     // Explicit RETURNING projection, not `RETURNING *` (external review,
-    // 2026-07-21) â€” always the full column set (`include_sensitive = true`):
+    // 2026-07-21) — always the full column set (`include_sensitive = true`):
     // the caller's audit-event diff needs every field's value regardless of
     // the HTTP caller's own field visibility; `entity_crud::build_response`
     // is the place that later hides a sensitive value from the *response*.
@@ -3898,7 +3898,7 @@ pub async fn update_one_as(
 
     let version_param = 3 + set_parts.len();
     // Explicit projection, not `SELECT *`/`RETURNING *` (external review,
-    // 2026-07-21) â€” always the full column set (`include_sensitive = true`),
+    // 2026-07-21) — always the full column set (`include_sensitive = true`),
     // same reasoning as `create_one` above: the audit diff needs every
     // field's before/after value regardless of the HTTP caller's own
     // visibility.
@@ -4082,7 +4082,7 @@ async fn create_file_versions_for_update(
             continue;
         }
         let Some(new_key) = new_row.get(&attr.logicalname).and_then(Value::as_str) else {
-            continue; // cleared to null, or not a string â€” nothing to version
+            continue; // cleared to null, or not a string — nothing to version
         };
         let old_key = old_row
             .and_then(|r| r.get(&attr.logicalname))
@@ -4115,7 +4115,7 @@ async fn record_file_version(
     field_name: &str,
     object_key: &str,
 ) -> Result<(), AppError> {
-    // guidelines §2 â€” serializes concurrent version-creating writes for the
+    // guidelines §2 — serializes concurrent version-creating writes for the
     // same (entity, record, field) so two racing PATCHes can never both read
     // "no current version yet" and both insert version_no = 1, or both flip
     // the same prior row and leave two rows marked current. Same namespace
@@ -4236,6 +4236,9 @@ pub(crate) const CASCADE_INLINE_ROW_LIMIT: i64 = 5_000;
 /// below and `run_cascade_deactivate_job`'s async batches, so both write to
 /// the same durable ledger regardless of which one ran. No-op on an empty
 /// batch (the caller's own `RETURNING` already found nothing to cascade).
+///
+/// Refuses a batch with a record under a legal hold, and with it the delete
+/// that took the record along: every cascade passes here.
 pub(crate) async fn record_cascade_batch(
     conn: &mut PgConnection,
     parent_entity: &str,
@@ -4247,6 +4250,7 @@ pub(crate) async fn record_cascade_batch(
     if dependent_record_ids.is_empty() {
         return Ok(());
     }
+    crate::cascade::refuse_held(conn, dependent_entity, dependent_record_ids).await?;
     sqlx::query(
         "INSERT INTO cascade_deactivation \
             (parent_entity, parent_record_id, dependent_entity, dependent_field, dependent_record_id) \
@@ -4404,6 +4408,7 @@ pub(crate) async fn apply_dependents_on_delete(
             // the job can never be visible for a delete that then rolls back,
             // and the dedup key means a retried/duplicate request enqueues at
             // most one job per parent/dependent-group triple.
+            crate::cascade::refuse_held_group(tx, dep_entity, dep_field, &[record_id]).await?;
             attome_jobs::enqueue_in_tx_dedup(
                 tx,
                 attome_core::jobs::EngineJob::CascadeDeactivateDependents {
@@ -4529,7 +4534,7 @@ pub(crate) async fn reactivate_dependents_on_restore(
         .bind(dep_field.as_str())
         .fetch_all(&mut *tx)
         .await
-        .map_err(AppError::internal)?;
+        .map_err(crate::cascade::not_back)?;
         let affected = reactivated.len();
         if affected > 0 {
             // Symmetric to the delete cascade (D-358). Without a Restore
@@ -4594,6 +4599,7 @@ pub(crate) async fn reactivate_dependents_on_restore(
 /// live metadata at enqueue time and identify fixed physical
 /// tables/columns), but every batch re-checks `is_active = TRUE` against the
 /// table itself rather than trusting any row count captured at enqueue time.
+/// A record held since the delete was accepted stays live.
 pub async fn run_cascade_deactivate_job(
     db: &attome_db::DbPool,
     target_entity: &str,
@@ -4614,14 +4620,19 @@ pub async fn run_cascade_deactivate_job(
         let batch: Vec<(Uuid,)> = sqlx::query_as(&format!(
             "UPDATE {dep_table} SET is_active = false, modified_at = NOW(), modified_by = $2, row_version = row_version + 1 \
               WHERE id IN ( \
-                  SELECT id FROM {dep_table} \
-                   WHERE {dep_field_ident} = $1 AND is_active = TRUE \
+                  SELECT d.id FROM {dep_table} d \
+                   WHERE d.{dep_field_ident} = $1 AND d.is_active = TRUE \
+                     AND NOT EXISTS (SELECT 1 FROM legal_hold h \
+                          WHERE h.entity_logicalname = $3 \
+                            AND (h.record_id = d.id OR h.record_id IS NULL) \
+                            AND h.released_at IS NULL AND h.is_deleted = false) \
                    LIMIT {BATCH_SIZE} \
                    FOR UPDATE SKIP LOCKED \
               ) \
              RETURNING id", dep_table = quote_ident(dependent_entity), dep_field_ident = quote_ident(dependent_field)))
         .bind(target_record_id)
         .bind(deactivated_by)
+        .bind(dependent_entity)
         .fetch_all(&mut *tx)
         .await
         .map_err(AppError::internal)?;
@@ -5020,7 +5031,7 @@ pub async fn restore_one(
         .bind(expected_row_version)
         .fetch_optional(&mut **tx)
         .await
-        .map_err(attome_db::classify)?;
+        .map_err(crate::cascade::not_back)?;
     // Defensive, not a race this function actually expects to hit: the `FOR
     // UPDATE` lock taken above is held for the rest of this transaction, and
     // the checks above already proved the predicate matches.

@@ -17,10 +17,12 @@ use attome_security::record_action::{Delete, Read};
 use attome_security::{RecordAction, SecurityContextExt};
 use attome_server::authz::{Authorized, Privilege, RecordScoped, SelfService, area};
 use attome_server::security::SecurityContext;
+use attome_types::error_messages::{self, Lang};
 use attome_types::{AppError, ErrorResponse, OnePageQuery, PaginatedResponse};
 use axum::{
     Extension, Json,
     extract::{Path, Query, State},
+    http::{HeaderMap, header::ACCEPT_LANGUAGE},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -634,9 +636,12 @@ pub struct BinRestoreFailure {
     pub entity: String,
     pub id: Uuid,
     /// `not_found`, `forbidden`, `conflict` (live already, or a value now
-    /// taken by another record), `invalid` (a lookup it points at is gone)
-    /// or `failed`.
+    /// taken by another record), `invalid` (a lookup it points at is gone, or
+    /// a rule refuses it: then `message` says why) or `failed`.
     pub code: &'static str,
+    /// What refused it, in the caller's language (`Accept-Language`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
     /// For `invalid`: a deleted record this one points at, which the caller
     /// may restore first ("Restore parent too", A18-T9).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -650,13 +655,21 @@ pub struct BinRestoreResult {
     pub failed: Vec<BinRestoreFailure>,
 }
 
+/// The language the caller reads.
+fn language(headers: &HeaderMap) -> Lang {
+    let wanted = headers.get(ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok());
+    error_messages::from_accept_language(wanted)
+}
+
 /// Restores each item through the same path as a single restore (update
-/// access to the entity and the record), reporting the ones that failed.
+/// access to the entity and the record), reporting the ones that failed, a
+/// refusal in `lang`.
 pub async fn restore_items(
     state: &EngineState,
     ctx: &SecurityContext,
     acting_user_id: Uuid,
     items: &[BinItem],
+    lang: Lang,
 ) -> Result<BinRestoreResult, AppError> {
     if items.is_empty() || items.len() > MAX_BIN_RESTORE {
         return Err(AppError::Validation(format!(
@@ -676,22 +689,29 @@ pub async fn restore_items(
             }
             Err(error) => Err(error),
         };
-        let code = match outcome {
+        let (code, message) = match outcome {
             Ok(()) => {
                 result.restored += 1;
                 continue;
             }
-            Err(AppError::NotFound) => "not_found",
-            Err(AppError::Forbidden) => "forbidden",
-            Err(AppError::Conflict(_) | AppError::VersionConflict) => "conflict",
-            Err(AppError::Validation(_) | AppError::FieldValidation(_)) => "invalid",
+            Err(AppError::NotFound) => ("not_found", None),
+            Err(AppError::Forbidden) => ("forbidden", None),
+            Err(AppError::Conflict(_) | AppError::VersionConflict) => ("conflict", None),
+            Err(AppError::Validation(_) | AppError::FieldValidation(_)) => ("invalid", None),
+            Err(AppError::Translated {
+                message,
+                mut translations,
+            }) => {
+                let words = translations.remove(lang.tag()).unwrap_or(message);
+                ("invalid", Some(words))
+            }
             Err(error) => {
                 tracing::warn!(%error, entity = %item.entity, record_id = %item.id,
                     "bin restore could not bring a record back");
-                "failed"
+                ("failed", None)
             }
         };
-        let parent = if code == "invalid" {
+        let parent = if code == "invalid" && message.is_none() {
             deleted_parent(state, ctx, &item.entity, item.id)
                 .await
                 .unwrap_or_else(|error| {
@@ -706,6 +726,7 @@ pub async fn restore_items(
             entity: item.entity.clone(),
             id: item.id,
             code,
+            message,
             parent,
         });
     }
@@ -795,10 +816,12 @@ pub(super) async fn restore_selection(
     State(state): State<EngineState>,
     ctx: Authorized<SelfService>,
     Extension(claims): Extension<SessionClaims>,
+    headers: HeaderMap,
     Json(body): Json<BinRestoreRequest>,
 ) -> Result<Json<BinRestoreResult>, AppError> {
+    let lang = language(&headers);
     Ok(Json(
-        restore_items(&state, &ctx, claims.sub, &body.items).await?,
+        restore_items(&state, &ctx, claims.sub, &body.items, lang).await?,
     ))
 }
 
@@ -824,6 +847,7 @@ pub(super) async fn restore_operation(
     ctx: Authorized<SelfService>,
     Extension(claims): Extension<SessionClaims>,
     Path(operation_id): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<BinRestoreResult>, AppError> {
     let rows: Vec<(String, Uuid)> = sqlx::query_as(attome_db::tagged_sql!(
         "entity.recycle_bin",
@@ -843,7 +867,10 @@ pub(super) async fn restore_operation(
         .into_iter()
         .map(|(entity, id)| BinItem { entity, id })
         .collect();
-    Ok(Json(restore_items(&state, &ctx, claims.sub, &items).await?))
+    let lang = language(&headers);
+    Ok(Json(
+        restore_items(&state, &ctx, claims.sub, &items, lang).await?,
+    ))
 }
 
 #[derive(utoipa::OpenApi)]

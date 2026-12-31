@@ -1,7 +1,8 @@
 # Legal holds
 
 A legal hold keeps records from being deleted while a court case, an investigation or an audit runs. Nothing
-deletes, purges, archives or erases a held record, whoever asks for it. Compliance administrators place and end
+deletes, purges, archives or erases a held record, whoever asks for it; nor does it go along with another record that is
+deleted: that delete is refused (409 `legal_hold_below`). Compliance administrators place and end
 holds under **Administration > Compliance > Legal holds**; the routes are under `/api/v1/admin/legal-holds`.
 
 `POST /api/v1/admin/legal-holds` places one:
