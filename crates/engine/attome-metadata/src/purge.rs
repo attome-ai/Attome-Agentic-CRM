@@ -193,37 +193,38 @@ async fn propose_purge_actions_for_entity(
     cutoff: DateTime<Utc>,
     action_type: &str,
 ) -> Result<u32, AppError> {
-    let table = quote_ident(entity_logicalname);
+    let sql = format!(
+        r#"WITH batch AS (
+               SELECT id FROM {table}
+               WHERE is_active = false AND modified_at < $1
+                 AND ($2::uuid IS NULL OR id > $2)
+               ORDER BY id
+               LIMIT {PURGE_PROPOSAL_BATCH_SIZE}
+           ),
+           ins AS (
+               INSERT INTO audit_retention_action (action_type, target, status)
+               SELECT $3, $4 || ':' || id::text, 'proposed'
+               FROM batch
+               ON CONFLICT (action_type, target) WHERE status <> 'rejected' DO NOTHING
+               RETURNING 1
+           )
+           SELECT (SELECT count(*) FROM batch)::bigint AS batch_count,
+                  (SELECT id FROM batch ORDER BY id DESC LIMIT 1) AS max_id,
+                  (SELECT count(*) FROM ins)::bigint AS inserted_count"#,
+        table = quote_ident(entity_logicalname),
+    );
     let mut proposed = 0u32;
     let mut cursor: Option<Uuid> = None;
 
     loop {
-        let batch: PurgeBatchResult = sqlx::query_as(&format!(
-            r#"WITH batch AS (
-                   SELECT id FROM {table}
-                   WHERE is_active = false AND modified_at < $1
-                     AND ($2::uuid IS NULL OR id > $2)
-                   ORDER BY id
-                   LIMIT {PURGE_PROPOSAL_BATCH_SIZE}
-               ),
-               ins AS (
-                   INSERT INTO audit_retention_action (action_type, target, status)
-                   SELECT $3, $4 || ':' || id::text, 'proposed'
-                   FROM batch
-                   ON CONFLICT (action_type, target) WHERE status <> 'rejected' DO NOTHING
-                   RETURNING 1
-               )
-               SELECT (SELECT count(*) FROM batch)::bigint AS batch_count,
-                      (SELECT id FROM batch ORDER BY id DESC LIMIT 1) AS max_id,
-                      (SELECT count(*) FROM ins)::bigint AS inserted_count"#
-        ))
-        .bind(cutoff)
-        .bind(cursor)
-        .bind(action_type)
-        .bind(entity_logicalname)
-        .fetch_one(db)
-        .await
-        .map_err(AppError::internal)?;
+        let batch: PurgeBatchResult = sqlx::query_as(&sql)
+            .bind(cutoff)
+            .bind(cursor)
+            .bind(action_type)
+            .bind(entity_logicalname)
+            .fetch_one(db)
+            .await
+            .map_err(AppError::internal)?;
 
         proposed += batch.inserted_count as u32;
         if batch.batch_count == 0 {
@@ -362,9 +363,9 @@ pub async fn erase_record(
             "invalid identifier: entity={entity_logicalname}"
         )));
     }
-    let table = quote_ident(entity_logicalname);
     sqlx::query(&format!(
-        "UPDATE {table} SET is_active = false WHERE id = $1 AND is_active = true"
+        "UPDATE {} SET is_active = false WHERE id = $1 AND is_active = true",
+        quote_ident(entity_logicalname)
     ))
     .bind(record_id)
     .execute(&mut **tx)

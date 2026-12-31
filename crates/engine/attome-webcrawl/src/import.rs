@@ -662,6 +662,7 @@ pub(crate) struct PageCount {
     pub target_ref: Uuid,
     pub found: i64,
     pub imported: i64,
+    #[sqlx(default)]
     pub to_review: i64,
 }
 
@@ -673,25 +674,40 @@ pub(crate) async fn page_counts(
     if targets.is_empty() {
         return Ok(Vec::new());
     }
-    // Static fragments only: an attribute the deployment lacks counts none.
-    let waits = if item_fields(state).needs_review {
-        "k.needs_review"
-    } else {
-        "FALSE"
-    };
-    sqlx::query_as(&format!(
-        "SELECT p.target_ref, COUNT(*) AS found, COUNT(k.id) AS imported, \
-                COUNT(*) FILTER (WHERE {waits}) AS to_review \
+    let mut counts: Vec<PageCount> = sqlx::query_as(
+        "SELECT p.target_ref, COUNT(*) AS found, COUNT(k.id) AS imported \
            FROM webcrawl_page p \
            LEFT JOIN knowledge_data_item k ON k.id = p.imported_data_item_ref \
                                           AND k.is_active IS DISTINCT FROM false \
           WHERE p.target_ref = ANY($1) AND p.is_deleted = FALSE \
-          GROUP BY p.target_ref"
-    ))
+          GROUP BY p.target_ref",
+    )
     .bind(targets)
     .fetch_all(&state.base.db)
     .await
-    .map_err(AppError::internal)
+    .map_err(AppError::internal)?;
+    // No item waits where a deployment's items lack the field.
+    if !item_fields(state).needs_review {
+        return Ok(counts);
+    }
+    let waiting: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT p.target_ref, COUNT(*) \
+           FROM webcrawl_page p \
+           JOIN knowledge_data_item k ON k.id = p.imported_data_item_ref \
+                                     AND k.is_active IS DISTINCT FROM false \
+          WHERE p.target_ref = ANY($1) AND p.is_deleted = FALSE AND k.needs_review \
+          GROUP BY p.target_ref",
+    )
+    .bind(targets)
+    .fetch_all(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    for (target, to_review) in waiting {
+        if let Some(count) = counts.iter_mut().find(|count| count.target_ref == target) {
+            count.to_review = to_review;
+        }
+    }
+    Ok(counts)
 }
 
 /// K6-T4: after a completed crawl, brings changed imported items up to

@@ -426,6 +426,12 @@ async fn apply(
 
 type PendingChunk = (Uuid, Option<Vec<u8>>, String, Vec<String>, String);
 
+/// Which passages `c` get a vector: one of a document (bound as `$3`) only
+/// when its parent entity's search setting `document_embedding` is on.
+const WANTED: &str = "(c.source_entity <> $3 OR EXISTS ( \
+     SELECT 1 FROM search_entity_setting s \
+      WHERE s.entity_logicalname = c.entity_logicalname AND s.document_embedding))";
+
 /// Embeds up to `batch` chunks that lack a vector from `client`'s model,
 /// as the knowledge embedding pass does; the vectors written. A25-T6: a
 /// document's passages only when its parent entity's search setting
@@ -441,19 +447,15 @@ pub async fn embed_pending(
 ) -> Result<u64, AppError> {
     use crate::embedding_writer::{LOCALITY_LOCAL, embedding_text, vector_literal};
     let model = client.model_id();
-    let wanted = format!(
-        "{NOT_OF_TIMELINE} AND (c.source_entity <> $3 OR EXISTS ( \
-             SELECT 1 FROM search_entity_setting s \
-              WHERE s.entity_logicalname = c.entity_logicalname AND s.document_embedding))"
-    );
     let pending: Vec<PendingChunk> = sqlx::query_as(&format!(
         "SELECT c.id, c.content_hash, c.source_entity, c.heading_path, c.text_display \
            FROM record_chunk c \
            JOIN ((SELECT c.id FROM record_chunk c \
-                   WHERE c.embedding IS NULL AND {wanted} ORDER BY c.id LIMIT $2) \
+                   WHERE c.embedding IS NULL AND {NOT_OF_TIMELINE} AND {WANTED} \
+                   ORDER BY c.id LIMIT $2) \
                  UNION ALL \
                  (SELECT c.id FROM record_chunk c \
-                   WHERE c.embedding IS NOT NULL AND {wanted} \
+                   WHERE c.embedding IS NOT NULL AND {NOT_OF_TIMELINE} AND {WANTED} \
                      AND (c.embedding_model < $1 OR c.embedding_model > $1 \
                           OR c.embedding_model IS NULL) \
                    LIMIT $2)) pending ON pending.id = c.id \

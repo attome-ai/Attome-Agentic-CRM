@@ -17,7 +17,7 @@
 //! Connector definitions (S12) carry endpoints, not entity names, so their
 //! links are documented here by hand rather than written at publish.
 
-use attome_model::references::retire_links_sql;
+use attome_model::references::retire_links;
 use attome_types::AppError;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -235,12 +235,8 @@ pub async fn remove(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Remo
         return Err(AppError::NotFound);
     };
     super::lock(tx, &from_kind, from_ref).await?;
-    let removed: i64 = sqlx::query_scalar(&retire_links_sql("r.id = $1 AND r.confidence = 'hand'"))
-        .bind(id)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(AppError::internal)?;
-    if removed == 0 {
+    // Somebody else may have removed it in between.
+    if retire_links(tx, &[id]).await? == 0 {
         return Err(AppError::NotFound);
     }
     Ok(Removed {

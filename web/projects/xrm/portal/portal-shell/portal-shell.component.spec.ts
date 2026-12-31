@@ -54,7 +54,7 @@ function portal(state: { me?: () => unknown; accepted?: boolean; open?: object[]
     if (at === 'pages/about') return of({ ...HOME, name: 'about', doc: { ...HOME.doc, title_en: 'About us', root: { id: 'main', type: 'container', children: [
       { id: 'said', type: 'text', props: { text_en: 'Since 1998' } }, { id: 'cases', type: 'list', props: { title_en: 'Cases' }, binding: { entity: 'service_ticket' } },
     ] } } });
-    if (at === 'auth/oidc/providers') return of([]);
+    if (at === 'auth/oidc/providers') return of({ items: [], total: 0, page: 1, page_size: 1 });
     if (state.open) return refused(401, 'unauthorized');
     if (at === 'pages/portal-home') return of(HOME);
     if (at === 'pages/portal-case') return of(CASE_PAGE);
@@ -116,7 +116,9 @@ describe('signing in with a provider (D-588)', () => {
   function guest(answer: unknown = of({ user_id: 'u1' })) {
     const api = portal();
     const get = vi.fn((path: string, query?: Record<string, string>): unknown =>
-      path.endsWith('/auth/oidc/providers') ? of([{ key: 'entra', display_name: 'Microsoft' }]) : api.get(path, query));
+      path.endsWith('/auth/oidc/providers')
+        ? of({ items: [{ key: 'entra', display_name: 'Microsoft' }], total: 1, page: 1, page_size: 1 })
+        : api.get(path, query));
     return { get, post: vi.fn((_path: string, _body?: unknown): unknown => answer) };
   }
 

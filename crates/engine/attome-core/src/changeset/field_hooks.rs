@@ -316,16 +316,18 @@ impl FieldReferenceHook for LineageHook {
         field: &'a str,
     ) -> HookFuture<'a, HookOutcome> {
         Box::pin(async move {
-            let done = sqlx::query(
-                "DELETE FROM metadata_reference WHERE to_entity = $1 AND to_attribute = $2",
+            let links: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM metadata_reference \
+                 WHERE to_entity = $1 AND to_attribute = $2 FOR UPDATE",
             )
             .bind(entity)
             .bind(field)
-            .execute(&mut *conn)
+            .fetch_all(&mut *conn)
             .await
             .map_err(AppError::internal)?;
+            let gone = attome_model::references::retire_links(conn, &links).await?;
             Ok(HookOutcome {
-                touched: done.rows_affected(),
+                touched: u64::try_from(gone).unwrap_or(0),
                 ..HookOutcome::default()
             })
         })

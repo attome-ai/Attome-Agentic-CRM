@@ -649,6 +649,8 @@ pub async fn widen_seeded_lists(db: &DbPool) -> Result<u64, AppError> {
     Ok(written)
 }
 
+/// The text of a list's query: the id, then `columns`. Lists that are stored
+/// are found by it, so it stays as it is. Pure.
 fn list_sql(entity: &str, columns: &[String], live: bool) -> String {
     let columns: Vec<String> = std::iter::once("id".to_owned())
         .chain(columns.iter().map(|c| quote_ident(c)))
@@ -671,15 +673,10 @@ pub(super) fn seeded_view_sql(
     display_attribute: Option<&str>,
     is_active_view: bool,
 ) -> String {
-    let columns = match display_attribute {
-        Some(attr) => format!("id, {}", quote_ident(attr)),
-        None => "id".to_owned(),
-    };
-    format!(
-        "SELECT {} FROM {} WHERE is_active = {}",
-        columns,
-        quote_ident(entity_logicalname),
-        if is_active_view { "true" } else { "false" },
+    list_sql(
+        entity_logicalname,
+        display_attribute.map(str::to_owned).as_slice(),
+        is_active_view,
     )
 }
 

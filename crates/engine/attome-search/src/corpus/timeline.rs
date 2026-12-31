@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 use attome_core::sql_ident::quote_ident;
 use attome_core::{AttrInfo, EntityMeta, EntityMetaRegistry};
 use attome_types::AppError;
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::knowledge::{ArticleChunk, split_body};
@@ -187,6 +187,16 @@ fn passages(heading: &str, text: &str) -> Vec<ArticleChunk> {
         .collect()
 }
 
+/// An item as it is stored: its id, its organization, the entity and the id of
+/// the record it is about, and the fields asked for, in the order asked.
+type StoredItem = (
+    Uuid,
+    Option<Uuid>,
+    Option<String>,
+    Option<String>,
+    Vec<Option<String>>,
+);
+
 /// Reads the items `ids` of one kind. Not among them are those that are gone,
 /// that are about nothing, or that say nothing.
 pub async fn read(
@@ -201,50 +211,48 @@ pub async fn read(
     prose.heading = prose.heading.filter(|a| searched(a));
     prose.text.retain(|a| searched(a));
 
-    let columns: Vec<String> = prose
-        .fields()
-        .map(|a| {
-            let name = quote_ident(&a.logicalname);
-            format!("{name}::text AS {name}")
-        })
-        .collect();
-    if columns.is_empty() || ids.is_empty() {
+    let names: Vec<&str> = prose.fields().map(|a| a.logicalname.as_str()).collect();
+    if names.is_empty() || ids.is_empty() {
         return Ok(Vec::new());
     }
+    // They are text columns, so `->>` gives what is stored. `t.*` is the whole
+    // record, also where a field of it is called `t`.
     let sql = format!(
-        "SELECT id, organization_ref, entity_name::text AS entity_name, \
-                record_id::text AS record_id, {} \
-           FROM {} WHERE id = ANY($1) AND is_active = true",
-        columns.join(", "),
+        "SELECT t.id, t.organization_ref, t.entity_name::text, t.record_id::text, \
+                ARRAY(SELECT r.stored ->> f.name \
+                        FROM unnest($2::text[]) WITH ORDINALITY AS f(name, nth) \
+                       ORDER BY f.nth) \
+           FROM {} t CROSS JOIN LATERAL to_jsonb(t.*) AS r(stored) \
+          WHERE t.id = ANY($1) AND t.is_active = true",
         quote_ident(kind)
     );
-    let rows = sqlx::query(&sql)
+    let rows: Vec<StoredItem> = sqlx::query_as(&sql)
         .bind(ids)
+        .bind(&names)
         .fetch_all(db)
         .await
         .map_err(AppError::internal)?;
 
-    let text_of = |row: &sqlx::postgres::PgRow, column: &str| -> Option<String> {
-        row.try_get::<Option<String>, _>(column)
-            .ok()
-            .flatten()
-            .filter(|v| !v.trim().is_empty())
-    };
+    let said = |text: &String| !text.trim().is_empty();
     Ok(rows
-        .iter()
-        .filter_map(|row| {
-            let about = (
-                text_of(row, "entity_name")?,
-                Uuid::parse_str(text_of(row, "record_id")?.trim()).ok()?,
-            );
-            let read = |a: &AttrInfo| text_of(row, &a.logicalname).map(|raw| readable(a, raw));
-            let heading = prose.heading.and_then(read).unwrap_or_default();
-            let text: Vec<String> = prose.text.iter().filter_map(|a| read(a)).collect();
+        .into_iter()
+        .filter_map(|(id, organization, entity, record, values)| {
+            let about = (entity.filter(said)?, Uuid::parse_str(record?.trim()).ok()?);
+            let mut texts = prose
+                .fields()
+                .zip(values)
+                .map(|(a, raw)| raw.filter(said).map(|raw| readable(a, raw)));
+            // The heading, if there is one, is the first of the fields.
+            let heading = prose
+                .heading
+                .and_then(|_| texts.next().flatten())
+                .unwrap_or_default();
+            let text: Vec<String> = texts.flatten().collect();
             let passages = passages(&heading, &text.join("\n\n"));
             Some(Item {
-                id: row.try_get("id").ok()?,
+                id,
                 about,
-                organization: row.try_get("organization_ref").ok().flatten(),
+                organization,
                 passages,
             })
             .filter(|item| !item.passages.is_empty())

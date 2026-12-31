@@ -14,10 +14,12 @@
 //! block saving a draft (the target may be created next); publishing refuses
 //! it (Y1-T5).
 
+use attome_db::ident::quote_ident;
 use attome_db::{DbPool, Tx};
 use attome_types::{AppError, OnePageQuery, PaginatedResponse};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::KindRegistry;
@@ -57,30 +59,36 @@ pub struct Link {
     pub confidence: &'static str,
 }
 
-/// The statement that takes away the links (`metadata_reference r`) that match
-/// `condition` and says how many there were. Each stays in
-/// `lineage_edge_history` with the time it was replaced, so the graph can still
-/// be read as it stood on an earlier day; one that was made in this very
-/// transaction never stood on any. `condition` is written in code, never input.
-pub fn retire_links_sql(condition: &str) -> String {
+/// Takes away the links with these ids and answers how many there were. Each
+/// stays in `lineage_edge_history` with the time it was replaced, so the graph
+/// can still be read as it stood on an earlier day; one that was made in this
+/// very transaction never stood on any.
+pub async fn retire_links(conn: &mut PgConnection, ids: &[Uuid]) -> Result<i64, AppError> {
     const COLUMNS: &str = "from_kind, from_ref, from_label, to_kind, to_ref, to_entity, \
          to_attribute, edge_kind, confidence";
-    format!(
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    sqlx::query_scalar(&format!(
         "WITH gone AS ( \
-             DELETE FROM metadata_reference r WHERE {condition} RETURNING {COLUMNS}, created_at \
+             DELETE FROM metadata_reference WHERE id = ANY($1) RETURNING {COLUMNS}, created_at \
          ), kept AS ( \
              INSERT INTO lineage_edge_history ({COLUMNS}, written_at, replaced_at) \
              SELECT {COLUMNS}, created_at, now() FROM gone WHERE created_at < now() \
          ) \
          SELECT count(*) FROM gone"
-    )
+    ))
+    .bind(ids)
+    .fetch_one(conn)
+    .await
+    .map_err(AppError::internal)
 }
 
 /// Makes `links` what `(from_kind, from_ref)` uses, in the save's own
 /// transaction: every definition's links are written here.
 ///
 /// A link that stays keeps the day it was made. One that is gone, or is used
-/// differently now, goes to the history ([`retire_links_sql`]). A link a
+/// differently now, goes to the history ([`retire_links`]). A link a
 /// person documented by hand is not the definition's to take away: it stays.
 pub async fn record_links(
     tx: &mut Tx<'_>,
@@ -101,23 +109,27 @@ pub async fn record_links(
     let confidences: Vec<String> = links.iter().map(|l| l.confidence.to_owned()).collect();
     let to_kinds: Vec<String> = links.iter().map(|l| l.to_kind.to_owned()).collect();
     let to_refs: Vec<Option<Uuid>> = links.iter().map(|l| l.to_ref).collect();
-    let _: i64 = sqlx::query_scalar(&retire_links_sql(
-        "r.from_kind = $1 AND r.from_ref = $2 AND r.confidence <> 'hand' \
-         AND NOT EXISTS ( \
-             SELECT 1 FROM unnest($3::text[], $4::text[], $5::text[], $6::text[]) \
-                      AS n(to_entity, to_attribute, edge_kind, confidence) \
-              WHERE n.to_entity = r.to_entity AND n.to_attribute = r.to_attribute \
-                AND n.edge_kind = r.edge_kind AND n.confidence = r.confidence)",
-    ))
+    // Locked until they go: the rename of a field writes to these rows too.
+    let gone: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT r.id FROM metadata_reference r \
+          WHERE r.from_kind = $1 AND r.from_ref = $2 AND r.confidence <> 'hand' \
+            AND NOT EXISTS ( \
+                SELECT 1 FROM unnest($3::text[], $4::text[], $5::text[], $6::text[]) \
+                         AS n(to_entity, to_attribute, edge_kind, confidence) \
+                 WHERE n.to_entity = r.to_entity AND n.to_attribute = r.to_attribute \
+                   AND n.edge_kind = r.edge_kind AND n.confidence = r.confidence) \
+            FOR UPDATE",
+    )
     .bind(from_kind)
     .bind(from_ref)
     .bind(&entities)
     .bind(&attributes)
     .bind(&edge_kinds)
     .bind(&confidences)
-    .fetch_one(&mut **tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(AppError::internal)?;
+    retire_links(tx, &gone).await?;
     sqlx::query(
         "INSERT INTO metadata_reference \
              (from_kind, from_ref, from_label, to_entity, to_attribute, edge_kind, confidence, \
@@ -190,7 +202,8 @@ pub async fn missing_targets(
             Some(kind) => match kind.adapter_table() {
                 // A code-literal table name the kind declares, never input.
                 Some(table) => sqlx::query_scalar(&format!(
-                    "SELECT EXISTS (SELECT 1 FROM {table} WHERE id = $1)"
+                    "SELECT EXISTS (SELECT 1 FROM {table} WHERE id = $1)",
+                    table = quote_ident(table)
                 ))
                 .bind(target.id.0)
                 .fetch_one(&mut **tx)

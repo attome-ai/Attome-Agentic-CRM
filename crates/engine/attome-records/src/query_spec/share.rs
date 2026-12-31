@@ -146,6 +146,12 @@ const SHARE_MATCH_1_2: &str = "((s.principal_type = 0 AND s.principal_id = ANY($
 /// A stored query that is not deactivated.
 const LIVE_QUERY: &str = "(q.is_active IS NULL OR q.is_active = true)";
 
+/// That the caller can run query `q`: it is shared with them through `s`, or
+/// they are an administrator (bound as `$3`) and it has a QuerySpec and was
+/// made on this deployment.
+const REACHABLE_3: &str = "(s.query_id IS NOT NULL \
+     OR ($3 AND q.query_spec IS NOT NULL AND q.owner_layer IN ('project', 'customer')))";
+
 /// The most `ctx` may do with stored query `query_id` through a share of one
 /// of its roles or teams; `None` when no share reaches it.
 pub async fn access_for(
@@ -399,19 +405,12 @@ pub(crate) async fn list_shared_queries(
 ) -> Result<Json<PaginatedResponse<SharedQuery>>, AppError> {
     let window = query.window();
     let (roles, teams) = principals(&ctx);
-    // `$3` is whether the caller is an administrator.
-    let reachable = format!(
-        "FROM sql_query q LEFT JOIN sql_query_share s \
-           ON s.query_id = q.id AND {SHARE_MATCH_1_2} \
-          WHERE {LIVE_QUERY} \
-            AND (s.query_id IS NOT NULL \
-                 OR ($3 AND q.query_spec IS NOT NULL \
-                     AND q.owner_layer IN ('project', 'customer')))"
-    );
     let rows: Vec<SharedRow> = sqlx::query_as(&format!(
         "SELECT q.id, q.record_no, q.parameters, q.query_spec, \
                 $3 OR COALESCE(bool_or(s.access = 'edit'), false) AS can_edit \
-           {reachable} \
+           FROM sql_query q \
+           LEFT JOIN sql_query_share s ON s.query_id = q.id AND {SHARE_MATCH_1_2} \
+          WHERE {LIVE_QUERY} AND {REACHABLE_3} \
           GROUP BY q.id, q.record_no, q.parameters, q.query_spec \
           ORDER BY q.record_no NULLS LAST, q.id \
           LIMIT $4 OFFSET $5"
@@ -424,13 +423,18 @@ pub(crate) async fn list_shared_queries(
     .fetch_all(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(DISTINCT q.id) {reachable}"))
-        .bind(&roles)
-        .bind(&teams)
-        .bind(ctx.is_admin)
-        .fetch_one(&state.base.db)
-        .await
-        .map_err(AppError::internal)?;
+    let total: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(DISTINCT q.id) \
+           FROM sql_query q \
+           LEFT JOIN sql_query_share s ON s.query_id = q.id AND {SHARE_MATCH_1_2} \
+          WHERE {LIVE_QUERY} AND {REACHABLE_3}"
+    ))
+    .bind(&roles)
+    .bind(&teams)
+    .bind(ctx.is_admin)
+    .fetch_one(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
 
     let items = rows
         .into_iter()

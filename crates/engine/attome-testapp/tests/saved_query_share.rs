@@ -223,6 +223,9 @@ fn shared_query_runs_with_params_for_shared_users() {
         assert_eq!(mine[0]["parameters"][0]["name"], "level", "{listed}");
         // A page needs the spec to say what the report is about.
         assert_eq!(mine[0]["query_spec"]["entity"], entity, "{listed}");
+        // They all fit on one page, so the total is how many are listed.
+        let on_page = listed["items"].as_array().unwrap().len();
+        assert_eq!(listed["total"], on_page, "{listed}");
         // regression: an administrator found a saved report nowhere, because
         // nobody had shared it with them.
         let (status, listed) = app

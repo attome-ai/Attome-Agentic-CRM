@@ -12,7 +12,7 @@ const refused = (status: number, error: string, message = error) => throwError((
 
 async function open(url: string, answers: Partial<Record<string, (body: Record<string, string>) => unknown>> = {}) {
   const post = vi.fn((path: string, body: Record<string, string>): unknown => answers[path.replace('/acme/api/v1/', '')]?.(body) ?? of({}));
-  const get = vi.fn((path: string): unknown => of(path.endsWith('/providers') ? [] : null));
+  const get = vi.fn((path: string): unknown => of(path.endsWith('/providers') ? { items: [], total: 0, page: 1, page_size: 1 } : null));
   TestBed.configureTestingModule({
     providers: [...pageProviders({ get, post }), provideRouter([{ path: 'p', children: PORTAL_SITE_ROUTES }], withComponentInputBinding())],
   });

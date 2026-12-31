@@ -15,7 +15,7 @@
 use attome_audit::security::{MandatoryCategory, x_audit};
 use attome_audit::{AuditCategory, AuditOperation, AuditOutcome};
 use attome_core::EngineState;
-use attome_types::{AppError, ErrorResponse};
+use attome_types::{AppError, ErrorResponse, PaginatedResponse};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -30,7 +30,7 @@ use uuid::Uuid;
 use super::{
     PortalSessionInfo, check_same_origin, cookie, event, mint, portal_base_url,
     portal_browse_budget, portal_budget, portal_for, secure_cookies, session_cookies, set_cookie,
-    write,
+    whole_list, write,
 };
 use crate::auth::{self, LoginOutcome};
 use crate::oidc::{self, PendingKind, Resolution};
@@ -131,31 +131,30 @@ pub struct PortalProvider {
     tag = "auth",
     params(("keyword" = String, Path, description = "Web portal keyword")),
     responses(
-        (status = 200, description = "Success", body = Vec<PortalProvider>),
+        (status = 200, description = "Success", body = PaginatedResponse<PortalProvider>),
         (status = 404, description = "No such portal", body = ErrorResponse),
     ),
 )]
 async fn providers(
     State(state): State<EngineState>,
     Path(keyword): Path<String>,
-) -> Result<Json<Vec<PortalProvider>>, AppError> {
+) -> Result<Json<PaginatedResponse<PortalProvider>>, AppError> {
     let portal = portal_for(&state, &keyword).await?;
     portal_browse_budget(&state, &portal).await?;
     let mut conn = state.base.db.acquire().await.map_err(AppError::internal)?;
     let policy = policy::load(&mut conn, portal.id).await?;
     let configured = &state.base.config.portal.oidc_providers;
-    Ok(Json(
-        policy
-            .oidc_providers
-            .iter()
-            .filter_map(|key| {
-                configured.get(key).map(|provider| PortalProvider {
-                    key: key.clone(),
-                    display_name: provider.display_name.clone(),
-                })
+    let items: Vec<PortalProvider> = policy
+        .oidc_providers
+        .iter()
+        .filter_map(|key| {
+            configured.get(key).map(|provider| PortalProvider {
+                key: key.clone(),
+                display_name: provider.display_name.clone(),
             })
-            .collect(),
-    ))
+        })
+        .collect();
+    Ok(Json(whole_list(items, None)))
 }
 
 /// Start signing in with an identity provider

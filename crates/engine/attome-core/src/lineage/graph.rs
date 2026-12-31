@@ -262,24 +262,23 @@ const INTO_DATA: &str = "l.to_kind = 'entity' AND EXISTS ( \
         AND (n.attribute = '' OR n.attribute = l.to_attribute \
              OR (l.to_attribute = '' AND NOT l.by_id)))";
 
+/// The links `statement` chooses. It reads the moment as `$1` and `nodes` as
+/// `$2` to `$4` ([`bound`]).
 async fn read_links(
     conn: &mut PgConnection,
-    condition: &str,
+    statement: &str,
     nodes: &[NodeRef],
     at: Option<DateTime<Utc>>,
 ) -> Result<Vec<LinkRow>, AppError> {
     let (keys, entities, attributes) = bound(nodes);
-    sqlx::query_as(&format!(
-        "SELECT {LINK_COLUMNS} FROM {LINKS} l WHERE {HELD} AND ({condition}) \
-          ORDER BY l.from_kind, l.from_ref, l.to_entity, l.to_attribute LIMIT {MAX_LINK_ROWS}"
-    ))
-    .bind(at)
-    .bind(keys)
-    .bind(entities)
-    .bind(attributes)
-    .fetch_all(conn)
-    .await
-    .map_err(AppError::internal)
+    sqlx::query_as(statement)
+        .bind(at)
+        .bind(keys)
+        .bind(entities)
+        .bind(attributes)
+        .fetch_all(conn)
+        .await
+        .map_err(AppError::internal)
 }
 
 /// The links into `nodes`.
@@ -288,13 +287,12 @@ async fn into(
     nodes: &[NodeRef],
     at: Option<DateTime<Utc>>,
 ) -> Result<Vec<LinkRow>, AppError> {
-    read_links(
-        conn,
-        &format!("l.to_entity = ANY($2) OR ({INTO_DATA})"),
-        nodes,
-        at,
-    )
-    .await
+    let statement = format!(
+        "SELECT {LINK_COLUMNS} FROM {LINKS} l \
+          WHERE {HELD} AND (l.to_entity = ANY($2) OR ({INTO_DATA})) \
+          ORDER BY l.from_kind, l.from_ref, l.to_entity, l.to_attribute LIMIT {MAX_LINK_ROWS}"
+    );
+    read_links(conn, &statement, nodes, at).await
 }
 
 /// The links upstream of `nodes`: what its definitions use, and what writes or
@@ -304,16 +302,13 @@ async fn upstream(
     nodes: &[NodeRef],
     at: Option<DateTime<Utc>>,
 ) -> Result<Vec<LinkRow>, AppError> {
-    read_links(
-        conn,
-        &format!(
-            "l.from_kind || ':' || l.from_ref::text = ANY($2) \
-             OR (l.edge_kind IN ('writes', 'derives') AND {INTO_DATA})"
-        ),
-        nodes,
-        at,
-    )
-    .await
+    let statement = format!(
+        "SELECT {LINK_COLUMNS} FROM {LINKS} l \
+          WHERE {HELD} AND (l.from_kind || ':' || l.from_ref::text = ANY($2) \
+                OR (l.edge_kind IN ('writes', 'derives') AND {INTO_DATA})) \
+          ORDER BY l.from_kind, l.from_ref, l.to_entity, l.to_attribute LIMIT {MAX_LINK_ROWS}"
+    );
+    read_links(conn, &statement, nodes, at).await
 }
 
 /// The graph records a dashboard's links by its widgets: a walk from the

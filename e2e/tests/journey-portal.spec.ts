@@ -50,6 +50,8 @@ function portalApi(state: Portal) {
     }
     // A guest sees the pages for everybody; this portal has none, so it asks to sign in.
     if (!state.signedIn && path === '/pages') return { body: { items: [], total: 0, page: 1, page_size: 50 } };
+    // Its sign-in page also asks which providers there are; here there is only the password.
+    if (!state.signedIn && path === '/auth/oidc/providers') return { body: { items: [], total: 0, page: 1, page_size: 1 } };
     if (!state.signedIn) return unauthorized;
     switch (`${call.method} ${path}`) {
       case 'GET /me':

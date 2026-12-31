@@ -33,7 +33,7 @@ use attome::auth;
 use attome_api::EngineSystem;
 use attome_audit::security::SecurityAuditor;
 use attome_auth::session::TokenType;
-use attome_config::{AppConfig, KeyRing};
+use attome_config::{AppConfig, KeyRing, OidcProviderConfig};
 use attome_core::EngineState;
 use attome_portal::provision::{self, MfaPolicy, NewPortal, NewPortalUser, PortalType};
 use attome_server::AppState;
@@ -1629,6 +1629,8 @@ async fn the_login_email_is_unique_per_portal_in_the_database() {
 // ── Phase 11: accounts (D-588 items 2-3, G-11) ──────────────────────────────
 
 async fn set_policy(fx: &Fx, p: &Portal, policy: attome_portal::policy::AuthPolicy) {
+    let portals = &fx.base.config.portal;
+    let configured: Vec<String> = portals.oidc_providers.keys().cloned().collect();
     let mut tx = fx.base.db.begin().await.unwrap();
     let current = attome_portal::policy::load(&mut tx, p.id).await.unwrap();
     attome_portal::policy::save(
@@ -1638,7 +1640,7 @@ async fn set_policy(fx: &Fx, p: &Portal, policy: attome_portal::policy::AuthPoli
             row_version: current.row_version,
             ..policy
         },
-        &[],
+        &configured,
         &[],
     )
     .await
@@ -1988,11 +1990,32 @@ async fn users_manage_their_own_sessions_and_request_erasure() {
     );
 }
 
-/// The sign-in page learns which providers it can offer; a portal that has
-/// none answers an empty list, and an unknown portal nothing at all.
+/// The sign-in page learns which providers it can offer, by key and name and
+/// in the portal's order; a portal that has none answers an empty list, and an
+/// unknown portal nothing at all.
 #[tokio::test]
 async fn the_sign_in_page_reads_its_portals_providers() {
-    let fx = skip_if_no_db!(fixture().await);
+    let fx = skip_if_no_db!(
+        fixture_with(|c| {
+            for (key, name) in [("entra", "Microsoft"), ("okta", "Okta")] {
+                c.portal.oidc_providers.insert(
+                    key.into(),
+                    OidcProviderConfig {
+                        display_name: name.into(),
+                        issuer: "https://idp.test".into(),
+                        client_id: "portal-client".into(),
+                        client_secret: "mock-client-secret".into(),
+                        scopes: vec!["openid".into(), "email".into()],
+                        email_claim: "email".into(),
+                        require_email_verified_claim: true,
+                        mfa_acr_values: Vec::new(),
+                        trust_idp_mfa: true,
+                    },
+                );
+            }
+        })
+        .await
+    );
     let p = portal(&fx, PortalType::Authenticated, MfaPolicy::Optional).await;
     let ask = |keyword: &str| {
         portal_req(
@@ -2002,9 +2025,34 @@ async fn the_sign_in_page_reads_its_portals_providers() {
             None,
         )
     };
-    let (status, _, text) = send(&fx, ask(&p.keyword)).await;
-    assert_eq!(status, StatusCode::OK, "{text}");
-    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), json!([]));
+    let offered = || async {
+        let (status, _, text) = send(&fx, ask(&p.keyword)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+    assert_eq!(
+        offered().await,
+        json!({"items": [], "total": 0, "page": 1, "page_size": 1})
+    );
+    set_policy(
+        &fx,
+        &p,
+        attome_portal::policy::AuthPolicy {
+            oidc_providers: vec!["okta".into(), "entra".into()],
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        offered().await,
+        json!({
+            "items": [
+                {"key": "okta", "display_name": "Okta"},
+                {"key": "entra", "display_name": "Microsoft"}
+            ],
+            "total": 2, "page": 1, "page_size": 2
+        })
+    );
     assert_eq!(
         send(&fx, ask("no-such-portal")).await.0,
         StatusCode::NOT_FOUND

@@ -192,7 +192,7 @@ export class PortalSiteService {
   }
 
   providers(keyword: string): Observable<PortalProvider[]> {
-    return this.sdk.get<PortalProvider[]>(this.at(keyword, 'auth/oidc/providers'));
+    return this.sdk.get<Page<PortalProvider>>(this.at(keyword, 'auth/oidc/providers')).pipe(map(p => p.items));
   }
 
   /** Where the browser goes to sign in with a provider. */

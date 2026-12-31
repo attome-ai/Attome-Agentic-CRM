@@ -163,6 +163,13 @@ fn reviewed_item_becomes_needs_review() {
         );
         assert_eq!(version, Some(1.0));
         assert_eq!(needs_review, Some(true));
+        let site = attome_webcrawl::admin::target(&app.state, &admin, target)
+            .await
+            .unwrap();
+        assert_eq!(
+            (site.pages_found, site.pages_imported, site.to_review),
+            (1, 1, 1)
+        );
 
         // The reviewer imports the page again: the new text replaces it.
         let result =
@@ -174,6 +181,10 @@ fn reviewed_item_becomes_needs_review() {
         assert_eq!(text.as_deref(), Some("Terms v2"));
         assert_eq!(version, Some(2.0));
         assert_eq!(needs_review, Some(false));
+        let site = attome_webcrawl::admin::target(&app.state, &admin, target)
+            .await
+            .unwrap();
+        assert_eq!((site.pages_imported, site.to_review), (1, 0));
     });
 }
 

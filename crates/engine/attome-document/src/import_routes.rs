@@ -242,6 +242,14 @@ pub struct ImportPolicyView {
 const JOB_COLUMNS: &str = "id, entity_logicalname, file_name, status, counts, mapping, match_mode, \
      match_columns, all_or_nothing, triggers_on, created_by, created_at, finished_at, row_version";
 
+/// The imports [`list_all_imports`] answers: those the user `$1` started, or
+/// everybody's, for the record type `$2`, or for every one. What a move from
+/// another system brings in is listed with that move.
+const LISTED_JOBS: &str = "FROM import_job \
+     WHERE ($1::uuid IS NULL OR created_by = $1) \
+       AND ($2::text IS NULL OR entity_logicalname = $2) \
+       AND COALESCE(counts->>'source', '') <> 'migration'";
+
 /// The entity's name as the registry spells it, after the caller's create
 /// right and the policy's role list.
 pub(crate) async fn admitted(
@@ -628,12 +636,8 @@ pub(crate) async fn list_all_imports(
         DEFAULT_PAGE_SIZE,
     );
     let mine = (!ctx.is_admin).then_some(ctx.user_id);
-    let listed = "FROM import_job \
-          WHERE ($1::uuid IS NULL OR created_by = $1) \
-            AND ($2::text IS NULL OR entity_logicalname = $2) \
-            AND COALESCE(counts->>'source', '') <> 'migration'";
     let items: Vec<ImportJobView> = sqlx::query_as(&format!(
-        "SELECT {JOB_COLUMNS} {listed} ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4"
+        "SELECT {JOB_COLUMNS} {LISTED_JOBS} ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4"
     ))
     .bind(mine)
     .bind(&query.entity)
@@ -642,7 +646,7 @@ pub(crate) async fn list_all_imports(
     .fetch_all(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) {listed}"))
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) {LISTED_JOBS}"))
         .bind(mine)
         .bind(&query.entity)
         .fetch_one(&state.base.db)

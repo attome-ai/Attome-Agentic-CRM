@@ -673,6 +673,17 @@ fn manual_link_is_marked_hand_and_audited() {
             .await
             .unwrap();
         assert_eq!(left, 0);
+        // The graph of an earlier day still has it.
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM lineage_edge_history h \
+               JOIN lineage_system s ON s.id = h.from_ref \
+              WHERE h.from_kind = 'system' AND h.confidence = 'hand' AND s.name = $1",
+        )
+        .bind(&name)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(kept, 1);
         drain_audit(&db).await;
         let removed: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM audit_header \

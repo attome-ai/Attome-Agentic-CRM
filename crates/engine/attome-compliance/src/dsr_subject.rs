@@ -18,6 +18,7 @@ use attome_core::{AttrInfo, DataClassification, EngineState, FieldType, Sensitiv
 use attome_records::attr_crypto;
 use attome_types::AppError;
 use serde::Serialize;
+use sqlx::{Postgres, QueryBuilder};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -281,7 +282,7 @@ async fn scope_records(
     rows: Rows,
 ) -> Result<Vec<Uuid>, AppError> {
     let (entity, field) = (scope.entity(), scope.match_attribute());
-    let (condition, values) = {
+    let (expression, values, live) = {
         let registry = state.entities.load();
         let meta = registry
             .get(entity)
@@ -302,17 +303,20 @@ async fn scope_records(
                         "{field} of {entity} is encrypted so that it cannot be searched"
                     ))
                 })?;
-        let live = rows.condition("t", meta.is_append_only);
-        (format!("{expression} = ANY($1::text[]){live}"), values)
+        (expression, values, rows.condition("t", meta.is_append_only))
     };
-    sqlx::query_scalar(&format!(
-        "SELECT t.id FROM {} t WHERE {condition}",
-        quote_ident(entity)
-    ))
-    .bind(&values)
-    .fetch_all(&state.base.db)
-    .await
-    .map_err(AppError::internal)
+    let mut query: QueryBuilder<Postgres> =
+        QueryBuilder::new(format!("SELECT t.id FROM {} t WHERE ", quote_ident(entity)));
+    query.push(expression);
+    query.push(" = ANY(");
+    query.push_bind(values);
+    query.push("::text[])");
+    query.push(live);
+    query
+        .build_query_scalar()
+        .fetch_all(&state.base.db)
+        .await
+        .map_err(AppError::internal)
 }
 
 /// The records of all scopes, by entity. Two fields of one record may both

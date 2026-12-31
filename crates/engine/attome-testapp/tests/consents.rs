@@ -327,6 +327,60 @@ fn what_staff_write_down_counts_at_once_from_the_day_it_was_said() {
 
 // feature: E27
 #[test]
+fn a_person_is_known_by_an_address_else_a_number_else_the_record() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        app.install_packs(&["crm"]).await;
+        let (_, purpose) = purpose(&app).await;
+        // The address and the two numbers a contact holds, and what is taken.
+        let cases = [
+            (
+                Some(" s@example.com "),
+                Some("0501"),
+                Some("0112"),
+                Some("s@example.com"),
+            ),
+            (Some("  "), Some("0501"), Some("0112"), Some("0501")),
+            (None, Some(""), Some("0112"), Some("0112")),
+            (None, None, Some(" "), None),
+        ];
+        for (email, mobile_phone, phone, taken) in cases {
+            let (person, _) = contact(&app, None).await;
+            sqlx::query(
+                "UPDATE contact SET email = $2, mobile_phone = $3, phone = $4 WHERE id = $1",
+            )
+            .bind(person)
+            .bind(email)
+            .bind(mobile_phone)
+            .bind(phone)
+            .execute(app.db())
+            .await
+            .unwrap();
+            let body = json!({
+                "purpose_key": purpose, "regarding_entity": "contact", "regarding_id": person,
+            });
+            let (code, answer) = app
+                .request(Method::POST, "/api/v1/consents/grant", Some(body))
+                .await;
+            assert_eq!(code, StatusCode::CREATED, "{answer}");
+            let kept: String =
+                sqlx::query_scalar("SELECT subject_reference FROM audit_consent WHERE id = $1")
+                    .bind(answer["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+                    .fetch_one(app.db())
+                    .await
+                    .unwrap();
+            assert_eq!(
+                kept,
+                taken.map_or_else(|| person.to_string(), str::to_owned)
+            );
+        }
+    });
+}
+
+// feature: E27
+#[test]
 fn an_opt_out_of_the_company_is_shown_on_its_people() {
     attome_testkit::run_shared(async {
         let Some(app) = TestApp::start().await else {

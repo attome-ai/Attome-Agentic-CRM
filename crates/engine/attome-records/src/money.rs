@@ -161,7 +161,8 @@ async fn line_currency(
 }
 
 /// Moves a document's lines to the currency it was given: the same numbers,
-/// rounded to what that currency has.
+/// rounded to what that currency has. A line counts as changed once, however
+/// many amounts of it move.
 async fn move_lines(
     conn: &mut PgConnection,
     state: &EngineState,
@@ -184,31 +185,39 @@ async fn move_lines(
     if fields.is_empty() {
         return Ok(());
     }
-    let mut sets = Vec::with_capacity(fields.len());
-    let mut stale = Vec::with_capacity(fields.len());
+    let places = i32::try_from(places).unwrap_or(2);
+    let mut moved: BTreeSet<Uuid> = BTreeSet::new();
     for (amount, companion) in &fields {
-        let (amount, companion) = (quote_ident(amount), quote_ident(companion));
-        sets.push(format!(
-            "{amount} = round({amount}, $3), \
-             {companion} = CASE WHEN {amount} IS NULL THEN {companion} ELSE $2 END"
-        ));
-        stale.push(format!(
-            "({amount} IS NOT NULL AND {companion} IS DISTINCT FROM $2)"
-        ));
+        let sql = format!(
+            "UPDATE {line} SET {amount} = round({amount}, $3), {companion} = $2 \
+              WHERE {link} = $1 AND is_active IS NOT FALSE \
+                AND {amount} IS NOT NULL AND {companion} IS DISTINCT FROM $2 \
+              RETURNING id",
+            line = quote_ident(&line),
+            amount = quote_ident(amount),
+            companion = quote_ident(companion),
+            link = quote_ident(&link),
+        );
+        let ids: Vec<Uuid> = sqlx::query_scalar(&attome_db::tag_dynamic("records.money", &sql))
+            .bind(document)
+            .bind(code)
+            .bind(places)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(AppError::internal)?;
+        moved.extend(ids);
     }
+    if moved.is_empty() {
+        return Ok(());
+    }
+    let moved: Vec<Uuid> = moved.into_iter().collect();
     let sql = format!(
-        "UPDATE {} SET {}, row_version = row_version + 1, modified_at = now() \
-          WHERE {} = $1 AND is_active IS NOT FALSE AND ({}) RETURNING id",
-        quote_ident(&line),
-        sets.join(", "),
-        quote_ident(&link),
-        stale.join(" OR ")
+        "UPDATE {} SET row_version = row_version + 1, modified_at = now() WHERE id = ANY($1)",
+        quote_ident(&line)
     );
-    let moved: Vec<Uuid> = sqlx::query_scalar(&attome_db::tag_dynamic("records.money", &sql))
-        .bind(document)
-        .bind(code)
-        .bind(i32::try_from(places).unwrap_or(2))
-        .fetch_all(&mut *conn)
+    sqlx::query(&attome_db::tag_dynamic("records.money", &sql))
+        .bind(&moved)
+        .execute(&mut *conn)
         .await
         .map_err(AppError::internal)?;
     attome_core::change_feed::emit_many(conn, &line, &moved, attome_core::ChangeOperation::Update)
@@ -225,23 +234,21 @@ async fn stored_amounts(
     if fields.is_empty() {
         return Ok(Vec::new());
     }
-    let columns: Vec<String> = fields.iter().map(|(a, _)| quote_ident(a)).collect();
-    let row: Option<Value> = sqlx::query_scalar(&format!(
-        "SELECT to_jsonb(t) FROM (SELECT {} FROM {} WHERE id = $1) t",
-        columns.join(", "),
+    let names: Vec<&str> = fields.iter().map(|(amount, _)| amount.as_str()).collect();
+    // `t.*` is the whole record, also where a field of it is called `t`.
+    let present: Vec<String> = sqlx::query_scalar(&format!(
+        "SELECT f.name FROM {} t CROSS JOIN unnest($2::text[]) AS f(name) \
+          WHERE t.id = $1 AND to_jsonb(t.*) ->> f.name IS NOT NULL",
         quote_ident(entity)
     ))
     .bind(record)
-    .fetch_optional(conn)
+    .bind(&names)
+    .fetch_all(conn)
     .await
     .map_err(AppError::internal)?;
     Ok(fields
         .iter()
-        .filter(|(amount, _)| {
-            row.as_ref()
-                .and_then(|r| r.get(amount))
-                .is_some_and(|v| !v.is_null())
-        })
+        .filter(|(amount, _)| present.contains(amount))
         .cloned()
         .collect())
 }

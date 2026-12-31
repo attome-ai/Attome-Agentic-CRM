@@ -203,6 +203,15 @@ pub fn is_expired(row: &ArchiveRow, now: DateTime<Utc>) -> bool {
     row.expires_at <= now
 }
 
+/// The insert of [`insert_batch`], one row per pair of `$9` and `$10`, up to
+/// what happens to a value that is archived already.
+const INSERT_VALUES: &str = "INSERT INTO recovery_archive \
+         (reason, entity_logicalname, field_logicalname, attribute_id, record_id, \
+          field_type, value_enc, changeset_id, op_seq, run_ref, expires_at) \
+     SELECT $1, $2, $3, $4, r.record_id, $5, r.value_enc, $6, $7, $8, \
+            now() + make_interval(days => $11) \
+     FROM unnest($9::uuid[], $10::bytea[]) AS r(record_id, value_enc)";
+
 /// Archives `(record id, value)` pairs of one event, in the caller's
 /// transaction. Encrypted before the insert; one bound statement per batch
 /// (`unnest`). With a `run_ref`, a row already archived for the same record
@@ -229,23 +238,18 @@ pub async fn insert_batch(
         None => (None, None),
     };
     // A re-archive never shortens a row's retention.
-    let conflict = if event.run_ref.is_some() {
-        "ON CONFLICT (run_ref, record_id) WHERE run_ref IS NOT NULL \
-         DO UPDATE SET value_enc = EXCLUDED.value_enc, reason = EXCLUDED.reason, \
-                       archived_at = now(), \
-                       expires_at = GREATEST(recovery_archive.expires_at, EXCLUDED.expires_at)"
+    let sql = if event.run_ref.is_some() {
+        format!(
+            "{INSERT_VALUES} ON CONFLICT (run_ref, record_id) WHERE run_ref IS NOT NULL \
+             DO UPDATE SET value_enc = EXCLUDED.value_enc, reason = EXCLUDED.reason, \
+                           archived_at = now(), \
+                           expires_at = GREATEST(recovery_archive.expires_at, EXCLUDED.expires_at)"
+        )
     } else {
-        "ON CONFLICT ON CONSTRAINT uq_core_recovery_archive_event DO NOTHING"
+        format!(
+            "{INSERT_VALUES} ON CONFLICT ON CONSTRAINT uq_core_recovery_archive_event DO NOTHING"
+        )
     };
-    let sql = format!(
-        "INSERT INTO recovery_archive \
-             (reason, entity_logicalname, field_logicalname, attribute_id, record_id, \
-              field_type, value_enc, changeset_id, op_seq, run_ref, expires_at) \
-         SELECT $1, $2, $3, $4, r.record_id, $5, r.value_enc, $6, $7, $8, \
-                now() + make_interval(days => $11) \
-         FROM unnest($9::uuid[], $10::bytea[]) AS r(record_id, value_enc) \
-         {conflict}"
-    );
     let done = sqlx::query(&sql)
         .bind(event.reason.as_str())
         .bind(event.entity)

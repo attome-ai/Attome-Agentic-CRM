@@ -207,11 +207,12 @@ pub(crate) async fn score_entity(
 async fn close_settled(of: &Scoring<'_>, required: &[&AttrInfo]) -> Result<(), AppError> {
     let names: Vec<&str> = required.iter().map(|a| a.logicalname.as_str()).collect();
     // One record per issue, so it is read whole: which field an issue is about
-    // only its row says, and an append-only record has no `is_active`.
+    // only its row says, and not every append-only table has `is_active`. `t.*`
+    // is the whole record even where one of its fields is called `t`.
     sqlx::query(&format!(
         "UPDATE quality_issue i SET status = 'resolved', resolved_at = now() \
           WHERE i.entity_logicalname = $1 AND i.status IN ('open', 'in_progress') \
-            AND NOT EXISTS (SELECT 1 FROM {} t CROSS JOIN LATERAL to_jsonb(t) AS r(record) \
+            AND NOT EXISTS (SELECT 1 FROM {} t CROSS JOIN LATERAL to_jsonb(t.*) AS r(record) \
                  WHERE t.id = i.record_id \
                    AND COALESCE((r.record ->> 'is_active')::boolean, true) AND ( \
                     (i.dimension = 'completeness' AND i.field_logicalname = ANY($2) \

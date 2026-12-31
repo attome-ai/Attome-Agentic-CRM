@@ -275,4 +275,20 @@ async fn replace_references_removes_old_rows() {
     .await
     .unwrap();
     assert_eq!(left, 0);
+    // The link that stood on an earlier day can still be read; the one that
+    // came and went in this transaction never stood on any.
+    let history: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT to_entity, written_at = '2026-01-01' FROM lineage_edge_history \
+          WHERE from_kind = $1 AND from_ref = $2",
+    )
+    .bind(source.kind.as_str())
+    .bind(source.id.0)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(history, [(target_key(&second), true)]);
+    let gone = references::retire_links(&mut tx, &[Uuid::now_v7()])
+        .await
+        .unwrap();
+    assert_eq!(gone, 0, "a link that is no longer there");
 }

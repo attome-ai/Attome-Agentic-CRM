@@ -186,6 +186,19 @@ impl World {
         .expect("the record's version")
     }
 
+    /// How many changes of a record were announced.
+    async fn announced(&self, entity: &str, id: Uuid) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM entity_change_event \
+              WHERE entity_logicalname = $1 AND record_id = $2",
+        )
+        .bind(entity)
+        .bind(id)
+        .fetch_one(self.app.db())
+        .await
+        .expect("the record's changes")
+    }
+
     /// A record's amounts, each as short as it can be written; `-` for none.
     async fn amounts(&self, entity: &str, id: Uuid, fields: &[&str]) -> Vec<String> {
         self.texts(entity, id, fields)
@@ -317,6 +330,62 @@ fn a_quotes_line_prices_itself_and_the_quote_follows() {
             .await
             .expect("another name");
         assert_eq!(w.version("quote", quote).await, version + 1);
+
+        // Another currency takes the amounts of the quote and of its line
+        // along. The line changes once, though two of its amounts move.
+        let version = w.version("quote_line", line).await;
+        let announced = w.announced("quote_line", line).await;
+        w.change("quote", quote, json!({ "currency": "KWD" }))
+            .await
+            .expect("another currency");
+        assert_eq!(
+            w.texts("quote", quote, &["grand_total_currency"]).await,
+            [Some("KWD".to_owned())]
+        );
+        let of_line = ["discount_amount_currency", "tax_amount_currency"];
+        assert_eq!(
+            w.texts("quote_line", line, &of_line).await,
+            [Some("KWD".to_owned()), Some("KWD".to_owned())]
+        );
+        assert_eq!(w.version("quote_line", line).await, version + 1);
+        assert_eq!(w.announced("quote_line", line).await, announced + 1);
+    });
+}
+
+// feature: D8
+// regression: each amount of a line was rounded by itself, so three at 33 came
+// to 100 on the line and to 99 in the quote.
+#[test]
+fn a_line_adds_up_in_a_currency_without_decimals() {
+    attome_testkit::run_shared(async {
+        let Some(w) = World::start().await else {
+            return;
+        };
+        let product = w.product(Some("33.35"), None).await;
+        let quote = w.quote(json!({})).await;
+        let line = w
+            .create(
+                "quote_line",
+                json!({ "quote_ref": quote, "product_ref": product, "quantity": 3 }),
+            )
+            .await
+            .expect("a line");
+        let of_line = ["unit_price", "line_total", "tax_amount"];
+        assert_eq!(
+            w.amounts("quote_line", line, &of_line).await,
+            ["33.35", "100.05", "15.01"]
+        );
+        w.change("quote", quote, json!({ "currency": "JPY" }))
+            .await
+            .expect("another currency");
+        assert_eq!(
+            w.amounts("quote_line", line, &of_line).await,
+            ["33", "99", "15"]
+        );
+        assert_eq!(
+            w.amounts("quote", quote, &QUOTE_TOTALS).await,
+            ["99", "0", "15", "114"]
+        );
     });
 }
 
@@ -575,10 +644,11 @@ fn a_draft_invoice_shows_what_issuing_it_charges() {
                 .await,
             ["15.008", "115.058"]
         );
+        // The line has no discount, so no currency is named for one.
+        let of_line = ["line_total_currency", "discount_currency"];
         assert_eq!(
-            w.texts("invoice_line", line, &["line_total_currency"])
-                .await,
-            [Some("KWD".to_owned())]
+            w.texts("invoice_line", line, &of_line).await,
+            [Some("KWD".to_owned()), None]
         );
         assert_eq!(
             w.amounts("invoice", invoice, &["grand_total"]).await,

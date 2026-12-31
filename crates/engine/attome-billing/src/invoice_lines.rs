@@ -465,6 +465,7 @@ impl LinedDocument for Invoice {
         &'a self,
         state: &'a EngineState,
         id: Uuid,
+        _moved: &'a [&'static str],
         actor: Option<Uuid>,
     ) -> FollowFuture<'a> {
         Box::pin(async move {

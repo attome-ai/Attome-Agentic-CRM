@@ -224,7 +224,6 @@ async fn restore_group(
         archived.push(kept.row.archived_at);
     }
     let deleted = first.row.reason == "field_deleted";
-    let (table, column) = (quote_ident(entity), quote_ident(&field));
     // Identifiers from the metadata, quoted; values bound. The document
     // gives each value the column's own type.
     let done: Vec<Uuid> = sqlx::query_scalar(&format!(
@@ -237,7 +236,9 @@ async fn restore_group(
                 WHEN r.digest IS NOT NULL THEN COALESCE(md5(t.{column}::text), '') = r.digest \
                 WHEN $5 THEN t.{column} IS NULL \
                 ELSE COALESCE(t.modified_at, t.created_at, '-infinity') <= r.archived_at END \
-          RETURNING t.id"
+          RETURNING t.id",
+        table = quote_ident(entity),
+        column = quote_ident(&field),
     ))
     .bind(&ids)
     .bind(&documents)

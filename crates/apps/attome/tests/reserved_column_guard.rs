@@ -236,12 +236,6 @@ const ATTRIBUTE_SQL_SITES: &[(&str, &str, Classification, &str)] = &[
         "Reads the record's indexable fields as text to rebuild its chunks: a read.",
     ),
     (
-        "crates/engine/attome-search/src/corpus/timeline.rs",
-        "read",
-        Projection,
-        "Reads the text fields of notes, emails and activities to index them under their record: a read.",
-    ),
-    (
         "crates/engine/attome-search/src/passages.rs",
         "live_text",
         Projection,
@@ -257,19 +251,13 @@ const ATTRIBUTE_SQL_SITES: &[(&str, &str, Classification, &str)] = &[
         "crates/engine/attome-api/src/quality_score.rs",
         "score_entity",
         Projection,
-        "Names the table whose live records are counted and scored: a read.",
+        "Counts the live records, and those that lack a value in each required column: a read.",
     ),
     (
         "crates/engine/attome-api/src/quality_score.rs",
         "score_completeness",
         Projection,
-        "COUNT of NULLs in a required column: a read-only score.",
-    ),
-    (
-        "crates/engine/attome-api/src/quality_score.rs",
-        "close_settled",
-        Projection,
-        "Tests whether a required column is still NULL, to close its data quality issue: a read.",
+        "Finds the records whose required column is NULL, to open data quality issues: a read.",
     ),
     (
         "crates/engine/attome-core/src/crud.rs",

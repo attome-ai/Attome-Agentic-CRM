@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use attome_core::EngineState;
+use attome_core::{EngineState, quote_ident};
 use attome_server::{authz::AdminArea, security::SecurityContext};
 use attome_types::AppError;
 use uuid::Uuid;
@@ -96,30 +96,45 @@ const TIES: [(&str, Side, Side); 12] = [
     ),
 ];
 
+/// The columns the rows of `table` are named by: the second where the first is
+/// empty, the same one twice where there is no other.
+fn name_columns(table: &str) -> (&'static str, &'static str) {
+    match table {
+        "user_account" => ("user_name", "email"),
+        "entity_info" => ("name", "logicalname"),
+        _ => ("name", "name"),
+    }
+}
+
 /// The query for the names of a table's rows by their ids; `None` for a table
 /// this module does not name. Only the constants above are written into it.
 fn query_for(table: &str) -> Option<String> {
     if let Some(named) = NAMED.iter().find(|named| **named == table) {
         return Some(format!(
-            "SELECT id, name::text FROM {named} WHERE id = ANY($1)"
+            "SELECT id, name::text FROM {} WHERE id = ANY($1)",
+            quote_ident(named)
         ));
     }
     let (tie, given, to) = TIES.iter().find(|(tie, ..)| *tie == table)?;
-    let name = |alias: &str, side: &Side| match side.1 {
-        "user_account" => format!("COALESCE(NULLIF(btrim({alias}.user_name), ''), {alias}.email)"),
-        "entity_info" => format!("COALESCE({alias}.name, {alias}.logicalname)"),
-        _ => format!("{alias}.name"),
-    };
+    let (given_name, given_else) = name_columns(given.1);
+    let (to_name, to_else) = name_columns(to.1);
     Some(format!(
-        "SELECT t.id, concat_ws(' — ', {}, {}) FROM {tie} t \
-           LEFT JOIN {} g ON g.id = t.{} LEFT JOIN {} w ON w.id = t.{} \
+        "SELECT t.id, concat_ws(' — ', \
+                COALESCE(NULLIF(btrim(g.{given_name}), ''), g.{given_else}), \
+                COALESCE(NULLIF(btrim(w.{to_name}), ''), w.{to_else})) \
+           FROM {tie} t \
+           LEFT JOIN {given} g ON g.id = t.{given_ref} \
+           LEFT JOIN {to} w ON w.id = t.{to_ref} \
           WHERE t.id = ANY($1)",
-        name("g", given),
-        name("w", to),
-        given.1,
-        given.0,
-        to.1,
-        to.0,
+        given_name = quote_ident(given_name),
+        given_else = quote_ident(given_else),
+        to_name = quote_ident(to_name),
+        to_else = quote_ident(to_else),
+        tie = quote_ident(tie),
+        given = quote_ident(given.1),
+        given_ref = quote_ident(given.0),
+        to = quote_ident(to.1),
+        to_ref = quote_ident(to.0),
     ))
 }
 
@@ -169,15 +184,36 @@ mod tests {
     #[test]
     fn a_tie_is_named_by_what_was_given_and_to_whom() {
         let sql = query_for("user_account_mm_role").expect("a tie");
-        assert!(sql.contains("FROM user_account_mm_role t"), "{sql}");
+        assert!(sql.contains(r#"FROM "user_account_mm_role" t"#), "{sql}");
         assert!(
-            sql.contains("LEFT JOIN role g ON g.id = t.role_ref"),
+            sql.contains(r#"LEFT JOIN "role" g ON g.id = t."role_ref""#),
             "{sql}"
         );
         assert!(
-            sql.contains("LEFT JOIN user_account w ON w.id = t.user_ref"),
+            sql.contains(r#"LEFT JOIN "user_account" w ON w.id = t."user_ref""#),
             "{sql}"
         );
+    }
+
+    #[test]
+    fn a_person_is_named_by_their_name_or_else_by_their_email() {
+        let person = |side: &str| {
+            format!(r#"COALESCE(NULLIF(btrim({side}."user_name"), ''), {side}."email")"#)
+        };
+        let sql = query_for("user_account_mm_role").expect("a tie");
+        assert!(sql.contains(&person("w")), "{sql}");
+        assert!(sql.contains(r#"btrim(g."name")"#), "{sql}");
+        // Who hands an approval over is a person as much as who takes it.
+        let sql = query_for("approval_delegation").expect("a tie");
+        assert!(sql.contains(&person("g")), "{sql}");
+        assert!(sql.contains(&person("w")), "{sql}");
+    }
+
+    #[test]
+    fn a_record_type_is_named_by_its_name_or_else_by_its_api_name() {
+        let sql = query_for("role_mm_entity_access").expect("a tie");
+        let named = r#"COALESCE(NULLIF(btrim(g."name"), ''), g."logicalname")"#;
+        assert!(sql.contains(named), "{sql}");
     }
 
     #[test]

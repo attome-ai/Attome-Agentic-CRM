@@ -3,17 +3,24 @@
 //! However a line was written (typed in, imported, sent through the API,
 //! deleted), the shared after-commit hook
 //! ([`attome_records::document_totals`]) adds the document up again with the
-//! arithmetic of [`crate::quote::totals`]; it changes no price. Only a draft
-//! is touched. An order that came with a `source` (a guest's, an outside
-//! shop's) was added up where it was placed and is left as it is.
+//! arithmetic of [`crate::quote::totals`]; it changes no price. Another
+//! currency has other decimals, so there the lines are worked out again first.
+//! Only a draft is touched. An order that came with a `source` (a guest's, an
+//! outside shop's) was added up where it was placed and is left as it is.
 //!
 //! An order's shipping bears VAT at the standard rate, as the goods do.
 
 use attome_billing::tax::round;
 use attome_core::EngineState;
-use attome_records::document_totals::{LinedDocument, Totals, TotalsFuture, differing};
+use attome_records::document_totals::{
+    FollowFuture, LinedDocument, Totals, TotalsFuture, differing, follow,
+};
+use attome_records::entity_crud::update_record_for;
+use attome_records::money::number_of;
+use attome_server::security::SecurityContext;
 use attome_types::AppError;
 use rust_decimal::Decimal;
+use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -65,6 +72,57 @@ async fn lines(conn: &mut PgConnection, sql: &str, id: Uuid) -> Result<Vec<SoldL
 /// The decimals of a document's currency.
 pub(crate) fn places(currency: Option<&str>) -> u32 {
     attome_billing::tax::minor_units(currency.unwrap_or("SAR").trim())
+}
+
+/// A line of a document with its id, version, currency and total, then what
+/// [`sold`] takes.
+type StoredLine = (
+    Uuid,
+    i64,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// Works the lines `sql` finds of a document out again after it took another
+/// currency. Each of their amounts was rounded to its decimals by itself, so
+/// three at 33.35 stood there as 33 each and 100 together. Saving a line works
+/// it out ([`crate::line_prices`]); one that somebody else saved meanwhile, or
+/// that is no draft's any more, needs nothing.
+async fn work_out_again(
+    state: &EngineState,
+    line: &str,
+    sql: &str,
+    document: Uuid,
+    actor: Option<Uuid>,
+) -> Result<(), AppError> {
+    let rows: Vec<StoredLine> = sqlx::query_as(sql)
+        .bind(document)
+        .fetch_all(&state.base.db)
+        .await
+        .map_err(AppError::internal)?;
+    let system = SecurityContext::system_synthetic(actor.unwrap_or(Uuid::nil()), "document totals");
+    for (id, version, currency, total, quantity, price, discount, vat_rate, tax) in rows {
+        let stored = sold((quantity, price, discount, vat_rate, tax));
+        let decimals = places(currency.as_deref());
+        let net = stored.net(decimals);
+        if dec(total) == net && stored.tax == stored.vat_on(net, decimals) {
+            continue;
+        }
+        let body = json!({ "line_total": number_of(net) });
+        let saved = update_record_for(state, &system, system.user_id, line, id, version, body);
+        match saved.await {
+            Ok(_)
+            | Err(AppError::VersionConflict | AppError::NotFound | AppError::Translated { .. }) => {
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 type QuoteRow = (
@@ -146,6 +204,27 @@ impl LinedDocument for Quote {
         id: Uuid,
     ) -> TotalsFuture<'a> {
         Box::pin(async move { Ok(quote_sums(conn, id).await?.and_then(|(_, changed)| changed)) })
+    }
+
+    fn decided<'a>(
+        &'a self,
+        state: &'a EngineState,
+        id: Uuid,
+        moved: &'a [&'static str],
+        actor: Option<Uuid>,
+    ) -> FollowFuture<'a> {
+        Box::pin(async move {
+            if moved.contains(&"currency") {
+                let sql = format!(
+                    "SELECT l.id, l.row_version, d.currency, l.line_total::text, {SOLD_COLUMNS} \
+                       FROM quote d JOIN quote_line l ON l.quote_ref = d.id \
+                      WHERE d.id = $1 AND COALESCE(d.status, 'draft') = 'draft' \
+                        AND (l.is_active IS NULL OR l.is_active = true)"
+                );
+                work_out_again(state, "quote_line", &sql, id, actor).await?;
+            }
+            follow(state, self, id, actor).await.map(drop)
+        })
     }
 }
 
@@ -241,6 +320,28 @@ impl LinedDocument for Order {
                 row_version,
                 amounts,
             }))
+        })
+    }
+
+    fn decided<'a>(
+        &'a self,
+        state: &'a EngineState,
+        id: Uuid,
+        moved: &'a [&'static str],
+        actor: Option<Uuid>,
+    ) -> FollowFuture<'a> {
+        Box::pin(async move {
+            if moved.contains(&"currency") {
+                let sql = format!(
+                    "SELECT l.id, l.row_version, d.currency, l.line_total::text, {SOLD_COLUMNS} \
+                       FROM \"order\" d JOIN order_line l ON l.order_ref = d.id \
+                      WHERE d.id = $1 AND COALESCE(d.status, 'draft') = 'draft' \
+                        AND to_jsonb(d) ->> 'source' IS NULL \
+                        AND (l.is_active IS NULL OR l.is_active = true)"
+                );
+                work_out_again(state, "order_line", &sql, id, actor).await?;
+            }
+            follow(state, self, id, actor).await.map(drop)
         })
     }
 }

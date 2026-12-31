@@ -217,7 +217,7 @@ async fn reference_of(state: &EngineState, entity: &str, id: Uuid) -> Result<Str
     if let Some(last) = last {
         return Ok(last);
     }
-    let columns: Vec<String> = {
+    let known: Vec<&str> = {
         let entities = state.entities.load();
         let attrs = entities.get(entity).map(|meta| meta.attrs.as_slice());
         KNOWN_BY
@@ -228,22 +228,28 @@ async fn reference_of(state: &EngineState, entity: &str, id: Uuid) -> Result<Str
                         && attome_records::attr_crypto::mode_for(attr).is_none()
                 })
             })
-            .map(|name| format!("NULLIF(trim(t.{}::text), '')", quote_ident(name)))
+            .copied()
             .collect()
     };
-    if columns.is_empty() {
+    if known.is_empty() {
         return Ok(id.to_string());
     }
-    let own: Option<Option<String>> = sqlx::query_scalar(&format!(
-        "SELECT COALESCE({}) FROM {} t WHERE t.id = $1",
-        columns.join(", "),
+    // The first of these fields that holds something, in their order. `t.*`
+    // is the whole record even where one of its fields is called `t`.
+    let own: Option<String> = sqlx::query_scalar(&format!(
+        "SELECT trim(r.record ->> k.name) \
+           FROM {} t CROSS JOIN LATERAL to_jsonb(t.*) AS r(record) \
+                CROSS JOIN unnest($2::text[]) WITH ORDINALITY AS k(name, at) \
+          WHERE t.id = $1 AND trim(r.record ->> k.name) <> '' \
+          ORDER BY k.at LIMIT 1",
         quote_ident(entity),
     ))
     .bind(id)
+    .bind(&known)
     .fetch_optional(db)
     .await
     .map_err(AppError::internal)?;
-    Ok(own.flatten().unwrap_or_else(|| id.to_string()))
+    Ok(own.unwrap_or_else(|| id.to_string()))
 }
 
 /// Writes down that a person gave (`grant`) or withdrew consent: the consent

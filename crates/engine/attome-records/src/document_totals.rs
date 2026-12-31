@@ -64,13 +64,14 @@ pub trait LinedDocument: Send + Sync + 'static {
         id: Uuid,
     ) -> TotalsFuture<'a>;
 
-    /// One of the [`Self::deciding`] fields changed. By default the totals
-    /// follow; a document whose lines depend on the field works them out
+    /// The [`Self::deciding`] fields in `moved` changed. By default the
+    /// totals follow; a document whose lines depend on one works them out
     /// first.
     fn decided<'a>(
         &'a self,
         state: &'a EngineState,
         id: Uuid,
+        _moved: &'a [&'static str],
         actor: Option<Uuid>,
     ) -> FollowFuture<'a> {
         Box::pin(async move { follow(state, self, id, actor).await.map(drop) })
@@ -172,20 +173,24 @@ pub fn differing<const N: usize>(
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TotalsFollowLines<D>(pub D);
 
-/// A document a write touched, and whether one of its deciding fields moved.
-type Touched = (Uuid, bool);
+/// A document a write touched, and those of its deciding fields that moved.
+type Touched = (Uuid, Vec<&'static str>);
 
 /// The documents a write of `event` leaves with other totals. Pure.
 fn touched<D: LinedDocument>(document: &D, event: &HookEvent<'_>) -> Vec<Touched> {
     if event.entity == document.document() {
-        let moved = event.previous.is_none_or(|previous| {
-            document
-                .deciding()
-                .iter()
-                .any(|field| previous.get(*field) != event.values.get(*field))
-        });
+        let moved: Vec<&'static str> = document
+            .deciding()
+            .iter()
+            .copied()
+            .filter(|field| {
+                event
+                    .previous
+                    .is_none_or(|previous| previous.get(*field) != event.values.get(*field))
+            })
+            .collect();
         return match event.record_id {
-            Some(id) if moved && !event.is_create => vec![(id, true)],
+            Some(id) if !moved.is_empty() && !event.is_create => vec![(id, moved)],
             _ => Vec::new(),
         };
     }
@@ -199,7 +204,7 @@ fn touched<D: LinedDocument>(document: &D, event: &HookEvent<'_>) -> Vec<Touched
     let before = event.previous.and_then(parent).filter(|p| Some(*p) != now);
     now.into_iter()
         .chain(before)
-        .map(|id| (id, false))
+        .map(|id| (id, Vec::new()))
         .collect()
 }
 
@@ -210,11 +215,11 @@ impl<D: LinedDocument> TotalsFollowLines<D> {
         documents: BTreeSet<Touched>,
         actor: Option<Uuid>,
     ) -> Result<(), AppError> {
-        for (id, decided) in documents {
-            if decided {
-                self.0.decided(state, id, actor).await?;
-            } else {
+        for (id, moved) in documents {
+            if moved.is_empty() {
                 follow(state, &self.0, id, actor).await?;
+            } else {
+                self.0.decided(state, id, &moved, actor).await?;
             }
         }
         Ok(())
@@ -288,7 +293,7 @@ mod tests {
             "bill_ref"
         }
         fn deciding(&self) -> &'static [&'static str] {
-            &["discount_percent"]
+            &["discount_percent", "currency"]
         }
         fn totals<'a>(
             &'a self,
@@ -327,11 +332,11 @@ mod tests {
         let after = row(json!({ "bill_ref": to }));
         assert_eq!(
             touched(&Bill, &event("bill_line", line, &after, Some(&before))),
-            vec![(to, false), (from, false)]
+            vec![(to, vec![]), (from, vec![])]
         );
         assert_eq!(
             touched(&Bill, &event("bill_line", line, &after, Some(&after))),
-            vec![(to, false)]
+            vec![(to, vec![])]
         );
     }
 
@@ -367,7 +372,7 @@ mod tests {
         assert!(touched(&Bill, &event("bill", id, &renamed, Some(&old))).is_empty());
         assert_eq!(
             touched(&Bill, &event("bill", id, &cheaper, Some(&old))),
-            vec![(id, true)]
+            vec![(id, vec!["discount_percent"])]
         );
     }
 }
