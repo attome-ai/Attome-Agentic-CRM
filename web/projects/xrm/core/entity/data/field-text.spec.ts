@@ -35,6 +35,12 @@ describe('FieldText', () => {
     expect(says(1200, amount, { total_currency: 'KWD', currency: 'SAR' })).toBe('KWD 1,200');
   });
 
+  it('writes the price of one with all its decimals, and a total with those of its currency', () => {
+    expect(says(0.045, testField('unit_price', 'number'), { currency: 'SAR' })).toBe('SAR 0.045');
+    expect(says(0.045, testField('unit_cost', 'currency', { options: { decimals: 6 } }), { currency: 'SAR' })).toBe('SAR 0.045');
+    expect(says(0.045, testField('line_total', 'currency'), { currency: 'SAR' })).toBe('SAR 0.05');
+  });
+
   // regression: a deal's amount is a plain number beside a currency, and lists showed "814,000".
   it('writes a plain number as money when it is an amount and the record names its currency', () => {
     expect(says(814000, testField('amount', 'number'), { currency: 'SAR' })).toBe('SAR 814,000');

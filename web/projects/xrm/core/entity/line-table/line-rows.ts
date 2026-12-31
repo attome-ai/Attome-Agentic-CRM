@@ -1,6 +1,6 @@
-import { Exact, apiErrorOf } from '@attome/base';
-import type { ApiError } from '@attome/base';
-import type { LineAnswer, RecordValues } from '@attome/xrm/core/entity/data';
+import { Exact } from '@attome/base';
+import { MOST_STEPS } from '@attome/xrm/core/entity/data';
+import type { LineAnswer, RecordValues, SaveStep } from '@attome/xrm/core/entity/data';
 import { isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
 
 /** Which lines a table shows, and how. */
@@ -75,6 +75,22 @@ export function knownNow(row: LineRow, answer: LineAnswer): LineRow {
   return { ...row, now: { ...row.now, ...without(answer.values, typed) }, missing: without(answer.missing ?? {}, typed) };
 }
 
+/** The line without what the server said about it before: it has changed since, and nobody could say what holds now. */
+export function unknownNow(row: LineRow, fills: readonly string[]): LineRow {
+  const said = fills.filter(name => !row.typed.has(name));
+  return { ...row, now: without(row.now, said), missing: without(row.missing, said) };
+}
+
+/**
+ * A line that went as `sent`, came back as `stored` and is `now` on the
+ * screen: what somebody typed in it meanwhile stays, as a change of what is
+ * stored.
+ */
+export function keptSince(sent: LineRow, now: LineRow, stored: LineRow): LineRow {
+  const since = Object.entries(now.now).filter(([name, value]) => !same(value, sent.now[name]));
+  return { ...stored, now: { ...stored.now, ...Object.fromEntries(since) }, typed: new Set(since.map(([name]) => name)) };
+}
+
 /** A new line nobody has put anything in; what it began with does not count. */
 export function isBlank(row: LineRow): boolean {
   return !row.id && ![...row.typed].some(name => !isEmptyFieldValue(row.now[name]));
@@ -86,29 +102,20 @@ function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** The fields that are not as they are stored. */
+/**
+ * The fields that are not as they are stored. One that was taken out, like the
+ * price of the product before, is sent empty: what is stored no longer holds.
+ */
 export function changesOf(row: LineRow): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(row.now)
-    .filter(([name, value]) => !same(value, row.stored[name]))
-    .map(([name, value]) => [name, isEmptyFieldValue(value) ? null : value]));
+  const names = new Set([...Object.keys(row.stored), ...Object.keys(row.now)]);
+  return Object.fromEntries([...names]
+    .filter(name => !same(row.now[name], row.stored[name]))
+    .map(name => [name, isEmptyFieldValue(row.now[name]) ? null : row.now[name]]));
 }
 
 export function isChanged(row: LineRow): boolean {
   return row.id ? Object.keys(changesOf(row)).length > 0 : !isBlank(row);
 }
-
-/** One step of a combined save (`POST /api/v1/composite`). */
-export interface LineStep {
-  ref: string;
-  method: 'create' | 'update' | 'delete';
-  entity: string;
-  id?: string;
-  if_match?: number;
-  body?: Record<string, unknown>;
-}
-
-/** The most steps the server takes at once. */
-export const MOST_STEPS = 25;
 
 /**
  * What stores the table: lines taken away, lines changed, new lines in their
@@ -118,9 +125,9 @@ export const MOST_STEPS = 25;
 export function stepsOf(
   list: Pick<LineList, 'entity' | 'via'>, document: string, rows: readonly LineRow[], gone: readonly LineRow[],
   finish: (values: Record<string, unknown>) => Record<string, unknown>,
-): LineStep[][] {
+): SaveStep[][] {
   const { entity, via } = list;
-  const steps: LineStep[] = [
+  const steps: SaveStep[] = [
     ...gone.map(row => ({ ref: refOf(row), method: 'delete' as const, entity, id: row.id!, if_match: row.version! })),
     ...rows.filter(row => row.id && isChanged(row)).map(row => ({
       ref: refOf(row), method: 'update' as const, entity, id: row.id!, if_match: row.version!, body: finish(changesOf(row)),
@@ -132,24 +139,25 @@ export function stepsOf(
   return Array.from({ length: Math.ceil(steps.length / MOST_STEPS) }, (_, at) => steps.slice(at * MOST_STEPS, (at + 1) * MOST_STEPS));
 }
 
+/**
+ * The steps once more, for the versions the lines have `now`, or null when
+ * somebody else changed one of them since `before`. That the server rounded
+ * its `amounts` to `places`, because the document has another currency, is no
+ * such change.
+ */
+export function stepsAgain(
+  steps: readonly SaveStep[], before: readonly LineRow[], now: readonly LineRow[], amounts: ReadonlySet<string>, places: number,
+): SaveStep[] | null {
+  const rounded = (value: unknown) => Exact.of(value).round(places);
+  const again = steps.flatMap(step => {
+    if (!step.id) return [step];
+    const [was, is] = [before, now].map(rows => rows.find(row => row.id === step.id));
+    if (!was || !is) return [];
+    const untouched = Object.keys(is.now).every(name =>
+      same(was.now[name], is.now[name]) || (amounts.has(name) && rounded(was.now[name]).is(rounded(is.now[name]))));
+    return untouched ? [{ ...step, if_match: is.version! }] : [];
+  });
+  return again.length === steps.length ? again : null;
+}
+
 export function refOf(row: LineRow): string { return `r${row.key}`; }
-
-/** What a combined save answers: one result per step. */
-export interface StepsAnswer {
-  results: {
-    ref: string;
-    status: number;
-    body?: { id?: string; row_version?: number; data?: Record<string, unknown> } | null;
-    error?: Record<string, unknown> | null;
-  }[];
-}
-
-/** The status of a step that did not run because another was refused. */
-const NOT_RUN = 424;
-
-/** The step that was refused, and why. The steps after it did not run, and those before it were undone. */
-export function refusalIn(answer: StepsAnswer): { ref: string; error: ApiError } | null {
-  const refused = answer.results.filter(result => result.status >= 400);
-  const first = refused.find(result => result.status !== NOT_RUN) ?? refused.at(0);
-  return first ? { ref: first.ref, error: apiErrorOf(first.status, first.error, null) } : null;
-}

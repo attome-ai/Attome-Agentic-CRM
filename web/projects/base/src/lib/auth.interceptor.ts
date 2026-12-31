@@ -6,18 +6,18 @@ import { ATTOME_CONFIG } from './config';
 import { AuthService, isTransient } from './auth.service';
 import type { ApiError } from './types';
 
-function isIdempotent(req: HttpRequest<unknown>): boolean {
-  return req.method === 'GET' || req.method === 'HEAD';
-}
-
 /**
- * NGB-2.5 / OD-4b — a *keyed* write is safe to repeat: the server replays the
- * stored response for the same `x-idempotency-key` instead of running the
- * handler twice (`attome_server::middleware::idempotency`). An unkeyed write is
- * still never retried automatically.
+ * Whether a request the server refused goes out again once the session is
+ * renewed. The server looks at the session before anything else, so a write it
+ * refused with 401 has not run, with or without an idempotency key. Only under
+ * `/auth/` a 401 can also be about the password or the code that was sent; a
+ * wrong one would count twice, so there only a question, or a write with a
+ * key, goes out again.
  */
-function isRetryable(req: HttpRequest<unknown>): boolean {
-  return isIdempotent(req) || req.headers.has('x-idempotency-key') || req.headers.has('idempotency-key');
+function goesAgain(req: HttpRequest<unknown>): boolean {
+  return req.method === 'GET' || req.method === 'HEAD'
+    || req.headers.has('x-idempotency-key') || req.headers.has('idempotency-key')
+    || pathnameOf(req.url)?.includes('/api/v1/auth/') === false;
 }
 
 // Endpoints where a 401 is itself the answer (bad credentials, an expired
@@ -34,15 +34,27 @@ function isRetryable(req: HttpRequest<unknown>): boolean {
 // refresh-and-retry path instead of being treated as "logged out".
 const CREDENTIAL_ENDPOINTS = [
   '/api/v1/auth/login',
+  '/api/v1/auth/ldap/login',
   '/api/v1/auth/register',
   '/api/v1/auth/refresh',
   '/api/v1/auth/mfa/verify',
   '/api/v1/auth/mfa/verify-recovery',
+  '/api/v1/auth/mfa/code/send',
+  '/api/v1/auth/mfa/code/verify',
+  '/api/v1/auth/mfa/passkey/start',
+  '/api/v1/auth/mfa/passkey/verify',
   '/api/v1/auth/mfa/pending-enroll',
   '/api/v1/auth/mfa/pending-confirm',
+  '/api/v1/auth/mfa/postpone',
+  '/api/v1/auth/passkey/start',
+  '/api/v1/auth/passkey/verify',
   '/api/v1/auth/reset-confirm',
   '/api/v1/auth/verify-email/confirm',
   '/api/v1/auth/google',
+  // An approval link from an e-mail: its reader need not be signed in, and its
+  // page says that the link no longer works.
+  '/api/v1/approvals/email-link',
+  '/api/v1/approvals/email-link/decide',
 ];
 
 const SESSION_BOOTSTRAP_PATH = '/api/v1/auth/session';
@@ -110,8 +122,8 @@ function portalOf(url: string): string | null {
   return /^\/([^/]+)\/api\/v1\//.exec(path)?.[1] ?? null;
 }
 
-/** Where a portal's 401 is itself the answer, as it is for `CREDENTIAL_ENDPOINTS`. */
-const PORTAL_CREDENTIALS = /\/api\/v1\/auth\/(?:login|logout|refresh)$/;
+/** Where a portal's 401 is itself the answer, as it is for `CREDENTIAL_ENDPOINTS`: a wrong password, or a wrong code. */
+const PORTAL_CREDENTIALS = /\/api\/v1\/(?:auth\/(?:login|logout|refresh|oidc\/(?:mfa|link))|shop\/guest\/confirm)$/;
 
 /**
  * A portal session is renewed by the portal's own route. A refused renewal
@@ -223,7 +235,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         if (PORTAL_CREDENTIALS.test(pathnameOf(req.url) ?? '')) return throwError(() => err);
         return coordinator.run(() => renewPortalSession(portal, req.url, next), portal).pipe(
           catchError((refused: ApiError) => throwError(() => (isTransient(refused) ? refused : err))),
-          switchMap(() => (isRetryable(withCreds) ? next(withCreds) : throwError(() => err))),
+          switchMap(() => (goesAgain(withCreds) ? next(withCreds) : throwError(() => err))),
         );
       }
 
@@ -237,19 +249,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
           }
           return throwError(() => refreshErr);
         }),
-      )).pipe(
-        switchMap(() => {
-          // NGB-2.5: a GET/HEAD, or a write carrying an idempotency key, is
-          // safe to repeat. Any other write surfaces the original 401 so the
-          // caller decides whether to resubmit — an auto-retried unkeyed POST
-          // could double-submit if the first attempt actually reached the
-          // handler before the token expired mid-flight.
-          if (!isRetryable(withCreds)) {
-            return throwError(() => err);
-          }
-          return next(withCreds);
-        }),
-      );
+      )).pipe(switchMap(() => (goesAgain(withCreds) ? next(withCreds) : throwError(() => err))));
     }),
   );
 };

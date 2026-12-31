@@ -1,5 +1,5 @@
 import { inject, Injectable, Pipe, PipeTransform } from '@angular/core';
-import { CurrencyService, formatAmount } from './currency.service';
+import { CurrencyService, PRICE_DECIMALS, formatAmount } from './currency.service';
 import { addDays, atMinute } from './days';
 import { LangService } from './lang.service';
 import { dateText, localDay, localeTag } from './local-date.pipe';
@@ -200,10 +200,19 @@ export class LocalFormat {
    * column of amounts lines up.
    */
   money(amount: number | string | null | undefined, code?: string | null, exact = false): string {
+    return this.inCurrency(amount, code, exact);
+  }
+
+  /** The price of one, like `money`, with all the decimals it has: SAR 0.045. */
+  price(amount: number | string | null | undefined, code?: string | null, exact = false): string {
+    return this.inCurrency(amount, code, exact, PRICE_DECIMALS);
+  }
+
+  private inCurrency(amount: number | string | null | undefined, code: string | null | undefined, exact: boolean, most?: number): string {
     const value = typeof amount === 'string' ? Number(amount) : amount;
     if (value === null || value === undefined || amount === '' || !Number.isFinite(value)) return '';
     const info = this.currency.info(code);
-    return `${info.code}\u00a0${formatAmount(value, exact || !Number.isInteger(value) ? info.decimals : 0)}`;
+    return `${info.code}\u00a0${formatAmount(value, exact || !Number.isInteger(value) ? info.decimals : 0, most)}`;
   }
 
   /** A large amount in few letters: SAR 21.2M. */

@@ -65,7 +65,11 @@ export class AiProviderFormComponent extends EngineFormBase {
       this.beginSave();
       this.storeKey(this.id()!, ok => {
         this.completeSave();
-        if (ok) { this.confirmSaved(); }
+        if (ok) {
+          this.editing.set(false);
+          this.confirmSaved();
+        }
+        this.goOn(ok ? this.id() : null);
       });
       return;
     }
@@ -80,7 +84,7 @@ export class AiProviderFormComponent extends EngineFormBase {
 
   private storeKey(id: string, done?: (ok: boolean) => void): void {
     const key = this.apiKey().trim();
-    if (!key || this.savingKey()) { return; }
+    if (!key || this.savingKey()) { done?.(false); return; }
 
     this.savingKey.set(true);
     this.keyError.set(null);

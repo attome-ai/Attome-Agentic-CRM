@@ -69,8 +69,9 @@ export interface TextOptions {
 }
 
 // Mirrors attome_field::NumberOptions: an inclusive range for number and
-// currency fields.
-export interface NumberOptions { min?: number | null; max?: number | null; }
+// currency fields; `decimals` is how many a price keeps where its currency
+// has fewer.
+export interface NumberOptions { min?: number | null; max?: number | null; decimals?: number | null; }
 
 export interface FieldSchema {
   id:           string;
@@ -235,13 +236,15 @@ export interface EntityRecord {
 
 export type FilterOp =
   | 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'starts_with' | 'ends_with' | 'is_null' | 'is_not_null'
+  /** One of several values. */
+  | 'in'
   /** On `id`: the records that carry the tag with this id. */
   | 'tagged';
 
 export interface ListFilter {
   field: string;
   op:    FilterOp;
-  value?: string;
+  value?: string | readonly string[];
 }
 
 export interface ListSort { field: string; dir: 'asc' | 'desc'; }

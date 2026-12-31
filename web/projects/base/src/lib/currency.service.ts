@@ -109,11 +109,14 @@ export function usualDecimals(code: string): number {
   }
 }
 
-/** `amount` rounded and shown with exactly `decimals` decimals, the same in every browser. Pure. */
-export function formatAmount(amount: number, decimals: number): string {
+/** The most decimals the price of one may have, which may be finer than its currency (`attome_core::money::MOST_DECIMALS`). */
+export const PRICE_DECIMALS = 6;
+
+/** `amount` shown with `decimals` decimals, and with as many as it has up to `most`; the same in every browser. Pure. */
+export function formatAmount(amount: number, decimals: number, most = decimals): string {
   return amount.toLocaleString('en-GB', {
     minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
+    maximumFractionDigits: Math.max(decimals, most),
   });
 }
 

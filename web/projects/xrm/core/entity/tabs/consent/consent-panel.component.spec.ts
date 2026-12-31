@@ -17,7 +17,7 @@ const every = (allowed: boolean | null = null, since: string | null = null, by_c
 const purpose = (key: string, channels = every(), description: string | null = null) => ({ id: `p-${key}`, key, description, channels });
 const change = (id: string, given: Partial<ConsentChange> = {}): ConsentChange =>
   ({ id, purpose_key: 'order_updates', channel: 'any', granted: true, source: 'staff', occurred_at: '2026-10-12T09:00:00Z', recorded_by: null, consent_id: null, ...given });
-const status = (given: Partial<ConsentStatus> = {}): ConsentStatus => ({ purposes: [purpose('order_updates')], history: [], history_total: 0, ...given });
+const status = (given: Partial<ConsentStatus> = {}): ConsentStatus => ({ restricted: false, purposes: [purpose('order_updates')], history: [], history_total: 0, ...given });
 
 describe('ConsentPanelComponent (E27)', () => {
   /** The tab of a contact, for somebody with these rights. */
@@ -109,6 +109,16 @@ describe('ConsentPanelComponent (E27)', () => {
     expect(page.chips('order_updates')).toEqual([['consents.every.company 1 Nov 2026', 'danger']]);
     await page.press('[data-record]');
     expect(page.has('[data-company-out]')).toBe(true);
+  });
+
+  // regression: the card said "Allowed" of somebody who had asked that their data not be used.
+  it('says that nothing goes out while their data may not be used', async () => {
+    const purposes = [purpose('order_updates', every(true, '2026-10-12T09:00:00Z'))];
+    const limited = await open(() => of(status({ restricted: true, purposes })));
+    expect(limited.text('[data-restricted]')).toBe('consents.restricted');
+    expect(limited.chips('order_updates'), 'what they said stays readable').toEqual([['consents.every.allowed 12 Oct 2026', 'good']]);
+    TestBed.resetTestingModule();
+    expect((await open(() => of(status({ purposes })))).has('[data-restricted]')).toBe(false);
   });
 
   it('lists what was said, who wrote it down and where it is kept', async () => {

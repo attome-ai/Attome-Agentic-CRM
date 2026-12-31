@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, booleanAttribute, computed, forwardRef, inject, input, model, signal, viewChild } from '@angular/core';
 import { ControlValueAccessor, NG_VALIDATORS, NG_VALUE_ACCESSOR, ValidationErrors, Validator } from '@angular/forms';
-import { LocalFormat } from '@attome/base';
+import { LocalFormat, PRICE_DECIMALS } from '@attome/base';
 
 const ARABIC = '٠١٢٣٤٥٦٧٨٩';
 const PERSIAN = '۰۱۲۳۴۵۶۷۸۹';
@@ -70,15 +70,19 @@ export class AmountComponent implements ControlValueAccessor, Validator {
     const text = this.text();
     if (text !== null) return text;
     const digits = this.decimals();
-    return this.format.number(this.value(), { minimumFractionDigits: digits, maximumFractionDigits: Math.max(digits, 6) });
+    return this.format.number(this.value(), { minimumFractionDigits: digits, maximumFractionDigits: Math.max(digits, PRICE_DECIMALS) });
   });
   private changed: (value: number | null) => void = () => undefined;
   private touched: () => void = () => undefined;
 
   protected start(): void {
     if (this.text() !== null) return;
-    this.text.set(this.value() === null ? '' : String(this.value()));
-    queueMicrotask(() => this.field().nativeElement.select());
+    const plain = this.value() === null ? '' : String(this.value());
+    this.text.set(plain);
+    // Written here and not left to the next drawing, which would take the selection away again.
+    const field = this.field().nativeElement;
+    field.value = plain;
+    field.select();
   }
 
   protected typed(text: string): void {

@@ -1,9 +1,9 @@
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, linkedSignal, signal, Type, untracked } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MessageComponent } from '@attome/base/ui';
-import { EntityRouteRegistry, readRecordAddress, resolveEntityUrlPath } from '@attome/xrm/core/entity/data';
+import { EntityRouteRegistry, RecordChangeNotifier, readRecordAddress, resolveEntityUrlPath } from '@attome/xrm/core/entity/data';
 import { PageNotFoundComponent } from '@attome/xrm/core/generic/components';
 import { combineLatest } from 'rxjs';
 
@@ -61,19 +61,24 @@ export class EntityRouterComponent {
 
   private readonly logicalname = computed(() => this.resolution().logicalname);
 
+  /** The record that was just made, and the page it was made on. */
+  private readonly made = signal<{ id: string; on: number } | null>(null);
+
   /**
    * Which page instance is on screen. A form reads its schema and record once,
    * when it is created, and entities share one form component (the plan form),
    * so another entity or another record gets a new instance. A new record that
-   * has just been saved (no id, then its id) keeps its form.
+   * has just been saved (no id, then its id) keeps its form; one that somebody
+   * picks while an empty form is open does not.
    */
-  protected readonly pageKey = linkedSignal<{ form: boolean; name: string; id: string | null }, number>({
-    source: () => ({ form: this.address()?.action === 'form', name: this.logicalname(), id: this.address()?.id ?? null }),
+  protected readonly pageKey = linkedSignal<{ form: boolean; name: string; id: string | null; made: { id: string; on: number } | null }, number>({
+    source: () => ({ form: this.address()?.action === 'form', name: this.logicalname(), id: this.address()?.id ?? null, made: this.made() }),
     computation: (now, before) => {
       if (!before) return 0;
       const was = before.source;
+      const saved = was.id === null && now.made?.id === now.id && now.made?.on === before.value;
       const same = now.form
-        ? was.form && was.name === now.name && (was.id === now.id || was.id === null)
+        ? was.form && was.name === now.name && (was.id === now.id || saved)
         : !was.form;
       return same ? before.value : before.value + 1;
     },
@@ -85,6 +90,8 @@ export class EntityRouterComponent {
   // idempotent per logicalname, so re-running this for the same entity (any
   // unrelated change detection pass) is a cheap no-op.
   constructor() {
+    inject(RecordChangeNotifier).created.pipe(takeUntilDestroyed())
+      .subscribe(({ recordId }) => this.made.set({ id: recordId, on: this.pageKey() }));
     effect(() => {
       const address = this.address();
       const { logicalname, ambiguous } = this.resolution();

@@ -1,5 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import type { FormControl } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Subject, defer, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,9 +8,8 @@ import { EntityRecord, EntitySchema } from '@attome/xrm';
 import { Announcer, CommandRegistry, CurrencyService, LangService } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { FeatureFlagsService } from '@attome/xrm/core/admin/data';
-import { EntityService, entityListRoute, recordTabDefs } from '@attome/xrm/core/entity/data';
+import { EntityService, RecordChangeNotifier, entityListRoute, recordTabDefs } from '@attome/xrm/core/entity/data';
 import { pageProviders } from '../../../testing/page-providers';
-import { RecordChangeNotifier } from '../fields/services/record-change-notifier.service';
 import { SAVED_CONFIRMATION_MS, EngineFormBase } from './xrm-form.base';
 
 const SCHEMA: EntitySchema = {
@@ -160,6 +160,17 @@ describe('EngineFormBase — submit button state', () => {
     expect(deal()).toEqual(['lines', 'notes', 'splits']);
   });
 
+  // regression: a field of several choices starts as an empty list, which was taken for a choice somebody had made.
+  it('starts a new record with the choices its type sets, also where there can be several', () => {
+    const several = { ...SCHEMA.fields[0], id: 'f-channels', name: 'channels', field_type: 'choice', options: { choices: ['web', 'shop'], multi: true } };
+    svc.getSchema.mockReturnValue(of({ ...SCHEMA, fields: [...SCHEMA.fields, several] }));
+    Object.assign(svc, { newDefaults: vi.fn().mockReturnValue(of({ channels: ['web'] })) });
+    const fixture = TestBed.createComponent(TestFormComponent);
+    fixture.componentRef.setInput('name', 'user_account');
+    fixture.detectChanges();
+    expect(fixture.componentInstance.form().get('channels')!.value).toEqual(['web']);
+  });
+
   describe('a new record about money', () => {
     const CURRENCY = { ...SCHEMA.fields[0], id: 'f-currency', name: 'currency', display_name: 'Currency', field_type: 'text' };
 
@@ -273,6 +284,24 @@ describe('EngineFormBase — submit button state', () => {
 
     expect(c.justSaved()).toBe(false);
     expect(c.canSave()).toBe(true);
+  });
+
+  // regression: what somebody typed between pressing Save and the answer was replaced by what was stored, without a word.
+  it('keeps what is typed while a save is on its way, as a change of what is stored now', () => {
+    const c = editForm().componentInstance;
+    const answer = new Subject<EntityRecord>();
+    svc.update.mockReturnValueOnce(answer);
+    const control = c.form().get('user_name')!;
+    control.markAsDirty();
+    control.setValue('one');
+    c.save();
+    control.setValue('one and more');
+    answer.next(record('one', 4));
+    expect([control.value, c.savedValues()['user_name']]).toEqual(['one and more', 'one']);
+    expect([c.dirty(), c.canSave(), c.reading(), c.justSaved()]).toEqual([true, true, false, false]);
+    c.save();
+    expect(svc.update.mock.calls[1].slice(2, 4)).toEqual([{ user_name: 'one and more' }, 4]);
+    expect([c.dirty(), c.reading()]).toEqual([false, true]);
   });
 
   it('drops the tick back to the idle button a few seconds after the save', () => {
@@ -488,12 +517,63 @@ describe('EngineFormBase — submit button state', () => {
 
     c.save();
 
-    expect(told).toHaveBeenCalledExactlyOnceWith('user_account');
+    expect(told).toHaveBeenCalledExactlyOnceWith({ entityName: 'user_account', recordId: 'rec-1' });
     expect(svc.create).toHaveBeenCalledOnce();
     expect(navigate).toHaveBeenCalledWith(
       ['/xrm', 'entity', 'user_account', 'form'],
       { queryParams: { id: 'rec-1' } },
     );
+  });
+
+  // regression: a second press on Save, in the moment before the page had the address of the new record, made another one.
+  it('does not make a new record twice, also before it has its address', () => {
+    const fixture = TestBed.createComponent(TestFormComponent);
+    fixture.componentRef.setInput('name', 'user_account');
+    fixture.detectChanges();
+    const c = fixture.componentInstance;
+    c.save();
+    c.save();
+    const control = c.form().get('user_name')!;
+    control.markAsDirty();
+    control.setValue('typed');
+    c.save();
+    expect(svc.create).toHaveBeenCalledOnce();
+    expect(svc.update.mock.calls.map(call => call.slice(1, 4))).toEqual([['rec-1', { user_name: 'typed' }, 0]]);
+  });
+
+  // regression: an action that waited for the save was told that nothing was stored when somebody pressed Enter meanwhile.
+  it('has an action that waits for a save wait on, and stores first what was typed since', async () => {
+    const c = editForm().componentInstance;
+    const [first, second] = [new Subject<EntityRecord>(), new Subject<EntityRecord>()];
+    svc.update.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const control = c.form().get('user_name')!;
+    control.markAsDirty();
+    control.setValue('one');
+    c.save();
+    control.setValue('one and more');
+    const done = vi.fn();
+    void c.saveFirst().then(done);
+    c.save();
+    first.next(record('one', 4));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).not.toHaveBeenCalled();
+    expect(svc.update.mock.calls[1].slice(2, 4)).toEqual([{ user_name: 'one and more' }, 4]);
+    second.next(record('one and more', 5));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toHaveBeenCalledExactlyOnceWith('rec-1');
+  });
+
+  // regression: "10x" stayed in an amount's box, and kept the record from being saved, after "Cancel" and "Edit".
+  it('puts every box back with Cancel, also one whose text never became a value', async () => {
+    TestBed.overrideProvider(DialogService, { useValue: { confirm: () => Promise.resolve(true) } });
+    const c = editForm().componentInstance;
+    const control = c.form().get('user_name') as FormControl;
+    const box = vi.fn();
+    control.registerOnChange(box);
+    control.markAsDirty();
+    await c.stopEditing();
+    expect(box).toHaveBeenCalledExactlyOnceWith('before', expect.anything());
+    expect([c.dirty(), c.reading()]).toEqual([false, true]);
   });
 
   it('shows a date the API sends as a timestamp, and does not send it back unchanged as an edit', () => {

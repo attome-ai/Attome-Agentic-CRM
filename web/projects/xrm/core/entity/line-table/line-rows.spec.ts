@@ -1,6 +1,9 @@
+import { MOST_STEPS } from '@attome/xrm/core/entity/data';
 import { describe, expect, it } from 'vitest';
 
-import { MOST_STEPS, changesOf, isBlank, isChanged, knownNow, newRow, refOf, refusalIn, stepsOf, storedRow, typedIn } from './line-rows';
+import {
+  changesOf, isBlank, isChanged, keptSince, knownNow, newRow, refOf, stepsAgain, stepsOf, storedRow, typedIn, unknownNow,
+} from './line-rows';
 
 const LIST = { entity: 'quote_line', via: 'quote_ref' };
 const asIs = (values: Record<string, unknown>) => values;
@@ -30,6 +33,23 @@ describe('the rows of a table of lines', () => {
     const other = typedIn(row, { product_ref: 'p2' }, {}, ['unit_price']);
     expect(other.now).toEqual({ quantity: 1, product_ref: 'p2' });
     expect(typedIn(row, { product_ref: 'p2', unit_price: 70 }, {}, ['unit_price']).now).toMatchObject({ unit_price: 70 });
+    // A stored line says that the price it has no longer holds, or the server would keep it.
+    expect(changesOf(typedIn(storedRow('l1', 1, { product_ref: 'p1', unit_price: 100 }), { product_ref: 'p2' }, {}, ['unit_price'])))
+      .toEqual({ product_ref: 'p2', unit_price: null });
+  });
+
+  it('drops what the server said once nobody can say what holds now, and keeps what somebody typed', () => {
+    const row = knownNow(typedIn(newRow(), { product_ref: 'p1' }), { values: { unit_price: 100, vat_category: 'reduced' }, missing: {} });
+    expect(unknownNow(typedIn(row, { quantity: 50, unit_price: 80 }), ['unit_price', 'vat_category']).now)
+      .toEqual({ product_ref: 'p1', quantity: 50, unit_price: 80 });
+  });
+
+  it('keeps what is typed in a line while it is on its way, as a change of what is stored', () => {
+    const sent = typedIn(newRow(), { product_ref: 'p1', quantity: 4 });
+    const stored = storedRow('l1', 1, { product_ref: 'p1', quantity: 4, unit_price: 100 }, sent.key);
+    expect(isChanged(keptSince(sent, sent, stored))).toBe(false);
+    const since = keptSince(sent, typedIn(sent, { quantity: 5 }), stored);
+    expect([since.id, since.key, changesOf(since), [...since.typed]]).toEqual(['l1', sent.key, { quantity: 5 }, ['quantity']]);
   });
 
   it('knows a line that is as it is stored', () => {
@@ -59,12 +79,18 @@ describe('the rows of a table of lines', () => {
     expect(stepsOf(LIST, 'q1', [], [], asIs)).toEqual([]);
   });
 
-  it('finds the step that was refused, not those that did not run because of it', () => {
-    const answer = { results: [
-      { ref: 'r1', status: 424 },
-      { ref: 'r2', status: 422, error: { code: 'validation', message: 'No price.', details: [{ field: 'unit_price', code: 'no_price', message: 'No price.' }] } },
-    ] };
-    expect(refusalIn(answer)).toMatchObject({ ref: 'r2', error: { status: 422 } });
-    expect(refusalIn({ results: [{ ref: 'r1', status: 201 }] })).toBeNull();
+  // regression: a document's currency and one of its lines were never saved together. The server moves the lines first, which makes them a newer version.
+  it('sends lines again that only the server changed, and none that somebody else did', () => {
+    const before = [storedRow('l1', 3, { quantity: 2, unit_price: 10.55, note: null }), storedRow('l2', 1, { quantity: 1, unit_price: 5, note: null })];
+    const [steps] = stepsOf(LIST, 'q1', [typedIn(before[0], { quantity: 4 }), typedIn(newRow(), { quantity: 1 })], [before[1]], asIs);
+    const again = (first: object, places = 0) => stepsAgain(steps, before, [
+      storedRow('l1', 4, { quantity: 2, unit_price: 11, note: null, ...first }), storedRow('l2', 2, { quantity: 1, unit_price: 5, note: null }),
+    ], new Set(['unit_price']), places);
+    expect(again({})?.map(step => [step.method, step.if_match])).toEqual([['delete', 2], ['update', 4], ['create', undefined]]);
+    // Not rounded but changed, in an amount or in anything else.
+    expect(again({}, 2)).toBeNull();
+    expect(again({ quantity: 3 })).toBeNull();
+    // Taken away by somebody else.
+    expect(stepsAgain(steps, before, [], new Set(), 0)).toBeNull();
   });
 });

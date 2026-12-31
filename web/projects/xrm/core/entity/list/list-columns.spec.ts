@@ -2,7 +2,7 @@ import type { LangService } from '@attome/base';
 import type { EntitySchema } from '@attome/xrm';
 import { describe, expect, it } from 'vitest';
 import { testChoice, testColumn, testField, testLink, testListColumn } from '../../../testing/list';
-import { isInactive, isLate, isTechnical, listColumns, listRecord } from './list-columns';
+import { isInactive, isLate, isTechnical, listColumns } from './list-columns';
 
 const lang = (code = 'en') => ({ current: () => code, translate: (key: string) => key }) as unknown as LangService;
 const schema = (...fields: EntitySchema['fields']) => ({ id: 'e1', name: 'Deal', plural_name: 'Deals', fields, relationships: [] }) as EntitySchema;
@@ -51,12 +51,6 @@ describe('the columns of a list', () => {
 
   it('leaves the technical ones out', () => {
     expect(['id', 'row_version', '__lookups', 'name'].map(isTechnical)).toEqual([true, true, true, false]);
-  });
-
-  it('reads a row with what the server says about its links', () => {
-    const record = listRecord({ id: 'r1', name: 'Acme', row_version: '7', __lookups: { owner_ref: { exists: true, is_active: true, name: 'Sara' } } });
-    expect(record).toMatchObject({ id: 'r1', row_version: 7, data: { name: 'Acme' }, lookups: { owner_ref: { name: 'Sara' } } });
-    expect(record.data).not.toHaveProperty('__lookups');
   });
 
   it('calls a record late only when its day has passed and it is still open', () => {

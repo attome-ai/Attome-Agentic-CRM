@@ -5,8 +5,8 @@ import { RouterLink } from '@angular/router';
 import { LangService, LocalFormat, TranslatePipe } from '@attome/base';
 import { AddressPipe, MessageComponent, PagerComponent } from '@attome/base/ui';
 import type { EntityRecord } from '@attome/xrm';
-import { richTextToPlainText } from '@attome/xrm/core/entity/data';
-import { CellText, ListCellComponent, ListColumn, listColumns, listRecord } from '@attome/xrm/core/entity/list';
+import { listRecord, richTextToPlainText } from '@attome/xrm/core/entity/data';
+import { CellText, ListCellComponent, ListColumn, listColumns } from '@attome/xrm/core/entity/list';
 import { answerTo } from '@attome/xrm/core/query/data';
 import { DashboardChartComponent, TimeNames, chartColor } from '@attome/xrm/dashboard/chart';
 
@@ -231,6 +231,12 @@ export class PageRowsComponent {
       const status = this.answer.problem()?.status;
       if (status !== 403 && status !== 404) return;
       untracked(() => { if (!this.ctx.designing()) this.ctx.refuse(this.node().id); });
+    });
+    // The last row of the last page is gone.
+    effect(() => {
+      const rows = this.rows();
+      const last = Math.max(1, Math.ceil((rows?.total ?? 0) / this.given()));
+      if (rows && !rows.records.length && this.page() > last) untracked(() => this.page.set(last));
     });
     // What happened last comes first, also when there is more of it than fits.
     effect(() => {

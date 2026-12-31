@@ -5,7 +5,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { pageProviders } from '../../../../../testing/page-providers';
-import { RecordChange, RecordChangeNotifier } from '../../services/record-change-notifier.service';
+import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/data';
 import { FileVersionsComponent } from './file-versions.component';
 
 const SESSION = '00000000-0000-0000-0000-000000000000';

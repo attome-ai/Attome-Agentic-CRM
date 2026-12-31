@@ -10,7 +10,7 @@ export { plainName } from './lib/plain-name';
 export { pairOf, pairedFields } from './lib/record-pair';
 export type {
   FieldType, FieldSchema, EntitySchema, RelationshipSchema,
-  ChoiceOptions, ChoiceStyle, LookupOptions, FileOptions, TextOptions, DateOptions,
+  ChoiceOptions, ChoiceStyle, LookupOptions, FileOptions, NumberOptions, TextOptions, DateOptions,
   // U9 (D-604) — formula field options.
   FormulaOptions, FormulaResultType,
   EntityRecord, LookupMeta,

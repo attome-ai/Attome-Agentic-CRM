@@ -61,26 +61,48 @@ describe('ScanService (B16-T1)', () => {
     expect(svc.loads).toHaveBeenCalledTimes(1);
   });
 
-  it('stop releases tracks', async () => {
-    vi.useFakeTimers();
-    const tracks = [{ stop: vi.fn() }, { stop: vi.fn() }];
-    const stream = { getTracks: () => tracks } as unknown as MediaStream;
-    Object.defineProperty(globalThis.navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: vi.fn(async () => stream) },
+  /** Every opened camera with its two tracks, in turn. */
+  function cameras() {
+    const opened: { stop: ReturnType<typeof vi.fn> }[][] = [];
+    const getUserMedia = vi.fn(async () => {
+      const tracks = [{ stop: vi.fn() }, { stop: vi.fn() }];
+      opened.push(tracks);
+      return { getTracks: () => tracks } as unknown as MediaStream;
     });
+    Object.defineProperty(globalThis.navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    return { off: () => opened.map(tracks => tracks.every(track => track.stop.mock.calls.length === 1)) };
+  }
+  const picture = () => ({ readyState: 4, videoWidth: 2, videoHeight: 2, play: vi.fn(), srcObject: null } as unknown as HTMLVideoElement);
+
+  it('releases the camera after the first code', async () => {
+    vi.useFakeTimers();
+    const { off } = cameras();
     const svc = new StubbedScan();
-    const video = { readyState: 4, videoWidth: 2, videoHeight: 2, play: vi.fn(), srcObject: null } as unknown as HTMLVideoElement;
+    const video = picture();
     vi.spyOn(svc, 'decodeFrame').mockResolvedValue([{ format: 'code_128', rawValue: 'A-1' }]);
     const first = firstValueFrom(svc.startCamera(video, { continuous: false }));
     await vi.advanceTimersByTimeAsync(300);
     await expect(first).resolves.toEqual({ format: 'code_128', rawValue: 'A-1' });
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({ video: { facingMode: 'environment' } });
-    expect(video.srcObject).toBe(stream);
-    // Completing after the first code tore the subscription down, releasing the camera.
-    expect(tracks.every(t => t.stop.mock.calls.length === 1)).toBe(true);
-    svc.stop();
-    expect(tracks[0].stop).toHaveBeenCalledTimes(1);
+    expect(video.srcObject).not.toBeNull();
+    expect(off()).toEqual([true]);
+  });
+
+  // regression: closing one took the picture of the other away, and left its own camera on.
+  it('releases its own camera when two are open, and one that opens too late at once', async () => {
+    const { off } = cameras();
+    const svc = new StubbedScan();
+    const first = svc.startCamera(picture(), { continuous: true }).subscribe();
+    const second = svc.startCamera(picture(), { continuous: true }).subscribe();
+    await Promise.resolve();
+    await Promise.resolve();
+    first.unsubscribe();
+    expect(off()).toEqual([true, false]);
+    second.unsubscribe();
+    svc.startCamera(picture(), { continuous: true }).subscribe().unsubscribe();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(off()).toEqual([true, true, true]);
   });
 
   it('maps zxing format names', () => {

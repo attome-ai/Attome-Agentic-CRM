@@ -58,6 +58,15 @@ describe('AmountComponent', () => {
     expect(field.value).toBe('30,000.50');
   });
 
+  // regression: the selection was gone once the plain number was drawn, so "3" typed into 25,000.00 made it 250003.
+  it('is selected when somebody goes into it, so that typing replaces it', async () => {
+    const { fixture, field } = render(25000);
+    field.dispatchEvent(new Event('focus'));
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(['25000', 0, 5]);
+  });
+
   it('keeps what is not a number, marks it, and leaves the amount alone', () => {
     const { fixture, field } = render(10);
     field.dispatchEvent(new Event('focus'));

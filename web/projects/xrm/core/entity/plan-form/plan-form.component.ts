@@ -1,11 +1,10 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ReactiveFormsModule } from '@angular/forms';
+import { FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ApiError, SdkService } from '@attome/base';
-import { MessageComponent } from '@attome/base/ui';
 import { EngineFormBase, RecordFactsComponent, XrmAsideDirective, XrmBaseFormComponent, XrmTabDirective, recordTabDefs } from '@attome/xrm/core/entity';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
-import { withoutPairs } from '@attome/xrm/core/entity/data';
+import { RuntimeFormAnswers, withoutPairs } from '@attome/xrm/core/entity/data';
 import type { FieldSchema } from '@attome/xrm';
 
 import {
@@ -24,12 +23,13 @@ import { PlanSectionComponent } from './plan-section.component';
  * of it. Without a form id it lays out the default form (`defaultPlan`), so an
  * entity nobody has designed a form for still opens. A12-T4's extension hooks
  * run on load, on a typing pause and before a save; the save itself still runs the write hooks on the server.
+ * An answer of theirs counts only while it is about the values on the form.
  */
 @Component({
   selector: 'xrm-plan-form',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, MessageComponent, PlanSectionComponent, RecordFactsComponent, XrmAsideDirective, XrmBaseFormComponent, XrmTabDirective],
+  imports: [ReactiveFormsModule, PlanSectionComponent, RecordFactsComponent, XrmAsideDirective, XrmBaseFormComponent, XrmTabDirective],
   templateUrl: './plan-form.component.html',
 })
 export class PlanFormComponent extends EngineFormBase {
@@ -37,17 +37,19 @@ export class PlanFormComponent extends EngineFormBase {
   readonly formId = input<string | null>(null);
 
   private readonly sdk = inject(SdkService);
+  private readonly runtimeForms = inject(RuntimeFormAnswers);
   private readonly destroy = inject(DestroyRef);
   protected override readonly placesEveryField = true;
 
   private readonly publishedPlan = signal<FormPlanShape | null>(null);
-  /** The published form's plan, or the default one built from the schema. */
+  /** The published form is not there any more: the default one takes its place. */
+  private readonly formGone = signal(false);
+  /** The published form's plan, or the default one built from the schema; none until it is there. */
   readonly plan = computed<FormPlanShape | null>(() => {
-    if (this.formId() !== null) return this.publishedPlan();
+    if (this.formId() !== null && !this.formGone()) return this.publishedPlan();
     const schema = this.schema();
     return schema ? defaultPlan(this.name(), schema.fields) : null;
   });
-  readonly planError = signal<string | null>(null);
 
   /** The plan's tabs with their sections; empty until the plan arrives. */
   readonly planTabs = computed<LaidOutTab[]>(() => {
@@ -56,9 +58,15 @@ export class PlanFormComponent extends EngineFormBase {
   });
 
   override ngOnInit(): void {
-    const formId = this.formId();
-    if (formId !== null) this.loadPlan(formId);
+    this.destroy.onDestroy(() => this.dropQuestion());
     super.ngOnInit();
+    this.loadPlan();
+  }
+
+  /** Asks again for whatever could not be loaded. */
+  override retry(): void {
+    super.retry();
+    if (!this.plan()) this.loadPlan();
   }
 
   /** The sections of each tab with something in them, their names and fields. */
@@ -87,13 +95,10 @@ export class PlanFormComponent extends EngineFormBase {
     id: tab.id, sections: tab.sections.filter(part => !this.beside().includes(part)),
   })));
 
-  protected reloadPlan(): void {
+  /** Beside the record, not after it. The page shows once both are there: without its plan it has no fields. */
+  private loadPlan(): void {
     const formId = this.formId();
-    this.planError.set(null);
-    if (formId !== null) this.loadPlan(formId);
-  }
-
-  private loadPlan(formId: string): void {
+    if (formId === null) return;
     this.sdk.get<FormPlanShape>(`/api/v1/model/forms/${encodeURIComponent(formId)}/plan`)
       .pipe(takeUntilDestroyed(this.destroy))
       .subscribe({
@@ -101,11 +106,17 @@ export class PlanFormComponent extends EngineFormBase {
           this.publishedPlan.set(plan);
           this.openFirstTab();
         },
-        error: (e: ApiError) => this.planError.set(this.lang.errorText(e)),
+        error: (e: ApiError) => {
+          if (e.kind !== 'not_found') { this.loadFailure.set(e); return; }
+          // The router opens the record again with the form there is now.
+          if (this.runtimeForms.gone(this.name(), formId)) return;
+          this.formGone.set(true);
+          this.openFirstTab();
+        },
       });
   }
 
-  /** The base form chose its first tab before the plan's tabs existed. */
+  /** The base form chose its first tab before there was a plan with tabs. Nothing of the form shows yet. */
   private openFirstTab(): void {
     this.activeTab.set(this.tabs()[0]?.id ?? 'plan-0');
   }
@@ -137,11 +148,25 @@ export class PlanFormComponent extends EngineFormBase {
 
   /** The form events with an extension on this entity (from the last answer). */
   readonly hookEvents = signal<readonly FormHookEvent[]>([]);
-  /** The extensions' last refusal, in the person's language. */
-  readonly hookMessage = signal<string | null>(null);
+  /** What the extensions said last of the values on the form. */
+  private readonly hookAnswer = signal<FormHookAnswer | null>(null);
+  /** Their refusal, in the person's language. */
+  readonly hookMessage = computed(() => {
+    const answer = this.hookAnswer();
+    return answer ? rejectionText(answer, this.lang.current()) : null;
+  });
+  /**
+   * What they said of a stored record as it was opened, and the values that
+   * was about. Reading a record changes nothing: what they set is filled in
+   * once somebody edits it.
+   */
+  private atOpening: { answer: FormHookAnswer; sent: Record<string, unknown> } | null = null;
   private changeTimer: ReturnType<typeof setTimeout> | null = null;
-  private applyingHook = false;
-  private loadHookRan = false;
+  private filling = false;
+  /** The form whose first values the extensions have seen. */
+  private seen: FormGroup | null = null;
+  /** Counts the questions: an answer to an earlier one is about values that are not on the form any more. */
+  private hookTurn = 0;
 
   /**
    * Asks the server to run the entity's extensions for `event` on the form's
@@ -150,29 +175,16 @@ export class PlanFormComponent extends EngineFormBase {
    * hooks on the server).
    */
   runHooks(event: FormHookEvent): Promise<FormHookAnswer | null> {
-    const form = this.form();
+    this.dropQuestion();
+    const turn = this.hookTurn;
+    const sent = this.form().getRawValue() as Record<string, unknown>;
     return new Promise(resolve => {
       this.sdk.post<FormHookAnswer>(`/api/v1/${encodeURIComponent(this.name())}/form-hooks`, {
-        body: {
-          event,
-          record_id: this.id(),
-          values: form.getRawValue() as Record<string, unknown>,
-          previous: this.record?.data ?? null,
-        },
-      }).subscribe({
+        body: { event, record_id: this.id(), values: sent, previous: this.record?.data ?? null },
+      }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: answer => {
           this.hookEvents.set(answer.events);
-          const changes = Object.entries(answer.changes).filter(([name]) => form.contains(name));
-          if (changes.length) {
-            this.applyingHook = true;
-            for (const [name, value] of changes) {
-              const control = form.get(name);
-              control?.setValue(value);
-              control?.markAsDirty();
-            }
-            this.applyingHook = false;
-          }
-          this.hookMessage.set(rejectionText(answer, this.lang.current()));
+          if (turn === this.hookTurn) this.take(answer, event, sent);
           resolve(answer);
         },
         error: () => resolve(null),
@@ -180,42 +192,80 @@ export class PlanFormComponent extends EngineFormBase {
     });
   }
 
-  protected override onSchemaLoaded(): void {
-    if (this.formId() === null) this.openFirstTab();
-    queueMicrotask(() => {
-      if (!this.id()) this.runLoadHook();
-      this.form().valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(() => this.scheduleChangeHooks());
-    });
+  private take(answer: FormHookAnswer, event: FormHookEvent, sent: Record<string, unknown>): void {
+    this.hookAnswer.set(answer);
+    if (this.viewOnly()) return;
+    if (event === 'load' && this.isEdit()) this.atOpening = { answer, sent };
+    if (!this.atRest()) this.fillWith(answer, sent, event === 'load' && !this.isEdit());
   }
 
+  private fillWith(answer: FormHookAnswer, sent: Record<string, unknown>, quietly = false): void {
+    this.filling = true;
+    this.fillIn(answer.changes, sent, quietly);
+    this.filling = false;
+  }
+
+  /** Nobody waits any more for the answer to the last question, nor for the next one to be asked. */
+  private dropQuestion(): void {
+    this.hookTurn++;
+    if (this.changeTimer) clearTimeout(this.changeTimer);
+    this.changeTimer = null;
+  }
+
+  protected override onSchemaLoaded(): void { this.openFirstTab(); }
+  protected override onStarted(): void { this.begin(); }
+
+  /** The first time it was opened; after that it was saved or read again, and what was said before is over. */
   protected override onRecordLoaded(): void {
-    this.runLoadHook();
+    if (this.seen !== this.form()) { this.begin(); return; }
+    this.dropQuestion();
+    this.atOpening = null;
+    this.hookAnswer.set(null);
+    this.scheduleChangeHooks();
   }
 
-  /** `load` runs once, when the form first has its values; not again after a save or reload. */
-  private runLoadHook(): void {
-    if (this.loadHookRan) return;
-    this.loadHookRan = true;
+  /** The form has its first values: the extensions see them, and from now on what somebody changes. */
+  private begin(): void {
+    const form = this.form();
+    this.seen = form;
+    form.valueChanges.pipe(takeUntilDestroyed(this.destroy)).subscribe(() => this.scheduleChangeHooks());
     void this.runHooks('load');
   }
 
   /** After an edit, once typing pauses, when an extension listens. */
   private scheduleChangeHooks(): void {
-    if (this.applyingHook || !this.hookEvents().includes('change')) return;
+    if (this.filling || !this.hookEvents().includes('change')) return;
     if (this.changeTimer) clearTimeout(this.changeTimer);
     this.changeTimer = setTimeout(() => {
       this.changeTimer = null;
-      void this.runHooks('change');
+      // What is typed during a save is asked about after it, and what only came back from the server not at all.
+      if (this.saving()) this.scheduleChangeHooks();
+      else if (this.dirty()) void this.runHooks('change');
     }, CHANGE_DEBOUNCE_MS);
   }
 
-  /** A before-save extension runs first; its refusal stops the save, its values are saved with the rest. */
+  override edit(): void {
+    super.edit();
+    if (this.atOpening) this.fillWith(this.atOpening.answer, this.atOpening.sent);
+  }
+
+  /** The record is as it was opened again, and so is what was said of it. */
+  override async stopEditing(): Promise<void> {
+    await super.stopEditing();
+    if (this.unsaved()) return;
+    this.dropQuestion();
+    this.hookAnswer.set(this.atOpening?.answer ?? null);
+  }
+
+  /** A before-save extension runs first, as part of the save; its refusal stops it, its values are saved with the rest. */
   override save(duplicateReason?: string, takeTheirs: readonly string[] = []): void {
-    if (!this.hookEvents().includes('before_save')) {
+    if (!this.canSave() || !this.hookEvents().includes('before_save')) {
       super.save(duplicateReason, takeTheirs);
       return;
     }
+    this.beginSave();
     void this.runHooks('before_save').then(answer => {
+      this.completeSave();
       if (answer?.rejection) this.goOn(null);
       else super.save(duplicateReason, takeTheirs);
     });

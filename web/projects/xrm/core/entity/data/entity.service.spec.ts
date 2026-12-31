@@ -74,6 +74,45 @@ describe('EntityService schema cache', () => {
     expect(second[0]).toEqual(schema('account'));
   });
 
+  // regression: the names of linked records came with a list and were thrown away, so a page asked for each of them again or showed none.
+  it('keeps the names of linked records that a list brings', async () => {
+    const seen: unknown[] = [];
+    service.list('deal', { filters: [{ field: 'stage', op: 'in', value: ['open', 'won'] }], limit: 20 }).subscribe(page => seen.push(...page.data));
+    await tick();
+    const request = httpMock.expectOne(`${API}/api/v1/query/execute`);
+    expect(request.request.body).toMatchObject({ entity: 'deal', page_size: 20, filters: [{ field: 'stage', op: 'in', value: ['open', 'won'] }] });
+    request.flush({ metadata: {}, data: { records: [{ id: 'd1', name: 'Fit-out', account_ref: 'a1', row_version: 4, __lookups: { account_ref: { exists: true, is_active: true, name: 'Rawabi' } } }], total: 1 } });
+    await tick();
+    expect(seen).toMatchObject([{ id: 'd1', row_version: 4, lookups: { account_ref: { name: 'Rawabi' } } }]);
+  });
+
+  it('sends the steps of one save together, all or none', async () => {
+    const seen: unknown[] = [];
+    const steps = [
+      { ref: 'why', method: 'create' as const, entity: 'forecast_adjustment', body: { reason: 'Signed' } },
+      { ref: 'cell', method: 'update' as const, entity: 'forecast_cell', id: 'c1', if_match: 3, body: { adjusted_amount: 5 } },
+    ];
+    service.saveTogether(steps).subscribe(answer => seen.push(answer));
+    await tick();
+    const request = httpMock.expectOne(`${API}/api/v1/composite`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ all_or_none: true, operations: steps });
+    request.flush({ results: [{ ref: 'why', status: 201 }, { ref: 'cell', status: 200 }] });
+    await tick();
+    expect(seen).toEqual([{ results: [{ ref: 'why', status: 201 }, { ref: 'cell', status: 200 }] }]);
+  });
+
+  it('sends steps that stand on their own under a key, so that a second try stores nothing twice', async () => {
+    const steps = [{ ref: 'l0', method: 'create' as const, entity: 'order_line', body: { sku: 'A' } }];
+    service.saveEach(steps, 'k-1').subscribe();
+    await tick();
+    const request = httpMock.expectOne(`${API}/api/v1/composite`);
+    expect(request.request.body).toEqual({ all_or_none: false, operations: steps });
+    expect(request.request.headers.get('x-idempotency-key')).toBe('k-1');
+    request.flush({ results: [{ ref: 'l0', status: 201 }] });
+    await tick();
+  });
+
   it('writes the names that come with the product as sentences, and leaves the wording of this deployment', async () => {
     const field = (name: string, display_name: string, more = {}) => ({ id: name, name, display_name, field_type: 'text', ...more });
     const seen: EntitySchema[] = [];

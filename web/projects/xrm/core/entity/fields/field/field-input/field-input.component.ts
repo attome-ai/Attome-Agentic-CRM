@@ -1,10 +1,11 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
-  ChangeDetectionStrategy, Component, Directive, ElementRef, OnDestroy, OnInit, computed, inject, input, signal, viewChild,
+  ChangeDetectionStrategy, Component, Directive, ElementRef, Injector, OnDestroy, OnInit, afterNextRender, computed, effect, inject, input,
+  signal, untracked, viewChild,
 } from '@angular/core';
 import { AbstractControl, ControlContainer, FormGroup, FormGroupDirective, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { Subscription, from } from 'rxjs';
 import {
   CurrencyService, HijriParts, LangService, LocalFormat, TranslatePipe, UserPreferencesService, fromHijri, hijriMonthName, toHijri,
 } from '@attome/base';
@@ -26,6 +27,7 @@ import { FieldValueComponent } from '../field-value/field-value.component';
 import { ImageUploadComponent } from '../image-upload/image-upload.component';
 import { ReadTextService, captureFrame } from '../read-text.service';
 import { RichTextEditorComponent } from '../rich-text-editor/rich-text-editor.component';
+import { JsonBoxDirective } from './json-box.directive';
 import { RollupExplainComponent } from './rollup-explain.component';
 import { ScanFieldOptions, scanToValues } from './scan-to-values';
 
@@ -53,7 +55,7 @@ export class FieldBoxDirective {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     AmountComponent, AnyRecordPickerComponent, AttachmentComponent, ComboComponent, FieldBoxDirective, FieldHistoryComponent, FieldValueComponent, ImageUploadComponent,
-    NgTemplateOutlet, ReactiveFormsModule, RecordPickerComponent,
+    JsonBoxDirective, NgTemplateOutlet, ReactiveFormsModule, RecordPickerComponent,
     RichTextEditorComponent, RollupExplainComponent, RouterLink, TranslatePipe,
   ],
   viewProviders: [{ provide: ControlContainer, useExisting: FormGroupDirective }],
@@ -93,6 +95,17 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   private readonly native   = inject(NativeService);
   private readonly names    = inject(RecordNames);
   private readonly suggestions = inject(FieldSuggestionService);
+  private readonly injector = inject(Injector);
+
+  constructor() {
+    // Another record is open, or this one is only being read now: nothing asked for before may land in it.
+    effect(() => {
+      this.recordId();
+      this.locked();
+      this.policyHidden();
+      untracked(() => this.forget());
+    });
+  }
 
   /** The field's name as people read it. */
   readonly caption = computed(() => this.field().display_name || this.field().name);
@@ -153,12 +166,32 @@ export class FieldInputComponent implements OnInit, OnDestroy {
 
   // ── A suggestion from the assistant ───────────────────────────────────────
   readonly suggesting = signal(false);
-  readonly suggestionNote = signal<{ text: string; failed: boolean } | null>(null);
+  /** What came of asking: why there is none, or what was put in the field and what stood there before. */
+  private readonly suggestionNote = signal<{ text: string; put?: { value: unknown; before: unknown; dirty: boolean } } | null>(null);
+  /** It is called a suggestion for as long as it stands there as it came, unsaved. */
+  readonly shownNote = computed(() => {
+    const note = this.suggestionNote();
+    this.turn();
+    return !note?.put || (this.ctrl.dirty && this.ctrl.value === note.put.value) ? note : null;
+  });
+  /** What was asked for and has not answered: a suggestion, the device's place. */
+  private asked = new Subscription();
   /** The field's builder wrote how the assistant is to fill it. */
   readonly canSuggest = computed(() => {
     const prompt = (this.field().options as { ai?: { prompt?: string } | null } | null)?.ai?.prompt;
     return !!prompt && !!this.entityName() && !!this.recordId();
   });
+
+  private forget(): void {
+    this.asked.unsubscribe();
+    this.asked = new Subscription();
+    this.suggesting.set(false);
+    this.suggestionNote.set(null);
+    this.locating.set(false);
+    this.checkInFailed.set(false);
+    this.closeScan();
+    this.scanError.set(null);
+  }
 
   /** Puts what the assistant proposes in the field, unsaved, for the person to check. */
   suggest(): void {
@@ -166,22 +199,32 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     if (!entity || !id || this.suggesting()) return;
     this.suggesting.set(true);
     this.suggestionNote.set(null);
-    this.suggestions.suggest(entity, id, field.name).subscribe({
+    this.asked.add(this.suggestions.suggest(entity, id, field.name).subscribe({
       next: text => {
         this.suggesting.set(false);
         const value = text === null ? undefined : suggestedValue(field, text);
         if (value === undefined) {
-          this.suggestionNote.set({ text: this.lang.translate('fieldInput.suggestNothing'), failed: true });
+          this.suggestionNote.set({ text: this.lang.translate('fieldInput.suggestNothing') });
           return;
         }
+        const { value: before, dirty } = this.ctrl;
         this.restoreValue(value);
-        this.suggestionNote.set({ text: this.lang.translate('fieldInput.suggested'), failed: false });
+        this.suggestionNote.set({ text: this.lang.translate('fieldInput.suggested'), put: { value, before, dirty } });
       },
       error: error => {
         this.suggesting.set(false);
-        this.suggestionNote.set({ text: this.lang.errorText(error), failed: true });
+        this.suggestionNote.set({ text: this.lang.errorText(error) });
       },
-    });
+    }));
+  }
+
+  /** Puts back what stood in the field when the suggestion came, also what was typed while the assistant was thinking. */
+  undoSuggestion(): void {
+    const put = this.suggestionNote()?.put;
+    this.suggestionNote.set(null);
+    if (!put) return;
+    this.restoreValue(put.before);
+    if (!put.dirty) this.ctrl.markAsPristine();
   }
 
   // ── Scanning (B16-T4) ─────────────────────────────────────────────────────
@@ -195,7 +238,8 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   });
   readonly scanOpen  = signal(false);
   readonly scanError = signal<string | null>(null);
-  private scanSub: Subscription | null = null;
+  /** The camera while it is open, with the text that is being read from its picture. */
+  private camera: Subscription | null = null;
   /** B16-T14: whether this deployment can read text from an image (asked when the camera opens). */
   readonly readTextAvailable = signal(false);
   readonly readingText = signal(false);
@@ -209,21 +253,22 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     if (this.field().field_type === 'text') {
       this.readTextApi.available().subscribe(available => this.readTextAvailable.set(available));
     }
-    // The <video> renders with the panel; start once it exists.
-    queueMicrotask(() => {
+    const camera = this.camera = new Subscription();
+    // Once its picture is drawn.
+    afterNextRender(() => {
       const video = this.scanVideoRef()?.nativeElement;
-      if (!video) return;
-      this.scanSub = this.scanner.startCamera(video, { continuous: false }).subscribe({
+      if (!video || camera.closed) return;
+      camera.add(this.scanner.startCamera(video, { continuous: false }).subscribe({
         next: r => this.applyScan(r.rawValue, r.format),
         error: () => { this.scanError.set('fieldInput.scan.cameraDenied'); this.closeScan(); },
-      });
-    });
+      }));
+    }, { injector: this.injector });
   }
 
   closeScan(): void {
-    this.scanSub?.unsubscribe();
-    this.scanSub = null;
-    this.scanner.stop();
+    this.camera?.unsubscribe();
+    this.camera = null;
+    this.readingText.set(false);
     this.scanOpen.set(false);
   }
 
@@ -239,17 +284,16 @@ export class FieldInputComponent implements OnInit, OnDestroy {
       this.scanError.set('fieldInput.scan.readTextFailed');
       return;
     }
+    this.scanError.set(null);
     this.readingText.set(true);
-    this.readTextApi.read(frame, 'image/jpeg').subscribe({
+    this.camera?.add(this.readTextApi.read(frame, 'image/jpeg').subscribe({
       next: read => {
-        this.readingText.set(false);
         this.closeScan();
         const text = read.text.trim();
         if (!text) {
           this.scanError.set('fieldInput.scan.noTextFound');
           return;
         }
-        this.scanError.set(null);
         this.ctrl.setValue(text);
         this.ctrl.markAsDirty();
       },
@@ -257,7 +301,7 @@ export class FieldInputComponent implements OnInit, OnDestroy {
         this.readingText.set(false);
         this.scanError.set('fieldInput.scan.readTextFailed');
       },
-    });
+    }));
   }
 
   /** Puts one scan into the form: the value, and GS1 batch and expiry into their fields. */
@@ -347,43 +391,19 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     this.ctrl.markAsDirty();
   }
 
-  /** B17-T7: the device's position could not be read. */
+  /** B17-T7: the device is asked where it is, which can take a while; it could not say. */
+  readonly locating = signal(false);
   readonly checkInFailed = signal(false);
 
   /** B17-T7: writes the device's position as the field's `lat,lng`. */
-  async checkIn(): Promise<void> {
-    const position = await this.native.getPosition();
-    this.checkInFailed.set(!position);
-    if (position) {
-      this.setGeo(`${position.latitude.toFixed(6)},${position.longitude.toFixed(6)}`);
-    }
-  }
-
-  /** A2-T3: why the JSON text does not parse, if it does not. */
-  readonly jsonError = signal(false);
-
-  /** A2-T3: the control's JSON document as indented text. */
-  jsonText(): string {
-    const value: unknown = this.ctrl.value;
-    return value === null || value === undefined ? '' : JSON.stringify(value, null, 2);
-  }
-
-  /** A2-T3: writes the parsed document; text that does not parse is kept off the control. */
-  setJson(raw: string): void {
-    if (raw.trim() === '') {
-      this.jsonError.set(false);
-      this.ctrl.setValue(null);
-      this.ctrl.markAsDirty();
-      return;
-    }
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      this.jsonError.set(false);
-      this.ctrl.setValue(parsed);
-      this.ctrl.markAsDirty();
-    } catch {
-      this.jsonError.set(true);
-    }
+  checkIn(): void {
+    this.locating.set(true);
+    this.checkInFailed.set(false);
+    this.asked.add(from(this.native.getPosition()).subscribe(position => {
+      this.locating.set(false);
+      this.checkInFailed.set(!position);
+      if (position) this.setGeo(`${position.latitude.toFixed(6)},${position.longitude.toFixed(6)}`);
+    }));
   }
 
   /** The Hijri date the control holds, if any. */
@@ -530,7 +550,8 @@ export class FieldInputComponent implements OnInit, OnDestroy {
     if (control?.touched && control.hasError('required')) {
       return this.locked() ? null : { key: 'fieldInput.isRequired', params: { field: this.caption() } };
     }
-    return control?.touched || control?.dirty ? checkFailure(control.errors) : null;
+    // JSON is no JSON until its last bracket: that is said once somebody has left the box.
+    return control?.touched || (control?.dirty && !control.hasError('json')) ? checkFailure(control.errors) : null;
   });
   /** What stands in the field is not accepted, here or by the server; the text below it says why. */
   readonly isRefused = computed(() => !!this.fault() || !!this.serverError());
@@ -663,7 +684,7 @@ export class FieldInputComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.closeScan();
+    this.forget();
     this.turnSub?.unsubscribe();
     this.currencyCodeSub?.unsubscribe();
     this.formulaCtrlValueSub?.unsubscribe();

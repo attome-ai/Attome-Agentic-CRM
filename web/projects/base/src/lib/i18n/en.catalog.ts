@@ -45,6 +45,8 @@ export const en = {
   authoring_locked:             'Configuration authoring is disabled on this deployment.',
   // AB5-T6 — a client code (`code`), not a kind: the system is read-only for now.
   read_only:                    'The system is read-only for now. You can still look things up; saving will work again soon.',
+  // The offline part's own answer: the phone app has no copy of what was asked for.
+  not_on_device:                'This is not on this device. It opens again once you are back online.',
   unknown:                      'An unexpected error occurred.',
   // NGB-3.3 — the client-synthesised `getAllPages` ceiling error.
   too_many_pages:               'This list is too large to load in full. Narrow the search or use a filtered view.',
@@ -72,8 +74,12 @@ export const en = {
     account_exists: 'There is an account with this email address or user name already.',
     record_in_use: 'Other records still point to this one. Change or delete those first.',
     busy_now: 'This is being worked on right now. Try again in a moment.',
+    code_used: 'This code has been used already. Have a new one sent.',
+    coupon_used_up: 'This discount code has been used up.',
+    coupon_used_by_you: 'You have used this discount code as often as you may.',
     exports_running: 'You already have several exports running. Wait until one has finished.',
     legal_hold: 'A legal hold keeps this record. It cannot be deleted, erased or archived until the hold is released.',
+    legal_hold_below: 'A legal hold keeps a record that would be deleted along with this one. Neither can be deleted until the hold is released.',
     retention_on_hold: 'A legal hold for the whole system is in force. Nothing may be deleted or archived until it is lifted in the configuration of the server.',
     retention_trial: 'The retention rules are only being tried out. The trial has to be ended in the configuration of the server before anything is approved.',
     policy_exists: 'There already is an active rule for this action. Change that one, or switch it off first.',

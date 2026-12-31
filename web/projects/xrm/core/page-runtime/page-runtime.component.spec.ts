@@ -203,6 +203,24 @@ describe('PageRuntimeComponent (T2-T2)', () => {
     expect(seen(root, 'invoices')).toBe(false);
   });
 
+  // regression: when the last records of the last page were gone, the list said it was empty although there were others.
+  it('goes back to the last page that has records', () => {
+    let total = 21;
+    rows.mockImplementation((_binding, _record, asked) => of({ ...DEALS, total, records: (asked?.page ?? 1) > Math.ceil(total / 10) ? [] : DEALS.records }));
+    const { fixture, root } = render(page([{ id: 'deals', type: 'list', binding: { entity: 'deal' } }]));
+    const settle = () => { for (let round = 0; round < 3; round++) fixture.detectChanges(); };
+    const asked = () => rows.mock.lastCall?.[2]?.page;
+    const next = () => { node(root, 'deals')!.querySelector<HTMLElement>('base-pager [data-testid="pager-next"]')!.click(); settle(); };
+    next();
+    next();
+    expect(asked()).toBe(3);
+    total = 12;
+    fixture.componentInstance.again();
+    settle();
+    expect(asked()).toBe(2);
+    expect(node(root, 'deals')!.querySelectorAll('tbody tr').length).toBe(2);
+  });
+
   it('tells a story in order, the latest first', () => {
     rows.mockImplementation(() => of({
       ...DEALS, columns: [testColumn('id'), testColumn('name'), testColumn('closed_on', 'date')],

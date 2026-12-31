@@ -31,6 +31,8 @@ export interface BinItem {
 export interface BinRestoreFailure extends BinItem {
   /** `not_found`, `forbidden`, `conflict`, `invalid` or `failed`. */
   code: string;
+  /** The rule that refused it, in the reader's language. */
+  message?: string;
   /** For `invalid`: the deleted record it points at. */
   parent?: BinItem;
 }
@@ -132,7 +134,7 @@ export class RecycleBinComponent {
     name: this.found.value()?.items.find(({ id }) => id === failure.id)?.label || this.names.record(failure.entity, failure.id) || this.names.type(failure.entity)?.name || '',
     why: failure.parent
       ? this.lang.translate('recycleBin.why.parent', { type: this.names.type(failure.parent.entity)?.name ?? '' })
-      : this.say(`why.${CODES.includes(failure.code) ? failure.code : 'failed'}`),
+      : failure.message || this.say(`why.${CODES.includes(failure.code) ? failure.code : 'failed'}`),
   })));
 
   protected readonly columns = computed<DataColumn<DeletedRecord>[]>(() => [

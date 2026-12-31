@@ -85,9 +85,12 @@ describe('@attome/base/ui', () => {
 
   it('keeps a row with no value last when sorted by it', () => {
     const { el, numbers, fixture } = setUp();
-    (el.querySelectorAll('th .sort')[2] as HTMLElement).click();
-    fixture.detectChanges();
+    const sort = () => { (el.querySelectorAll('th .sort')[2] as HTMLElement).click(); fixture.detectChanges(); };
+    sort();
     expect(numbers()).toEqual(['INV-10', 'INV-9']);
+    // The largest first is no reason to begin with nothing.
+    sort();
+    expect(numbers()).toEqual(['INV-9', 'INV-10']);
   });
 
   it('shows one page of rows and moves to the next', () => {
@@ -96,6 +99,36 @@ describe('@attome/base/ui', () => {
     click('[data-testid="pager-next"]');
     expect(numbers()).toEqual(['INV-11']);
     expect((el.querySelector('[data-testid="pager-next"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // regression: when the last row of the last page was deleted, the table stood there without rows and without a way back.
+  it('shows the page before when the last one runs out of rows', () => {
+    const { fixture, host, numbers, click } = setUp();
+    click('[data-testid="pager-next"]');
+    expect(numbers()).toEqual(['INV-11']);
+    host.rows.set(INVOICES.filter(one => one.id !== 'c'));
+    fixture.detectChanges();
+    expect(numbers()).toEqual(['INV-9', 'INV-10']);
+  });
+
+  // regression: a list the server cuts into pages said "There is nothing here" then, with fifty rows on the page before.
+  it('asks for the page before when the server has none left for this one', () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideAttomeI18n(), { provide: ATTOME_CONFIG, useValue: { apiUrl: '' } }] });
+    const fixture = TestBed.createComponent(DataTableComponent<Invoice>);
+    const turned = vi.fn();
+    fixture.componentInstance.turned.subscribe(turned);
+    const give = (all: Record<string, unknown>) => { for (const [name, value] of Object.entries(all)) fixture.componentRef.setInput(name, value); fixture.detectChanges(); };
+    const says = (what: string) => (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="message-${what}"]`) !== null;
+    give({ label: 'Invoices', columns: [{ key: 'number', label: 'Number' }], rows: [], total: 5, at: 4, pageSize: 2 });
+    expect(turned).toHaveBeenCalledExactlyOnceWith(3);
+    // Until its rows come there is nothing to say about them.
+    give({ at: 3 });
+    expect([says('loading'), says('empty')]).toEqual([true, false]);
+    give({ rows: [INVOICES[2]] });
+    expect(fixture.nativeElement.textContent).toContain('INV-11');
+    give({ rows: [], total: 0, at: 1 });
+    expect([says('loading'), says('empty')]).toEqual([false, true]);
+    expect(turned).toHaveBeenCalledOnce();
   });
 
   it('finds a word without its accents, and offers a way back when nothing matches', () => {

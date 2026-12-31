@@ -30,6 +30,7 @@ import { WriteConsentComponent } from './write-consent.component';
       <base-message kind="loading" [rows]="3" />
     } @else {
       @if (said(); as text) { <p class="notice" data-tone="good" role="status" data-said><i class="las la-check-circle" aria-hidden="true"></i>{{ text }}</p> }
+      @if (status()!.restricted) { <p class="notice" data-tone="warning" data-restricted><i class="las la-ban" aria-hidden="true"></i>{{ 'consents.restricted' | translate }}</p> }
       <section class="card" aria-labelledby="consent-now">
         <h3 id="consent-now">{{ 'consents.heading' | translate }}</h3>
         <p class="hint">{{ (entityName() === 'account' ? 'consents.leadCompany' : 'consents.lead') | translate }}</p>

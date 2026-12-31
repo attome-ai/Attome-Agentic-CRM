@@ -208,12 +208,12 @@ function serveOffline(
     if (route.kind === 'schema') {
       const schema = await store.get<EntitySchema>('meta', schemaKey(route.entity));
       if (schema) return respond(schema);
-      throw refuse(404, 'not_on_device', lang.translate('offline.notOnDevice'));
+      throw refuse(404, 'not_on_device', lang.translate('errors.not_on_device'));
     }
     if (route.kind === 'views') {
       const views = await store.get<unknown[]>('meta', viewsKey(route.entity));
       if (views) return respond(views);
-      throw refuse(404, 'not_on_device', lang.translate('offline.notOnDevice'));
+      throw refuse(404, 'not_on_device', lang.translate('errors.not_on_device'));
     }
     const profile = await store.get<OfflineProfileBundle>('meta', PROFILE_KEY);
     const entity = profile?.entities.find(e => e.entity === route.entity) as ProfileEntity | undefined;
@@ -222,7 +222,7 @@ function serveOffline(
 
     if (route.kind === 'get') {
       const record = await store.getRecord<StoredRecord>(route.entity, route.id);
-      if (!record) throw refuse(404, 'not_on_device', lang.translate('offline.notOnDevice'));
+      if (!record) throw refuse(404, 'not_on_device', lang.translate('errors.not_on_device'));
       return respond(asResponse(route.id, record));
     }
     if (route.kind === 'list') return respond(await listResponse(store, route.entity, req.body));
@@ -262,7 +262,7 @@ function serveOffline(
       return respond(asResponse(id, record), 201);
     }
     const stored = await store.getRecord<StoredRecord>(route.entity, route.id);
-    if (!stored) throw refuse(404, 'not_on_device', lang.translate('offline.notOnDevice'));
+    if (!stored) throw refuse(404, 'not_on_device', lang.translate('errors.not_on_device'));
     if (route.kind === 'update') {
       const merged: StoredRecord = { ...stored, ...body };
       check(schema, merged, lang);

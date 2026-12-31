@@ -33,9 +33,10 @@ export { PredictionBannerComponent }  from './prediction-banner/prediction-banne
 // ── Fields ───────────────────────────────────────────────────────────────────
 export {
   AttachmentComponent, FieldInputComponent, FieldValueComponent, FileVersionsComponent, ImageUploadComponent, RichTextEditorComponent,
-  RecordChangeNotifier, UploadPipeline,
+  UploadPipeline,
 } from '@attome/xrm/core/entity/fields';
-export type { RecordChange, UploadTarget, UploadHandlers, UploadResult } from '@attome/xrm/core/entity/fields';
+export { RecordChangeNotifier }       from '@attome/xrm/core/entity/data';
+export type { UploadTarget, UploadHandlers, UploadResult } from '@attome/xrm/core/entity/fields';
 export { MultiLookupComponent, linksChanged } from './field/multi-lookup/multi-lookup.component';
 export { FileUploadService }          from '@attome/xrm/core/entity/kit';
 export type {

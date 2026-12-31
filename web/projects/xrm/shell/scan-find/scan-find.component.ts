@@ -88,9 +88,10 @@ export class ScanFindComponent {
   protected readonly hits = signal<ScanHit[]>([]);
   protected readonly message = signal<string | null>(null);
   private camera: Subscription | null = null;
+  private finding: Subscription | null = null;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.stopCamera());
+    inject(DestroyRef).onDestroy(() => this.close());
   }
 
   protected toggle(): void {
@@ -122,7 +123,8 @@ export class ScanFindComponent {
     this.busy.set(true);
     this.message.set(null);
     this.hits.set([]);
-    this.sdk.get<Page<ScanHit>>('/api/v1/scan/find', { query: { value: code } }).pipe(
+    this.finding?.unsubscribe();
+    this.finding = this.sdk.get<Page<ScanHit>>('/api/v1/scan/find', { query: { value: code } }).pipe(
       catchError((e: unknown) => {
         this.busy.set(false);
         this.message.set((e as ApiError).status === 404 ? 'shell.scan.off' : this.lang.errorText(e as ApiError));
@@ -143,8 +145,11 @@ export class ScanFindComponent {
     this.done.emit();
   }
 
+  /** Whoever closes it is no longer waiting: an answer that comes later opens nothing. */
   private close(): void {
     this.stopCamera();
+    this.finding?.unsubscribe();
+    this.busy.set(false);
     this.open.set(false);
     this.hits.set([]);
     this.message.set(null);
@@ -154,7 +159,6 @@ export class ScanFindComponent {
   private stopCamera(): void {
     this.camera?.unsubscribe();
     this.camera = null;
-    this.scanner.stop();
     this.cameraOn.set(false);
   }
 }

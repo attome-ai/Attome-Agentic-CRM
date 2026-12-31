@@ -159,6 +159,7 @@ export function checkFailure(errors: ValidationErrors | null): { key: string; pa
   if (errors['email']) return { key: 'xrmForm.check.format.email', params: {} };
   if (errors['timezone']) return { key: 'xrmForm.check.timezone', params: {} };
   if (errors['number']) return { key: 'xrmLines.noNumber', params: {} };
+  if (errors['json']) return { key: 'fieldInput.jsonInvalid', params: {} };
   if (errors['min']) return { key: 'xrmForm.check.min', params: { min: errors['min'].min } };
   if (errors['max']) return { key: 'xrmForm.check.max', params: { max: errors['max'].max } };
   return null;

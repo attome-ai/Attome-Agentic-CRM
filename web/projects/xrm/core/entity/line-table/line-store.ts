@@ -4,11 +4,11 @@ import type { ApiError } from '@attome/base';
 import { EMPTY, Observable, catchError, expand, reduce, throwError } from 'rxjs';
 
 import { storedRow } from './line-rows';
-import type { LineList, LineRow, LineStep, StepsAnswer } from './line-rows';
+import type { LineList, LineRow } from './line-rows';
 
 interface RowsPage { items: Record<string, unknown>[]; next_cursor?: string | null }
 
-/** Reads the lines of a document and stores what changed in them. */
+/** Reads the lines of a document. */
 @Injectable({ providedIn: 'root' })
 export class LineStore {
   private readonly sdk = inject(SdkService);
@@ -36,10 +36,5 @@ export class LineStore {
       reduce((rows, answer) => [...rows, ...answer.items.map(({ id, row_version, ...values }) => storedRow(String(id), Number(row_version), values))], [] as LineRow[]),
       catchError((error: ApiError) => quiet.length && error.status === 422 ? this.read(list, document, fields, []) : throwError(() => error)),
     );
-  }
-
-  /** Stores the steps, or none of them. */
-  save(steps: readonly LineStep[]): Observable<StepsAnswer> {
-    return this.sdk.post<StepsAnswer>('/api/v1/composite', { body: { all_or_none: true, operations: steps } });
   }
 }

@@ -5,16 +5,15 @@ import { AmountComponent } from '@attome/base/ui';
 import type { EntitySchema } from '@attome/xrm';
 import { AccessService } from '@attome/xrm/core/access/data';
 import { EntityRouteRegistry, EntityService, RECORD_PAGE } from '@attome/xrm/core/entity/data';
-import type { LineRecord, LineRules, LineRulesFactory, RecordValues } from '@attome/xrm/core/entity/data';
+import type { LineAnswer, LineRecord, LineRules, LineRulesFactory, RecordValues, SaveStep } from '@attome/xrm/core/entity/data';
 import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
-import { NEVER, Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { testField, testLink } from '../../../testing/list';
 import { openInTest } from '../../../testing/page';
 import { pageProviders } from '../../../testing/page-providers';
 import { testRecordPage } from '../../../testing/record-page';
-import type { LineStep } from './line-rows';
 import { LineTableComponent } from './line-table.component';
 
 const LIST = { entity: 'quote_line', via: 'quote_ref', fields: ['product_ref', 'quantity', 'unit_price', 'line_total'], editable: true, totals: ['grand_total'] };
@@ -32,23 +31,26 @@ describe('the lines of a document', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }); });
   afterEach(() => { vi.useRealTimers(); });
 
-  async function open(given: { lines?: object[]; isNew?: boolean; closed?: string; list?: object; may?: (key: string) => boolean; rules?: Partial<LineRules>; rulesOf?: LineRulesFactory; save?: (steps: LineStep[]) => Observable<unknown> } = {}) {
+  async function open(given: { lines?: object[]; isNew?: boolean; closed?: string; list?: object; may?: (key: string) => boolean; rules?: Partial<LineRules>; rulesOf?: LineRulesFactory; save?: (steps: SaveStep[]) => Observable<unknown> } = {}) {
     const asked: RecordValues[] = [];
-    const saved: LineStep[][] = [];
+    const saved: SaveStep[][] = [];
     const reads: object[] = [];
     const server = { lines: given.lines ?? LINES };
-    const post = (path: string, body: { spec?: object; operations?: LineStep[] }) => {
-      if (path === '/api/v1/query/run') { reads.push(body.spec!); return of({ items: server.lines, next_cursor: null }); }
-      if (path !== '/api/v1/composite') return NEVER;
-      saved.push(body.operations!);
-      return given.save?.(body.operations!) ?? of({ results: body.operations!.map(step => ({ ref: step.ref, status: 200, body: { id: step.id ?? `new-${step.ref}`, row_version: 9, data: step.body ?? {} } })) });
+    const post = (path: string, body: { spec?: object }) => {
+      if (path !== '/api/v1/query/run') return NEVER;
+      reads.push(body.spec!);
+      return of({ items: server.lines, next_cursor: null });
+    };
+    const saveTogether = (steps: SaveStep[]) => {
+      saved.push(steps);
+      return given.save?.(steps) ?? of({ results: steps.map(step => ({ ref: step.ref, status: 200, body: { id: step.id ?? `new-${step.ref}`, row_version: 9, data: step.body ?? {} } })) });
     };
     const page = testRecordPage({ currency: 'SAR', grand_total: 250 } as RecordValues, { fields: [testField('grand_total', 'currency')], isNew: given.isNew });
     TestBed.configureTestingModule({ providers: [
       ...pageProviders({ post }),
       { provide: RECORD_PAGE, useValue: () => page },
       { provide: AccessService, useValue: { ready: () => of(undefined), hasPrivilege: given.may ?? (() => true) } },
-      { provide: EntityService, useValue: { getSchema: () => of(SCHEMA), list: () => of({ data: [] }) } },
+      { provide: EntityService, useValue: { getSchema: () => of(SCHEMA), list: () => of({ data: [] }), saveTogether } },
     ] });
     TestBed.inject(EntityRouteRegistry).register('quote_line', { lines: () => ({
       closed: signal(given.closed ?? null), beside: { product_ref: 'sku' }, begins: { quantity: 1 }, workedOut: ['line_total'],
@@ -143,6 +145,98 @@ describe('the lines of a document', () => {
     // What the server works out is not sent.
     expect(page.saved[0].some(step => 'line_total' in (step.body ?? {}))).toBe(false);
     expect(page.given.part().changed()).toBe(false);
+  });
+
+  // regression: a quantity changed right before Save went with the price for the quantity before.
+  it('waits for a price that is on its way, and saves the line with that one', async () => {
+    const prices: Subject<LineAnswer>[] = [];
+    const page = await open({ isNew: true, lines: [], rules: { known: {
+      field: 'product_ref', fills: ['unit_price'], also: ['quantity'], about: signal('SAR'),
+      ask: () => { prices.push(new Subject<LineAnswer>()); return prices.at(-1)!; },
+    } } });
+    const answer = (price: number) => { const one = prices.at(-1)!; one.next({ values: { unit_price: price } }); one.complete(); };
+    const saved = () => page.saved.flat().map(step => step.body);
+    await page.choose(1, 'p3');
+    // Nothing is missing while the server is still being asked.
+    expect(page.given.part().fits()).toBe(true);
+    answer(100);
+    await page.type(page.box(1, 'quantity'), '50');
+    const done = vi.fn();
+    page.given.part().save('q1').subscribe({ complete: done });
+    expect(saved()).toEqual([]);
+    // Yet another quantity asks again, and that answer counts.
+    await page.type(page.box(1, 'quantity'), '100');
+    await page.pause();
+    expect(saved()).toEqual([]);
+    answer(80);
+    expect(done).toHaveBeenCalledOnce();
+    expect(saved()).toMatchObject([{ product_ref: 'p3', quantity: 100, unit_price: 80 }]);
+  });
+
+  it('leaves the price to the server when nobody could say what it is', async () => {
+    let fails = false;
+    const page = await open({ isNew: true, lines: [], rules: { known: {
+      field: 'product_ref', fills: ['unit_price'], also: ['quantity'], about: signal('SAR'),
+      ask: () => fails ? throwError(() => new Error('offline')) : of({ values: { unit_price: 100 } }),
+    } } });
+    await page.choose(1, 'p3');
+    fails = true;
+    await page.type(page.box(1, 'quantity'), '50');
+    await page.pause();
+    expect(page.part(AmountComponent, `${page.row(1)} [data-field="unit_price"]`).value()).toBeNull();
+    expect(page.given.part().fits()).toBe(true);
+    page.given.part().save('q1').subscribe();
+    expect(page.saved[0][0].body).toEqual({ quote_ref: 'q1', product_ref: 'p3', quantity: 50 });
+    // Whoever empties it has to say what it is.
+    await page.choose(2, 'p4');
+    await page.type(page.box(2, 'unit_price'), '9');
+    await page.type(page.box(2, 'unit_price'), '');
+    expect(page.given.part().fits()).toBe(false);
+  });
+
+  // regression: the currency of a draft and one of its lines were never saved together, however often somebody tried.
+  it('sends a line again that the server changed itself, and says so where somebody else did', async () => {
+    const outdated = { error: 'version_conflict', message: 'Changed.', current_version: 4 };
+    const save = (steps: SaveStep[]) => of({ results: steps.map(step => step.if_match === 4
+      ? { ref: step.ref, status: 200, body: { id: step.id, row_version: 5, data: step.body } }
+      : { ref: step.ref, status: 409, error: outdated }) });
+    for (const [quantity, versions] of [[2, [3, 4]], [7, [3]]] as const) {
+      TestBed.resetTestingModule();
+      const page = await open({ save });
+      page.given.edit();
+      await page.settle();
+      await page.type(page.box(1, 'unit_price'), '12');
+      page.server.lines = [{ ...LINES[0], row_version: 4, quantity }, LINES[1]];
+      const [done, failed] = [vi.fn(), vi.fn()];
+      page.given.part().save('q1').subscribe({ complete: done, error: failed });
+      await page.settle();
+      expect(page.saved.map(steps => steps[0].if_match)).toEqual(versions);
+      expect([done, failed].map(one => one.mock.calls.length)).toEqual(versions.length === 2 ? [1, 0] : [0, 1]);
+    }
+  });
+
+  it('keeps what is typed while the lines are on their way', async () => {
+    const answers: (() => void)[] = [];
+    const page = await open({ save: steps => new Observable(answer => {
+      answers.push(() => {
+        answer.next({ results: steps.map(step => ({ ref: step.ref, status: 200, body: { id: step.id, row_version: 4, data: step.body } })) });
+        answer.complete();
+      });
+    }) });
+    page.given.edit();
+    await page.settle();
+    await page.type(page.box(1, 'quantity'), '4');
+    page.given.part().save('q1').subscribe();
+    await page.type(page.box(1, 'quantity'), '5');
+    await page.press(`${page.row(2)} [data-remove]`);
+    answers[0]();
+    await page.settle();
+    expect(page.part(AmountComponent, `${page.row(1)} [data-field="quantity"]`).value()).toBe(5);
+    expect(page.given.part().changed()).toBe(true);
+    page.given.part().save('q1').subscribe();
+    expect(page.saved.map(steps => steps.map(({ method, id, if_match, body }) => [method, id, if_match, body?.['quantity']]))).toEqual([
+      [['update', 'l1', 3, 4]], [['delete', 'l2', 1, undefined], ['update', 'l1', 4, 5]],
+    ]);
   });
 
   it('shows the totals it worked out until the server has added the document up', async () => {
@@ -299,6 +393,23 @@ describe('the lines of a document', () => {
       ], 1]]);
       expect(page.given.part().changed()).toBe(false);
       expect(page.saved).toEqual([]);
+    });
+
+    it('keeps what is typed while they are on their way, and a line somebody else added', async () => {
+      const answer = new Subject<LineRecord[]>();
+      const page = await openWhole(() => answer);
+      await page.change();
+      await page.type(page.box(2, 'quantity'), '3');
+      await page.choose(3, 'p3');
+      page.given.part().save('q1').subscribe();
+      await page.type(page.box(2, 'quantity'), '4');
+      answer.next([...STORED.slice(0, 1), { id: 'l2', values: { ...STORED[1].values, quantity: 3 } }, { id: 'l3', values: { product_ref: 'p3', unit_price: 70 } }, { id: 'l4', values: { product_ref: 'p4', unit_price: 9 } }]);
+      answer.complete();
+      await page.settle();
+      expect(page.given.part().changed()).toBe(true);
+      page.whole.save.mockClear();
+      page.given.part().save('q1').subscribe();
+      expect(page.whole.save.mock.calls[0][1].map(({ id, values }) => [id, values['quantity']])).toEqual([['l1', 2], ['l2', 4], ['l3', undefined], ['l4', undefined]]);
     });
 
     it('works every line out again when something changes that belongs to all of them', async () => {

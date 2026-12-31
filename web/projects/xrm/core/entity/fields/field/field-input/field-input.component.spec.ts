@@ -3,7 +3,8 @@ import { TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 import { CurrencyService } from '@attome/base';
-import { ScanService } from '@attome/base/scan';
+import { NativeService } from '@attome/base/native';
+import { type ScanResult, ScanService } from '@attome/base/scan';
 import type { FieldSchema } from '@attome/xrm';
 import { EntityService } from '@attome/xrm/core/entity/data';
 import { NEVER, Subject, of, throwError } from 'rxjs';
@@ -30,12 +31,12 @@ function field(name: string, field_type: FieldSchema['field_type'], more: Partia
 @Component({
   standalone: true,
   imports: [ReactiveFormsModule, FieldInputComponent],
-  template: '<form [formGroup]="form"><attome-field-input [field]="field" [entityName]="entity" [recordId]="id" /></form>',
+  template: '<form [formGroup]="form"><attome-field-input [field]="field" [entityName]="entity" [recordId]="id()" /></form>',
 })
 class HostComponent {
   field!: FieldSchema;
   entity: string | null = 'contact';
-  id: string | null = 'rec-1';
+  readonly id = signal<string | null>('rec-1');
   form = new FormGroup<Record<string, FormControl>>({});
 }
 
@@ -57,6 +58,7 @@ const policy: XrmFieldPolicy = {
 const suggest = vi.fn();
 const available = vi.fn();
 const read = vi.fn();
+const startCamera = vi.fn();
 
 beforeEach(() => {
   lock.set(null);
@@ -67,6 +69,7 @@ beforeEach(() => {
   suggest.mockReset();
   available.mockReset().mockReturnValue(of(true));
   read.mockReset();
+  startCamera.mockReset().mockReturnValue(NEVER);
   TestBed.configureTestingModule({
     providers: [
       ...pageProviders({ get: vi.fn((path: string) => of(path === '/api/v1/sidebar' ? [] : { items: [] })), post: vi.fn() }),
@@ -74,7 +77,7 @@ beforeEach(() => {
       { provide: FileUploadService, useValue: { getDownloadUrl: () => NEVER, listVersions: () => NEVER } },
       { provide: FieldSuggestionService, useValue: { suggest } },
       { provide: ReadTextService, useValue: { available, read } },
-      { provide: ScanService, useValue: { startCamera: () => NEVER, stop: () => undefined } },
+      { provide: ScanService, useValue: { startCamera } },
       { provide: CurrencyService, useValue: CURRENCY },
       { provide: XRM_FIELD_POLICY, useValue: policy },
     ],
@@ -85,14 +88,19 @@ function draw(schema: FieldSchema, value: unknown = null, others: Record<string,
   const fixture = TestBed.createComponent(HostComponent);
   const host = fixture.componentInstance;
   host.field = schema;
-  host.id = id;
+  host.id.set(id);
   record.set({ [schema.name]: value, ...others });
   for (const [name, held] of Object.entries(record())) host.form.addControl(name, new FormControl(held));
   fixture.detectChanges();
   const input = fixture.debugElement.query(By.directive(FieldInputComponent)).componentInstance as FieldInputComponent;
   const el = fixture.nativeElement as HTMLElement;
   const part = <T extends HTMLElement = HTMLElement>(testId: string) => el.querySelector<T>(`[data-testid="${testId}"]`);
-  return { fixture, input, el, part, form: host.form };
+  /** Goes on to another record of the same type, on the same page. */
+  const open = (other: string) => {
+    host.id.set(other);
+    fixture.detectChanges();
+  };
+  return { fixture, input, el, part, open, form: host.form };
 }
 
 describe('a value that is not accepted', () => {
@@ -164,6 +172,75 @@ describe('a value that is not accepted', () => {
     fixture.detectChanges();
     expect(form.invalid).toBe(true);
     expect(el.querySelector('[data-testid="field-check-error"]')?.textContent?.trim()).toBe('xrmLines.noNumber');
+  });
+});
+
+// regression: what was no JSON was left out without a word, and the record said "Saved".
+describe('a document that is no JSON', () => {
+  const settings = field('settings', 'json');
+  function open() {
+    const drawn = draw(settings, { a: 1 });
+    const box = drawn.el.querySelector<HTMLTextAreaElement>('textarea#settings')!;
+    const on = (event: string) => { box.dispatchEvent(new Event(event)); drawn.fixture.detectChanges(); };
+    return {
+      ...drawn, box,
+      type: (text: string) => { box.value = text; on('input'); },
+      leave: () => on('blur'),
+      said: () => drawn.part('field-check-error')?.textContent?.trim() ?? null,
+    };
+  }
+
+  it('stays in the box, holds up the save, and is said once somebody has left it', () => {
+    const { form, box, type, leave, said } = open();
+    expect(box.value).toBe('{\n  "a": 1\n}');
+    type('{"a": 2');
+    expect([form.valid, form.dirty, said()]).toEqual([false, true, null]);
+    leave();
+    expect([box.value, box.getAttribute('aria-invalid'), said()]).toEqual(['{"a": 2', 'true', 'fieldInput.jsonInvalid']);
+    type('{"a": 2}');
+    expect([form.valid, form.value['settings'], said()]).toEqual([true, { a: 2 }, null]);
+    leave();
+    expect(box.value).toBe('{\n  "a": 2\n}');
+  });
+
+  it('makes way for the stored one when the changes are given up', () => {
+    const { fixture, form, box, type } = open();
+    type('{');
+    form.reset({ settings: { a: 1 } });
+    fixture.detectChanges();
+    expect([form.valid, box.value]).toEqual([true, '{\n  "a": 1\n}']);
+  });
+});
+
+describe('a place', () => {
+  const place = field('site', 'geolocation');
+
+  it('is where the device says it is', async () => {
+    const position = vi.spyOn(TestBed.inject(NativeService), 'getPosition').mockResolvedValue({ latitude: 24.7136, longitude: 46.6753, accuracy: 5 });
+    const { fixture, form, part } = draw(place);
+    part('geo-check-in')?.click();
+    fixture.detectChanges();
+    expect(part('geo-check-in')?.hasAttribute('disabled')).toBe(true);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect([form.value['site'], part('geo-check-in')?.hasAttribute('disabled')]).toEqual(['24.713600,46.675300', false]);
+    position.mockResolvedValue(null);
+    part('geo-check-in')?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect([form.value['site'], fixture.nativeElement.textContent.includes('fieldInput.checkInFailed')]).toEqual(['24.713600,46.675300', true]);
+  });
+
+  // regression: it was written into the record that was open by then.
+  it('is not written into another record', async () => {
+    let say: (position: { latitude: number; longitude: number }) => void = () => undefined;
+    vi.spyOn(TestBed.inject(NativeService), 'getPosition').mockReturnValue(new Promise(resolve => { say = resolve as typeof say; }));
+    const { fixture, form, part, open } = draw(place);
+    part('geo-check-in')?.click();
+    open('rec-2');
+    say({ latitude: 1, longitude: 2 });
+    await fixture.whenStable();
+    expect(form.value['site']).toBeNull();
   });
 });
 
@@ -332,6 +409,102 @@ describe('a suggestion from the assistant', () => {
     expect(part('field-suggest-note')?.textContent).toContain('fieldInput.suggestNothing');
     expect(draw(summary, 'old', {}, null).part('field-suggest')).toBeNull();
   });
+
+  /** Asks for one; `come` is its answer. */
+  function ask() {
+    const answer = new Subject<string | null>();
+    suggest.mockReturnValue(answer);
+    const drawn = draw(summary, 'old');
+    drawn.part('field-suggest')?.click();
+    const come = (text: string) => { answer.next(text); drawn.fixture.detectChanges(); };
+    return { ...drawn, answer, come, control: drawn.form.controls['summary'] };
+  }
+
+  // regression: what was typed while the assistant was thinking was gone for good.
+  it.each([['what was typed meanwhile', 'typed', true], ['the stored value, unchanged', 'old', false]])('gives way to %s when it is taken back', (_, value, changed) => {
+    const { part, fixture, control, come } = ask();
+    if (changed) {
+      control.setValue(value);
+      control.markAsDirty();
+    }
+    come('A two-year cleaning contract.');
+    part('field-suggest-undo')?.click();
+    fixture.detectChanges();
+    expect([control.value, control.dirty, part('field-suggest-note')]).toEqual([value, changed, null]);
+  });
+
+  it('is called one until somebody changes or saves it', () => {
+    const { part, fixture, control, come } = ask();
+    come('A two-year cleaning contract.');
+    control.setValue('A three-year cleaning contract.');
+    fixture.detectChanges();
+    expect(part('field-suggest-note')).toBeNull();
+    control.setValue('A two-year cleaning contract.');
+    fixture.detectChanges();
+    expect(part('field-suggest-note')).not.toBeNull();
+    control.markAsPristine();
+    fixture.detectChanges();
+    expect(part('field-suggest-note')).toBeNull();
+  });
+
+  // regression: an answer that took its time was written into the next record, or into one that was only being read by then.
+  it('is not taken for another record, nor for one that is only being read by then', () => {
+    const other = ask();
+    other.open('rec-2');
+    expect([other.answer.observed, other.part('field-suggest')?.hasAttribute('disabled')]).toEqual([false, false]);
+    const saved = ask();
+    lock.set({ effect: 'disabled', ruleName: null, whole: true });
+    saved.fixture.detectChanges();
+    expect(saved.answer.observed).toBe(false);
+  });
+});
+
+describe('scanning a code', () => {
+  const label = (scan: Record<string, unknown> = {}) => field('label', 'text', { options: { scan: { enabled: true, ...scan } } as never });
+  function open(schema: FieldSchema, others: Record<string, unknown> = {}) {
+    const camera = new Subject<ScanResult>();
+    startCamera.mockReturnValue(camera);
+    const drawn = draw(schema, '', others);
+    drawn.part('scan-button')?.click();
+    drawn.fixture.detectChanges();
+    const see = (rawValue: string, format: ScanResult['format'] = 'code_128') => { camera.next({ rawValue, format }); drawn.fixture.detectChanges(); };
+    return { ...drawn, camera, see };
+  }
+
+  // regression: the camera was started before there was a picture to show it in, and stayed off.
+  it('opens the camera under the field, and closes it when the button is pressed again', () => {
+    const { fixture, el, part, camera } = open(label());
+    expect(startCamera).toHaveBeenCalledWith(el.querySelector('video'), { continuous: false });
+    expect(part('scan-button')?.getAttribute('aria-expanded')).toBe('true');
+    part('scan-button')?.click();
+    fixture.detectChanges();
+    expect([startCamera.mock.calls.length, camera.observed, part('scan-panel')]).toEqual([1, false, null]);
+  });
+
+  it('fills the field with the code, and closes the camera', () => {
+    const { form, part, camera, see } = open(label());
+    see('  A-17 ');
+    expect([form.value['label'], form.dirty, part('scan-panel'), camera.observed]).toEqual(['A-17', true, null, false]);
+  });
+
+  it('fills the batch and the day of expiry from a GS1 code', () => {
+    const { form, see } = open(label({ gs1_batch_attribute: 'batch', gs1_expiry_attribute: 'expires' }), { batch: null, expires: null });
+    see(']d201062810000000141727013110LOT-9', 'data_matrix');
+    expect(form.value).toEqual({ label: '06281000000014', batch: 'LOT-9', expires: '2027-01-31' });
+  });
+
+  it('refuses a barcode that was read wrong, and leaves the field alone', () => {
+    const { form, part, see } = open(label());
+    see('6281000000018', 'ean_13');
+    expect([form.value['label'], part('scan-error')?.textContent?.trim()]).toEqual(['', 'fieldInput.scan.badCheckDigit']);
+  });
+
+  it('turns the camera off once the record is saved', () => {
+    const { fixture, camera } = open(label());
+    lock.set({ effect: 'disabled', ruleName: null, whole: true });
+    fixture.detectChanges();
+    expect(camera.observed).toBe(false);
+  });
 });
 
 // B16-T14: when there is no code to scan, the panel can read the text in view.
@@ -341,20 +514,18 @@ describe('reading a text with the camera', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,QUJD');
   });
 
-  async function openPanel() {
+  function openPanel() {
     const drawn = draw(field('label', 'text', { options: { scan: { enabled: true } } as never }), '');
     drawn.part<HTMLButtonElement>('scan-button')?.click();
-    drawn.fixture.detectChanges();
-    await Promise.resolve();
     drawn.fixture.detectChanges();
     const video = drawn.el.querySelector('video');
     if (video) Object.defineProperties(video, { videoWidth: { value: 1280 }, videoHeight: { value: 720 } });
     return drawn;
   }
 
-  it('sends the picture only when asked, and fills the field with the text', async () => {
+  it('sends the picture only when asked, and fills the field with the text', () => {
     read.mockReturnValue(of({ text: '  INV-2026-0042  ', model: 'm' }));
-    const { fixture, part, form } = await openPanel();
+    const { fixture, part, form } = openPanel();
     expect(read).not.toHaveBeenCalled();
     part<HTMLButtonElement>('read-text')?.click();
     fixture.detectChanges();
@@ -363,14 +534,27 @@ describe('reading a text with the camera', () => {
     expect(part('scan-panel')).toBeNull();
   });
 
-  it('is not offered where reading text is off', async () => {
+  it('is not offered where reading text is off', () => {
     available.mockReturnValue(of(false));
-    expect((await openPanel()).part('read-text')).toBeNull();
+    expect(openPanel().part('read-text')).toBeNull();
   });
 
-  it('says so when it fails, and leaves the field alone', async () => {
+  // regression: the camera was closed with "Cancel", and the text still replaced what stood in the field.
+  it('ends with the camera', () => {
+    const answer = new Subject<{ text: string; model: string }>();
+    read.mockReturnValue(answer);
+    const { fixture, part, input } = openPanel();
+    part('read-text')?.click();
+    fixture.detectChanges();
+    expect(part('read-text')?.hasAttribute('disabled')).toBe(true);
+    [...part('scan-panel')!.querySelectorAll('button')].at(-1)?.click();
+    fixture.detectChanges();
+    expect([answer.observed, input.readingText(), part('scan-panel')]).toEqual([false, false, null]);
+  });
+
+  it('says so when it fails, and leaves the field alone', () => {
     read.mockReturnValue(throwError(() => ({ status: 503 })));
-    const { fixture, part, form } = await openPanel();
+    const { fixture, part, form } = openPanel();
     part<HTMLButtonElement>('read-text')?.click();
     fixture.detectChanges();
     expect(form.value['label']).toBe('');

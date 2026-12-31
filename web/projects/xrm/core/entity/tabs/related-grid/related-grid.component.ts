@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '@attome/base';
+import type { FieldSchema } from '@attome/xrm';
 import { FeatureFlagsService } from '@attome/xrm/core/admin/data';
 import { EntityService, entityFormRoute } from '@attome/xrm/core/entity/data';
 import { EntityListComponent } from '@attome/xrm/core/entity/list';
@@ -28,7 +29,7 @@ export interface RelatedGridFilter { field: string; value: string; }
       </div>
     }
     @if (scanOpen() && scanField(); as field) {
-      <xrm-continuous-scan-dialog [entityName]="entityName()" [valueField]="field" [links]="filters()" (closed)="scanned()" />
+      <xrm-continuous-scan-dialog [entityName]="entityName()" [valueField]="field.name" [numeric]="field.field_type === 'number'" [links]="filters()" (closed)="scanned()" />
     }
     <attome-metadata-list [entityName]="entityName()" [fixedFilters]="links()" [initialViewId]="viewId()" [pageSize]="pageSize()"
                           [allowCreate]="allowCreate()" (newClick)="add()" />
@@ -48,7 +49,7 @@ export class RelatedGridComponent {
   readonly allowCreate = input(false);
 
   /** B16-T10: the field a scan fills, the first text or number field with scanning on. */
-  readonly scanField = signal<string | null>(null);
+  readonly scanField = signal<FieldSchema | null>(null);
   readonly scanOpen = signal(false);
   readonly canScan = computed(() => this.allowCreate() && this.scanField() !== null && this.flags.isOn('scan.continuous_enabled'));
 
@@ -66,7 +67,7 @@ export class RelatedGridComponent {
             const scan = (field.options as { scan?: { enabled?: boolean } } | null)?.scan;
             return !!scan && scan.enabled !== false && (field.field_type === 'text' || field.field_type === 'number');
           });
-          this.scanField.set(scanned?.name ?? null);
+          this.scanField.set(scanned ?? null);
         });
       });
       onCleanup(() => reading.unsubscribe());

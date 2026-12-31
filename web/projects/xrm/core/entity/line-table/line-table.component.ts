@@ -4,30 +4,34 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { CurrencyService, LangService, LocalFormat, TranslatePipe } from '@attome/base';
+import { CurrencyService, LangService, LocalFormat, PRICE_DECIMALS, TranslatePipe } from '@attome/base';
 import type { ApiError } from '@attome/base';
 import { AmountComponent, MenuComponent, MessageComponent, parseAmount } from '@attome/base/ui';
 import { choiceText } from '@attome/xrm';
 import type { ChoiceOptions } from '@attome/xrm';
 import { AccessService } from '@attome/xrm/core/access/data';
-import { EntityRouteRegistry, EntityService, FieldText, RECORD_PAGE, entityFormRoute } from '@attome/xrm/core/entity/data';
-import type { LineRecord, LineRules, LineRulesFactory, LineTotal, RecordValues, SavedWithRecord } from '@attome/xrm/core/entity/data';
+import { EntityRouteRegistry, EntityService, FieldText, RECORD_PAGE, entityFormRoute, refusalIn } from '@attome/xrm/core/entity/data';
+import type { LineRecord, LineRules, LineRulesFactory, LineTotal, RecordValues, SaveStep, SavedWithRecord, StepsAnswer } from '@attome/xrm/core/entity/data';
 import { RecordPickerComponent } from '@attome/xrm/core/entity/pickers';
 import { fieldErrorsFromApiError, isEmptyFieldValue } from '@attome/xrm/core/entity/rules';
 import { answerTo } from '@attome/xrm/core/query/data';
 import { RecordNameComponent, RecordNames } from '@attome/xrm/core/shipped-names';
-import { Observable, Subscription, concat, defer, map, switchMap, tap, timer } from 'rxjs';
+import { EMPTY, Observable, Subscription, concat, defer, map, merge, of, switchMap, tap, timeout, timer } from 'rxjs';
 
 import { columnsOf, dayIn } from './line-columns';
 import type { LineTableColumn } from './line-columns';
 import { LineItemComponent } from './line-item.component';
 import type { LineItem } from './line-item.component';
-import { isBlank, isChanged, knownNow, newRow, refOf, refusalIn, stepsOf, storedRow, typedIn } from './line-rows';
-import type { LineList, LineRow, StepsAnswer } from './line-rows';
+import {
+  isBlank, isChanged, keptSince, knownNow, newRow, refOf, stepsAgain, stepsOf, storedRow, typedIn, unknownNow,
+} from './line-rows';
+import type { LineList, LineRow } from './line-rows';
 import { LineStore } from './line-store';
 
 /** Milliseconds a person may pause while typing before the server is asked for a price. */
 const PAUSE = 250;
+/** How long it may take over the answer. Saving waits for it, though not for ever. */
+const ANSWER = 10_000;
 /** When to look again for the totals the server adds up after a save: at first, and then every so often, so many times. */
 const TOTALS = { after: 1_500, every: 4_000, times: 3 };
 
@@ -204,7 +208,7 @@ export class LineTableComponent implements SavedWithRecord {
     // Another customer or currency has other prices.
     effect(() => {
       this.rules()?.known?.about();
-      untracked(() => { for (const row of this.rows()) if (!row.id) this.ask(row); });
+      untracked(() => { for (const row of this.rows()) this.ask(row); });
     });
     effect(() => {
       const version = this.page()?.loadedVersion();
@@ -236,7 +240,7 @@ export class LineTableComponent implements SavedWithRecord {
   protected amount(value: unknown): string {
     if (isEmptyFieldValue(value)) return '';
     const places = this.places();
-    return this.format.number(Number(value), { minimumFractionDigits: places, maximumFractionDigits: Math.max(places, 6) });
+    return this.format.number(Number(value), { minimumFractionDigits: places, maximumFractionDigits: Math.max(places, PRICE_DECIMALS) });
   }
 
   protected sum(amount: number): string { return this.format.money(amount, this.currency(), true); }
@@ -351,15 +355,36 @@ export class LineTableComponent implements SavedWithRecord {
   /** Asks the server what it knows about a line, unless a person filled in all of that, or it is stored already. */
   private ask(row: LineRow): void {
     const known = this.rules()?.known;
-    this.questions.get(row.key)?.unsubscribe();
-    if (!known || isEmptyFieldValue(row.now[known.field]) || known.fills.every(name => row.typed.has(name))) return;
+    const before = this.questions.get(row.key);
+    this.questions.delete(row.key);
+    const open = !!known && !isEmptyFieldValue(row.now[known.field]) && !known.fills.every(name => row.typed.has(name));
     // The price of a stored line stays until it is about something else.
-    if (row.id && row.now[known.field] === row.stored[known.field]) return;
-    this.questions.set(row.key, timer(PAUSE).pipe(switchMap(() => known.ask(row.now))).subscribe({
-      next: answer => this.rows.update(rows => rows.map(one => one.key === row.key ? knownNow(one, answer) : one)),
-      // The server fills it in when the line is saved, or says then what is missing.
-      error: () => undefined,
-    }));
+    if (open && !(row.id && row.now[known.field] === row.stored[known.field])) {
+      const tell = (say: (row: LineRow) => LineRow) => this.rows.update(rows => rows.map(one => one.key === row.key ? say(one) : one));
+      this.questions.set(row.key, timer(PAUSE).pipe(switchMap(() => known.ask(row.now).pipe(timeout(ANSWER)))).subscribe({
+        next: answer => tell(one => knownNow(one, answer)),
+        // What stands there was for fewer of them, or for somebody else. The
+        // server fills it in when the line is saved, or says then what is missing.
+        error: () => tell(one => unknownNow(one, known.fills)),
+      }));
+    }
+    // Only now, so that whoever waits for the old answer finds the new question.
+    before?.unsubscribe();
+  }
+
+  /** Ends once nothing is asked about any line. */
+  private answered(): Observable<never> {
+    const open = [...this.questions.values()].filter(question => !question.closed);
+    if (!open.length) return EMPTY;
+    const ended = open.map(question => new Observable<never>(waiting => { question.add(() => waiting.complete()); }));
+    return concat(merge(...ended), defer(() => this.answered()));
+  }
+
+  /** Whether the server fills this field in, now or when the line is saved. Once it said that it cannot, only a new answer counts. */
+  private serverFills(row: LineRow, name: string): boolean {
+    const known = this.rules()?.known;
+    if (!known?.fills.includes(name) || row.typed.has(name) || isEmptyFieldValue(row.now[known.field])) return false;
+    return !row.missing[name] || this.questions.get(row.key)?.closed === false;
   }
 
   private forgetQuestions(): void {
@@ -421,26 +446,51 @@ export class LineTableComponent implements SavedWithRecord {
       if (misread.has(`${row.key} ${name}`)) faults[name] = this.lang.translate('xrmLines.noNumber');
       else if (!asked || column.box === 'none' || column.own.counts?.(row.now) === false) continue;
       else if (words && isEmptyFieldValue(row.now[name]) && isEmptyFieldValue(row.now[words])) faults[name] = this.lang.translate('xrmLines.noItem');
-      else if (row.missing[name] && isEmptyFieldValue(row.now[name])) faults[name] = this.refusal(row.missing[name]);
-      else if (column.required && isEmptyFieldValue(row.now[name])) faults[name] = this.refusal('required');
+      else if (!isEmptyFieldValue(row.now[name]) || this.serverFills(row, name)) continue;
+      else if (row.missing[name]) faults[name] = this.refusal(row.missing[name]);
+      else if (column.required) faults[name] = this.refusal('required');
     }
     return faults;
   }
 
   save(recordId: string): Observable<unknown> {
+    // A price that is still on its way is for the line as it is now; the one on the screen may be for fewer of them.
+    return concat(this.answered(), defer(() => this.send(recordId)));
+  }
+
+  private send(recordId: string): Observable<unknown> {
     const version = this.page()?.loadedVersion() ?? null;
     const whole = this.whole();
     if (whole) {
-      const rows = this.rows().filter(row => row.id || !isBlank(row));
-      return whole.save(recordId, rows.map(({ id, now }) => ({ id, values: now })), version).pipe(tap({
-        next: lines => { this.show(rowsOf(lines)); this.waitForTotals(version); },
-        error: (error: ApiError) => this.mark(rows, error),
+      const sent = this.rows().filter(row => row.id || !isBlank(row));
+      return whole.save(recordId, sent.map(({ id, now }) => ({ id, values: now })), version).pipe(tap({
+        next: lines => { this.tookAll(lines, sent); this.waitForTotals(version); },
+        error: (error: ApiError) => this.mark(sent, error),
       }));
     }
-    const groups = stepsOf(this.list(), recordId, this.rows(), this.takenAway(), values => this.withCurrency(values));
-    return concat(...groups.map(steps => defer(() => this.store.save(steps)).pipe(tap(answer => this.took(answer))))).pipe(
+    const [sent, gone] = [this.rows(), this.takenAway()];
+    const groups = stepsOf(this.list(), recordId, sent, gone, values => this.withCurrency(values));
+    return concat(...groups.map(steps => defer(() => this.sendSteps(recordId, steps)).pipe(tap(answer => this.took(answer, sent, gone))))).pipe(
       tap({ complete: () => { this.again(); this.waitForTotals(version); } }),
     );
+  }
+
+  /**
+   * Stores one group of steps. A document that was just given another currency
+   * or day has its lines changed by the server, which are then no longer the
+   * version that was read: where nothing else happened to them, they go again.
+   */
+  private sendSteps(recordId: string, steps: readonly SaveStep[]): Observable<StepsAnswer> {
+    return this.entities.saveTogether(steps).pipe(switchMap(answer => {
+      if (refusalIn(answer)?.error.kind !== 'version_conflict') return of(answer);
+      const typed = this.columns().filter(column => column.box !== 'none');
+      const fields = typed.flatMap(column => column.words ? [column.name, column.words] : [column.name]);
+      const amounts = new Set(typed.filter(column => column.field.field_type === 'currency').map(column => column.name));
+      return this.store.read(this.list(), recordId, fields, []).pipe(switchMap(now => {
+        const again = stepsAgain(steps, this.stored(), now, amounts, this.places());
+        return again ? this.entities.saveTogether(again) : of(answer);
+      }));
+    }));
   }
 
   undo(): void {
@@ -471,8 +521,8 @@ export class LineTableComponent implements SavedWithRecord {
     return code ? { ...values, ...Object.fromEntries(amounts.map(column => [`${column.name}_currency`, code])) } : values;
   }
 
-  /** The rows as the server stored them, or what it refused. */
-  private took(answer: StepsAnswer): void {
+  /** The rows as the server stored them, or what it refused; `sent` and `gone` are the rows as they went. */
+  private took(answer: StepsAnswer, sent: readonly LineRow[], gone: readonly LineRow[]): void {
     const refusal = refusalIn(answer);
     if (refusal) {
       const known = fieldErrorsFromApiError(refusal.error, (code, message) => this.refusal(code, message));
@@ -481,16 +531,40 @@ export class LineTableComponent implements SavedWithRecord {
       throw refusal.error;
     }
     const answers = new Map(answer.results.map(result => [result.ref, result]));
-    const done = (row: LineRow): LineRow => {
+    const done = new Map(sent.flatMap(row => {
       const body = answers.get(refOf(row))?.body;
-      return body?.id && body.row_version !== undefined ? storedRow(body.id, body.row_version, { ...row.now, ...body.data }, row.key) : row;
-    };
-    const taken = new Set(this.takenAway().filter(row => answers.has(refOf(row))).map(row => row.key));
-    this.rows.update(rows => rows.map(done));
+      return body?.id && body.row_version !== undefined
+        ? [[row.key, storedRow(body.id, body.row_version, { ...row.now, ...body.data }, row.key)] as const] : [];
+    }));
+    const taken = new Set(gone.filter(row => answers.has(refOf(row))).map(row => row.key));
     const before = new Set(this.stored().map(row => row.key));
     this.stored.update(stored => [
-      ...stored.filter(row => !taken.has(row.key)).map(row => answers.has(refOf(row)) ? this.rows().find(one => one.key === row.key) ?? row : row),
-      ...this.rows().filter(row => row.id && !before.has(row.key)),
+      ...stored.filter(row => !taken.has(row.key)).map(row => done.get(row.key) ?? row),
+      ...[...done.values()].filter(row => !before.has(row.key)),
+    ]);
+    this.keep(sent, done);
+  }
+
+  /** The same for lines that are stored all together: they come back in the order they went. */
+  private tookAll(lines: readonly LineRecord[], sent: readonly LineRow[]): void {
+    const stored = lines.map(({ id, values }, at) => {
+      const row = sent.find(one => one.id && one.id === id) ?? sent.slice(at, at + 1).find(one => !one.id);
+      return storedRow(id ?? '', 0, values, row?.key);
+    });
+    this.stored.set(stored);
+    this.keep(sent, new Map(stored.map(row => [row.key, row])));
+  }
+
+  /** Shows what is stored now, by row. What somebody typed in a line since it was sent stays, and is a change again. */
+  private keep(sent: readonly LineRow[], stored: ReadonlyMap<number, LineRow>): void {
+    const went = new Map(sent.map(row => [row.key, row]));
+    this.rows.update(rows => [
+      ...rows.filter(row => !isBlank(row)).map(row => {
+        const [before, now] = [went.get(row.key), stored.get(row.key)];
+        return before && now ? keptSince(before, row, now) : row;
+      }),
+      // A line somebody else added.
+      ...[...stored.values()].filter(row => !went.has(row.key)),
     ]);
     this.loaded.set(true);
   }

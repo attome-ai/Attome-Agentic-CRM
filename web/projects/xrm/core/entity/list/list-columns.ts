@@ -1,5 +1,5 @@
 import type { LangService, LocalFormat } from '@attome/base';
-import { EntityRecord, EntitySchema, LookupMeta, choiceText } from '@attome/xrm';
+import { EntityRecord, EntitySchema, choiceText } from '@attome/xrm';
 import { FieldShape, daysLeft, fieldShape, holdsAmount, holdsState, targetOf } from '@attome/xrm/core/entity/data';
 import type { ChoicePillStyle } from '@attome/xrm/core/generic/components';
 import type { QueryColumnDef } from '@attome/xrm/core/query/data';
@@ -97,20 +97,6 @@ function heading({ name, display_name }: QueryColumnDef, label: string | undefin
   if (!made && !foreign) return display_name;
   if (label) return label;
   return EVERY_RECORD.has(name) ? lang.translate(`recordList.columns.${name}`) : choiceText(name, null, 'en');
-}
-
-/** One returned row as a record: what the server says about its links stands beside its values. */
-export function listRecord(row: Readonly<Record<string, unknown>>): EntityRecord {
-  const { __lookups, ...data } = row as Record<string, unknown> & { __lookups?: Record<string, LookupMeta> };
-  return {
-    id: String(data['id'] ?? ''),
-    entity_id: '',
-    data,
-    lookups: __lookups,
-    created_at: String(data['created_at'] ?? ''),
-    updated_at: String(data['updated_at'] ?? data['created_at'] ?? ''),
-    row_version: Number(data['row_version']) || 0,
-  };
 }
 
 /** Whether a record is late by what this column says. Only a record that shows its state can be. Pure. */

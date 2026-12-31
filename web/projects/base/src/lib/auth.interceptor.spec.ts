@@ -115,50 +115,73 @@ describe('authInterceptor (P-session-refresh-hardening, D-129)', () => {
       expect(list.error?.status).toBe(503);
     });
 
-    it('does not send a write twice', async () => {
+    // regression: who filled a form in for more than ten minutes was sent to sign in, and lost it.
+    it('sends a write again that the server had not looked at', async () => {
       setUp();
-      const made = await refusedOnce(() => http.post(LIST, {}), LIST);
+      const made = await refusedOnce(() => http.post(LIST, { subject: 'Hello' }), LIST);
       httpMock.expectOne(RENEW).flush({ user_id: 'p-1' });
       await tick();
-      httpMock.expectNone(LIST);
-      expect(made.error?.status).toBe(401);
+      const again = httpMock.expectOne(LIST);
+      expect(again.request.body).toEqual({ subject: 'Hello' });
+      again.flush({ id: 't-1' });
+      expect(made).toEqual({ value: { id: 't-1' } });
     });
 
-    it('takes a wrong password at the portal\'s sign-in for what it is', async () => {
+    // negative: a wrong password or code is no sign that the session is over, and must not count twice.
+    it.each(['auth/login', 'auth/oidc/mfa', 'auth/oidc/link', 'shop/guest/confirm'])('leaves the answer of %s to its page', async path => {
       setUp();
-      const url = `${BASE}/acme/api/v1/auth/login`;
-      const signIn = await refusedOnce(() => http.post(url, {}), url);
+      const url = `${BASE}/acme/api/v1/${path}`;
+      const sent = await refusedOnce(() => http.post(url, {}, { headers: { 'x-idempotency-key': 'k-1' } }), url);
       httpMock.expectNone(RENEW);
-      expect(signIn.error?.status).toBe(401);
+      expect(sent.error?.status).toBe(401);
     });
   });
 
-  it('does not auto-retry a non-idempotent POST after refresh — surfaces the original 401', async () => {
-    setUp();
-    let error: unknown;
-    http.post(`${BASE}/api/v1/items`, { name: 'x' }).subscribe({
-      error: err => { error = err; },
-    });
-
+  /** Sends a write that is refused because the access cookie ran out, and renews the session. */
+  async function refusedThenRenewed(url: string) {
+    const seen: { value?: unknown; error?: { status: number } } = {};
+    http.post(url, { name: 'x' }).subscribe({ next: value => { seen.value = value; }, error: (e: { status: number }) => { seen.error = e; } });
     await tick();
-    httpMock
-      .expectOne(`${BASE}/api/v1/items`)
-      .flush({ error: 'unauthorized' }, { status: 401, statusText: 'Unauthorized' });
-    await tick();
-
-    // The refresh still runs (a later request may benefit from it) — only
-    // the non-idempotent POST itself is not resubmitted automatically.
+    httpMock.expectOne(url).flush({ error: 'unauthorized' }, { status: 401, statusText: 'Unauthorized' });
     await tick();
     httpMock.expectOne(`${BASE}/api/v1/auth/refresh`).flush({ user_id: 'user-1' });
     await tick();
+    return seen;
+  }
 
-    expect(error).toBeTruthy();
-    expect((error as { status: number }).status).toBe(401);
+  // regression: who worked on a form for a quarter of an hour read "Your session has expired" when they saved it.
+  it('sends a write again once the session is renewed, and only once', async () => {
+    setUp();
+    const seen = await refusedThenRenewed(`${BASE}/api/v1/items`);
+    httpMock.expectOne(`${BASE}/api/v1/items`).flush({ error: 'unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+    await tick();
+    httpMock.expectNone(`${BASE}/api/v1/items`);
+    expect(seen.error?.status).toBe(401);
   });
 
-  // NGB-2.5 / OD-4b — the server replays the stored response for the same
-  // `x-idempotency-key`, so a keyed write is safe to repeat after a refresh;
-  // an unkeyed one still is not (the test above).
+  // negative: under /auth/ the 401 may be about the code that was sent, and a wrong code must not count twice.
+  it('does not send a code again', async () => {
+    setUp();
+    const seen = await refusedThenRenewed(`${BASE}/api/v1/auth/mfa/confirm`);
+    httpMock.expectNone(`${BASE}/api/v1/auth/mfa/confirm`);
+    expect(seen.error?.status).toBe(401);
+  });
+
+  // regression: an approval link that had run out opened the sign-in page instead of saying so.
+  it.each(['approvals/email-link', 'approvals/email-link/decide', 'auth/passkey/verify', 'auth/mfa/passkey/verify'])(
+    'leaves the answer of %s to its page', async path => {
+      setUp();
+      let error: { status: number } | undefined;
+      http.post(`${BASE}/api/v1/${path}`, {}).subscribe({ error: (e: { status: number }) => { error = e; } });
+      await tick();
+      httpMock.expectOne(`${BASE}/api/v1/${path}`).flush({ error: 'unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+      await tick();
+      httpMock.expectNone(`${BASE}/api/v1/auth/refresh`);
+      expect(error?.status).toBe(401);
+      expect(navigateSpy).not.toHaveBeenCalled();
+    });
+
+  // The server replays the stored response for the same `x-idempotency-key`.
   it('retries a keyed POST once after a refresh', async () => {
     setUp();
     let result: unknown;

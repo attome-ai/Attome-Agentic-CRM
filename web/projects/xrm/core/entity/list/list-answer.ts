@@ -1,7 +1,7 @@
 import { Signal, computed, effect, inject, untracked } from '@angular/core';
 import type { EntityRecord } from '@attome/xrm';
+import { listRecord } from '@attome/xrm/core/entity/data';
 import { Answer, QueryExecResponse, QueryFilter, QueryService, answerTo } from '@attome/xrm/core/query/data';
-import { listRecord } from './list-columns';
 import type { ListQuery } from './list-query';
 
 export interface ListAnswer extends Answer<QueryExecResponse> {
@@ -26,6 +26,12 @@ export function answerOf(query: () => ListQuery, size: () => number, also: () =>
   effect(() => {
     const value = answer.value();
     if (value) untracked(() => query().take(value));
+  });
+  // A page past the last one: records were deleted, or the address is old.
+  effect(() => {
+    const found = answer.value()?.data;
+    const last = Math.max(1, Math.ceil((found?.total ?? 0) / size()));
+    if (found && found.total !== null && !found.records.length && found.page > last) untracked(() => query().turnTo(last));
   });
   return { ...answer, records: computed(() => answer.value()?.data.records.map(listRecord) ?? null) };
 }

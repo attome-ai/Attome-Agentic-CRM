@@ -22,7 +22,7 @@ describe('the words for what the server says about an import', () => {
   it('has words for what can be wrong with a row', () => {
     const sent = [
       ...codes(['attome-records/src/import_validate.rs'], /RowError::new\([^"]*?"([a-z_]+)"\)/g),
-      ...codes(['attome-records/src/import_apply.rs'], /AppError::\w+[^\n]*=> "([a-z_]+)"/g),
+      ...codes(['attome-records/src/import_apply.rs'], /AppError::\w+[^\n]*=> (?:\{\s*)?"([a-z_]+)"/g),
     ];
     expect(sent.length).toBeGreaterThan(12);
     // JSON only programs write; "not possible in this field" says enough.

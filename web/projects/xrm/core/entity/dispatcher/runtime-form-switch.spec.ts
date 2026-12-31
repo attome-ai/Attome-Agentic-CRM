@@ -50,4 +50,17 @@ describe('RuntimeFormAnswers (AA14-T6)', () => {
     expect(TestBed.inject(RuntimeFormSwitch).formFor('deal')).toEqual({ formId: 'f2', source: 'published' });
     expect(get).toHaveBeenCalledTimes(1);
   });
+
+  it('asks again when a form is not there any more, but once for each form', () => {
+    const get = vi.fn().mockReturnValue(of({ form_id: 'f2', source: 'published' }));
+    TestBed.configureTestingModule({ providers: [{ provide: SdkService, useValue: { get } }] });
+    const answers = TestBed.inject(RuntimeFormAnswers);
+    answers.ask('deal');
+    get.mockReturnValue(of({ form_id: 'f3', source: 'published' }));
+    expect(answers.gone('deal', 'f2')).toBe(true);
+    answers.formFor('deal');
+    expect(answers.formFor('deal')).toEqual({ formId: 'f3', source: 'published' });
+    expect(answers.gone('deal', 'f2')).toBe(false);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
 });

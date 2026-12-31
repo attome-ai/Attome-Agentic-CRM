@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, UrlSegment } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { EntityRouteRegistry } from '@attome/xrm/core/entity/data';
+import { EntityRouteRegistry, RecordChangeNotifier } from '@attome/xrm/core/entity/data';
 import { pageProviders } from '../../../testing/page-providers';
 
 import { EntityRouterComponent } from './entity-router.component';
@@ -109,11 +109,28 @@ describe('EntityRouterComponent form pages', () => {
 
   it('keeps the form of a new record once it is saved, and starts afresh for the next one', async () => {
     const fixture = await open('job');
+    TestBed.inject(RecordChangeNotifier).tellCreated('job', 'j9');
     queryParams.next({ id: 'j9' });
     await fixture.whenStable();
     expect(created).toEqual(['job:new:default']);
     queryParams.next({});
     await fixture.whenStable();
     expect(created).toEqual(['job:new:default', 'job:new:default']);
+  });
+
+  // regression: a record picked in the search while an empty form was open changed the address and nothing else.
+  it('opens a record that is picked while an empty form is open, also the one that was made last', async () => {
+    const fixture = await open('job');
+    queryParams.next({ id: 'j1' });
+    await fixture.whenStable();
+    expect(created).toEqual(['job:new:default', 'job:j1:default']);
+    queryParams.next({});
+    await fixture.whenStable();
+    TestBed.inject(RecordChangeNotifier).tellCreated('job', 'j9');
+    for (const id of ['j9', null, 'j9']) {
+      queryParams.next(id ? { id } : {});
+      await fixture.whenStable();
+    }
+    expect(created.slice(2)).toEqual(['job:new:default', 'job:new:default', 'job:j9:default']);
   });
 });

@@ -16,8 +16,11 @@ export type { FavouriteItem, FavouriteList, Kept, RecentItem } from './favourite
 export * from './field-names';
 export * from './field-text';
 export * from './line-rules';
+export * from './list-record';
 export * from './record-actions';
+export * from './record-change-notifier.service';
 export * from './record-page';
+export * from './record-steps';
 export * from './record-tabs';
 export * from './runtime-form-answers';
 export * from './duplicate-notice';

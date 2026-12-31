@@ -74,6 +74,7 @@ describe('RecycleBinComponent (A18-T9)', () => {
   it('says why a record stayed, and restores what it belongs to with it', async () => {
     post.mockReturnValueOnce(of({ restored: 0, failed: [
       { entity: 'account', id: 'r1', code: 'invalid', parent: { entity: 'region', id: 'p1' } }, { entity: 'contact', id: 'c1', code: 'conflict' }, { entity: 'contact', id: 'c2', code: 'weird' },
+      { entity: 'invoice_line', id: 'l1', code: 'invalid', message: 'The invoice was issued.' },
     ] }));
     const page = await open();
     await page.press('[data-together="r1"]');
@@ -82,6 +83,7 @@ describe('RecycleBinComponent (A18-T9)', () => {
     expect(page.text('[data-stayed="r1"]')).toContain('recycleBin.why.parent region');
     expect(page.text('[data-stayed="c1"]')).toContain('recycleBin.why.conflict');
     expect(page.text('[data-stayed="c2"]')).toContain('recycleBin.why.failed');
+    expect(page.text('[data-stayed="l1"]')).toContain('The invoice was issued.');
     await page.press('[data-both="r1"]');
     expect(post).toHaveBeenLastCalledWith('/api/v1/bin/restore', { items: [{ entity: 'region', id: 'p1' }, { entity: 'account', id: 'r1' }] });
     expect(page.has('[data-testid="bin-stayed"]')).toBe(false);

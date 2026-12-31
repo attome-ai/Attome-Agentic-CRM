@@ -28,6 +28,6 @@ export { ListCellComponent } from './list-cell.component';
 export { CellText } from './cell-text';
 export { cardParts } from './list-cards.component';
 export type { CardParts } from './list-cards.component';
-export { isInactive, isLate, isMadeHeading, isTechnical, listColumns, listRecord } from './list-columns';
+export { isInactive, isLate, isMadeHeading, isTechnical, listColumns } from './list-columns';
 export type { ListColumn } from './list-columns';
 export { ImageThumbComponent } from './field/image-thumb/image-thumb.component';

@@ -1,7 +1,7 @@
 import { Injectable, Pipe, PipeTransform, inject } from '@angular/core';
 import { LangService, LocalFormat, inRow } from '@attome/base';
 import {
-  ChoiceOptions, FieldSchema, FormulaOptions, LookupOptions, TextOptions, choiceText, dayOf, isDayField, pairOf,
+  ChoiceOptions, FieldSchema, FormulaOptions, LookupOptions, NumberOptions, TextOptions, choiceText, dayOf, isDayField, pairOf,
 } from '@attome/xrm';
 import { PERSON, RecordNames } from '@attome/xrm/core/shipped-names';
 
@@ -16,11 +16,13 @@ export interface FieldShape {
   target?: string | null;
   /** The field beside it that says of which type its record is (`record_id` and `entity_name`). */
   pair?: string | null;
+  /** How many decimals its amount keeps where the currency has fewer. */
+  decimals?: number | null;
 }
 
 /** A field as the record type's schema describes it. */
 export function fieldShape(field: Pick<FieldSchema, 'name' | 'field_type' | 'options'>): FieldShape {
-  const options = field.options as Partial<ChoiceOptions & LookupOptions & FormulaOptions> | null;
+  const options = field.options as Partial<ChoiceOptions & LookupOptions & FormulaOptions & NumberOptions> | null;
   const type = field.field_type;
   return {
     name: field.name,
@@ -28,6 +30,7 @@ export function fieldShape(field: Pick<FieldSchema, 'name' | 'field_type' | 'opt
     labels: options?.option_labels ?? null,
     target: options?.target_entity_name ?? null,
     pair: pairOf(field),
+    decimals: options?.decimals ?? null,
   };
 }
 
@@ -73,6 +76,11 @@ export function holdsPercent(field: Pick<FieldShape, 'name'>): boolean {
 /** Whether a plain number is an amount of money, when its record says in which currency: `amount`, `contract_value`. */
 export function holdsAmount(field: Pick<FieldShape, 'name'>): boolean {
   return /(?:^|_)(?:amount|value|price|cost|budget|fee|balance|revenue)$/.test(field.name);
+}
+
+/** Whether an amount is the price of one, which may be finer than its currency: `unit_price`. */
+function holdsPrice({ name, decimals }: FieldShape): boolean {
+  return !!decimals || /(?:^|_)price$/.test(name);
 }
 
 /**
@@ -134,7 +142,7 @@ export class FieldText {
       case 'bool': return this.yesNo(text);
       case 'choice': return choiceText(text, field.labels, this.lang.current());
       case 'lookup': return ID.test(text) ? this.name(text, field, row) : text;
-      case 'currency': return this.format.money(text, this.currency(field.name, row)) || text;
+      case 'currency': return this.amount(text, field, this.currency(field.name, row)) || text;
       case 'number':
       case 'rollup': return this.number(text, field, row);
       case 'rich_text': return shorten(richTextToPlainText(text));
@@ -170,7 +178,11 @@ export class FieldText {
     if (!Number.isFinite(amount)) return text;
     if (holdsPercent(field)) return this.format.percent(amount / 100, 2);
     const currency = holdsAmount(field) ? this.currency(field.name, row) : null;
-    return (currency && this.format.money(text, currency)) || this.format.number(amount);
+    return (currency && this.amount(text, field, currency)) || this.format.number(amount);
+  }
+
+  private amount(text: string, field: FieldShape, currency: string | null): string {
+    return holdsPrice(field) ? this.format.price(text, currency) : this.format.money(text, currency);
   }
 
   private currency(name: string, row?: Readonly<Record<string, unknown>> | null): string | null {

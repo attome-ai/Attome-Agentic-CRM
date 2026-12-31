@@ -36,6 +36,8 @@ export interface ConsentChange {
 
 /** What one record's person allows (`GET /api/v1/consents/status`). */
 export interface ConsentStatus {
+  /** They asked that their data not be used: nothing goes out to them, whatever they allow. */
+  readonly restricted: boolean;
   readonly purposes: readonly PurposeConsent[];
   /** The newest ones. */
   readonly history: readonly ConsentChange[];

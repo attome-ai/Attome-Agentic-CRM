@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { SdkService, LangService } from '@attome/base';
 import { ScanService } from '@attome/base/scan';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ScanFindComponent, type ScanHit } from './scan-find.component';
@@ -23,7 +23,7 @@ describe('ScanFindComponent (B16-T6)', () => {
       providers: [
         { provide: SdkService, useValue: sdkFromApi({ get }) },
         { provide: Router, useValue: { navigate } },
-        { provide: ScanService, useValue: { startCamera: vi.fn(), stop: vi.fn() } },
+        { provide: ScanService, useValue: { startCamera: vi.fn() } },
         { provide: LangService, useValue: { translate: (k: string) => k, errorText: () => 'failed' } },
       ],
     });
@@ -82,6 +82,17 @@ describe('ScanFindComponent (B16-T6)', () => {
     const fixture = await render();
     await scanIn(fixture, 'nothing');
     expect(fixture.nativeElement.querySelector('[data-testid="scan-message"]')?.textContent).toContain('shell.scan.noMatch');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  // regression: the record opened over the page somebody had gone back to.
+  it('opens nothing once it is closed', async () => {
+    const answer = new Subject<unknown>();
+    get.mockReturnValue(answer);
+    const fixture = await render();
+    await scanIn(fixture, '6281000000017');
+    (fixture.nativeElement.querySelector('[data-testid="scan-find"]') as HTMLButtonElement).click();
+    expect(answer.observed).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
   });
 

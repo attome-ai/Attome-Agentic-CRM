@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { ApiError, LangService, LocalFormat } from '@attome/base';
 import type { EntityRecord, EntitySchema } from '@attome/xrm';
-import { EntityService } from '@attome/xrm/core/entity/data';
+import { EntityService, listRecord } from '@attome/xrm/core/entity/data';
 import { DayClock, ListCondition, asSet, filtersOf, savedFiltersOf, viewConditions } from '@attome/xrm/core/entity/shared';
 import {
   AvailableView, ListRequest, QueryColumnDef, QueryExecResponse, QueryFilter, QueryService, ViewAdminService, ViewKind,
@@ -11,7 +11,7 @@ import {
 import { Observable, Subscription, catchError, filter, map, of } from 'rxjs';
 
 import { ListAddress, NOTHING_ASKED, readAddress, readOrder, writeAddress, writeOrder } from './list-address';
-import { ListColumn, isTechnical, listColumns, listRecord } from './list-columns';
+import { ListColumn, isTechnical, listColumns } from './list-columns';
 
 /** What the server said about the query behind a list. */
 export interface ReturnedQuery {

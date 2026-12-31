@@ -1,9 +1,12 @@
-<xrm-base-form [form]="this" [formGroup]="form()" idPrefix="plan">
+<xrm-base-form [form]="this" [formGroup]="form()" idPrefix="plan" [ready]="!!plan()">
+  <!-- What an extension says of the record. Over the tabs, so that it is seen from each of them. -->
+  <ng-container ngProjectAs="[xrmOperations]">
+    @if (hookMessage(); as message) {
+      <p class="notice" data-tone="danger" role="alert" data-testid="form-hook-message"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
+    }
+  </ng-container>
   @for (tab of drawn(); track tab.id) {
     <ng-template [xrmTab]="tab.id">
-      @if (hookMessage(); as message) {
-        <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ message }}</p>
-      }
       <!-- By the section: its lines, and what was typed in them, stay when the fields come beside or go. -->
       @for (part of tab.sections; track part.section) {
         @if (shown(part.section)) {
@@ -19,8 +22,5 @@
         <xrm-record-facts [heading]="part.heading" [fields]="part.fields" [folded]="!!part.section.folded" [entity]="name()" [recordId]="id()" />
       }
     </ng-template>
-  }
-  @if (planError(); as message) {
-    <base-message kind="error" [text]="message" (retry)="reloadPlan()" />
   }
 </xrm-base-form>

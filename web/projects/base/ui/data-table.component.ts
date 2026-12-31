@@ -1,7 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
-  booleanAttribute, ChangeDetectionStrategy, Component, computed, contentChild, contentChildren, Directive, inject, input, output, signal,
-  TemplateRef,
+  booleanAttribute, ChangeDetectionStrategy, Component, computed, contentChild, contentChildren, Directive, effect, inject, input, output, signal,
+  TemplateRef, untracked,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { compareText, LangService, LocalFormat, type DateValue } from '@attome/base';
@@ -125,7 +125,7 @@ export class PagerComponent {
 
     @if (error(); as message) {
       <div class="table-wrap"><base-message kind="error" [text]="message" (retry)="retry.emit()" /></div>
-    } @else if (loading() || !rows()) {
+    } @else if (loading() || !rows() || rows() === left()) {
       <div class="table-wrap"><base-message kind="loading" [rows]="6" /></div>
     } @else if (!rows()!.length) {
       <div class="table-wrap"><base-message kind="empty" [heading]="emptyHeading()" [text]="emptyText()"><ng-content select="[emptyAction]" /></base-message></div>
@@ -229,7 +229,11 @@ export class DataTableComponent<T extends object> {
   private readonly cells = contentChildren<CellDirective<T>>(CellDirective);
 
   readonly query = signal('');
-  readonly page = signal(1);
+  private readonly turnedTo = signal(1);
+  /** The page that is shown: the one somebody turned to, as long as there are rows for it. */
+  readonly page = computed(() => Math.min(this.turnedTo(), pagesFor(this.found().length, this.pageSize())));
+  /** The rows of a page behind the last one, which was left again; they stand here until those of the page before it come. */
+  protected readonly left = signal<readonly T[] | null>(null);
   private readonly chosen = signal<{ key: string; descending: boolean } | null>(null);
   readonly sortKey = computed(() => this.chosen()?.key ?? this.sort().replace(/^-/, ''));
   readonly descending = computed(() => this.chosen()?.descending ?? this.sort().startsWith('-'));
@@ -240,7 +244,8 @@ export class DataTableComponent<T extends object> {
     if (this.total() !== null || rows.length <= this.searchFrom()) return [];
     const locale = this.lang.intlLocale();
     return this.columns().filter(column => column.choose).map(column => ({
-      column, words: [...new Set(rows.map(row => this.text(column, row)))].filter(Boolean).sort((a, b) => compareText(a, b, locale)),
+      // The word that was chosen stays, also when the last row with it is gone.
+      column, words: [...new Set([...rows.map(row => this.text(column, row)), this.narrowed()[column.key] ?? ''])].filter(Boolean).sort((a, b) => compareText(a, b, locale)),
     })).filter(one => one.words.length > 1);
   });
 
@@ -257,10 +262,23 @@ export class DataTableComponent<T extends object> {
     const turn = this.descending() ? -1 : 1;
     const locale = this.lang.intlLocale();
     const first = this.columns()[0];
-    return kept.sort((a, b) => turn * this.compare(column, a, b, locale) || this.compare(first, a, b, locale));
+    return kept.sort((a, b) => this.compare(column, a, b, locale, turn) || this.compare(first, a, b, locale));
   });
   readonly shown = computed(() => this.total() !== null ? this.rows() ?? []
     : this.found().slice((this.page() - 1) * this.pageSize(), this.page() * this.pageSize()));
+
+  constructor() {
+    // The last row of the last page is gone, or the address is old.
+    effect(() => {
+      const [rows, total, at] = [this.rows(), this.total(), this.at()];
+      if (total === null || !rows || rows.length || at <= 1) return;
+      untracked(() => {
+        if (rows === this.left()) return;
+        this.left.set(rows);
+        this.turned.emit(Math.min(at - 1, pagesFor(total, this.pageSize())));
+      });
+    });
+  }
 
   keyOf(row: T): unknown {
     return (row as Record<string, unknown>)[this.rowKey()] ?? row;
@@ -268,29 +286,29 @@ export class DataTableComponent<T extends object> {
 
   find(event: Event): void {
     this.query.set((event.target as HTMLInputElement).value);
-    this.page.set(1);
+    this.turnedTo.set(1);
   }
 
   narrow(key: string, event: Event): void {
     const word = (event.target as HTMLSelectElement).value;
     this.narrowed.update(all => ({ ...all, [key]: word }));
-    this.page.set(1);
+    this.turnedTo.set(1);
   }
 
   clear(): void {
     this.query.set('');
     this.narrowed.set({});
-    this.page.set(1);
+    this.turnedTo.set(1);
   }
 
   turn(page: number): void {
-    if (this.total() === null) this.page.set(page);
+    if (this.total() === null) this.turnedTo.set(page);
     else this.turned.emit(page);
   }
 
   sortBy(key: string): void {
     this.chosen.set({ key, descending: this.sortKey() === key ? !this.descending() : false });
-    this.page.set(1);
+    this.turnedTo.set(1);
   }
 
   sortOf(key: string): string | null {
@@ -333,16 +351,19 @@ export class DataTableComponent<T extends object> {
     return column.value ? column.value(row) : (row as Record<string, Shown>)[column.key];
   }
 
-  private compare(column: DataColumn<T>, a: T, b: T, locale: string): number {
-    const x = this.raw(column, a);
-    const y = this.raw(column, b);
-    if (x === null || x === undefined || x === '') return y === null || y === undefined || y === '' ? 0 : 1;
-    if (y === null || y === undefined || y === '') return -1;
-    if (this.isAmount(column) || (typeof x === 'number' && typeof y === 'number')) return Number(x) - Number(y);
-    if (column.kind === 'day' || column.kind === 'moment' || column.kind === 'ago') return Date.parse(String(x)) - Date.parse(String(y));
-    return compareText(String(x), String(y), locale);
+  /** Which of two rows stands first; `turn` is -1 for the largest first. One without a value stands last either way. */
+  private compare(column: DataColumn<T>, a: T, b: T, locale: string, turn = 1): number {
+    const [x, y] = [this.raw(column, a), this.raw(column, b)];
+    const none = (value: Shown) => value === null || value === undefined || value === '';
+    if (none(x) || none(y)) return Number(none(x)) - Number(none(y));
+    if (this.isAmount(column) || (typeof x === 'number' && typeof y === 'number')) return turn * (Number(x) - Number(y));
+    if (column.kind === 'day' || column.kind === 'moment' || column.kind === 'ago') return turn * (Date.parse(String(x)) - Date.parse(String(y)));
+    return turn * compareText(String(x), String(y), locale);
   }
 }
+
+/** How many pages so many rows fill; an empty list has one too. */
+function pagesFor(rows: number, pageSize: number): number { return Math.max(1, Math.ceil(rows / pageSize)); }
 
 /** Letters as they are typed: no case, no accents. */
 function fold(text: string): string {

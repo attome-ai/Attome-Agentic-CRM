@@ -164,3 +164,7 @@ The same hook can answer a form while someone fills it in. Add a `form_load` or 
 to `hooks`. The form calls `POST /api/v1/{entity}/form-hooks`, and the server runs the hook on the
 form's values exactly as it would on a write. A `change` fills values in the form and a `reject`
 shows its message. Nothing is saved. The hook's code runs on the server, never in the browser.
+
+A new record starts with the values `form_load` sets. When somebody opens a stored record, they are
+filled in once that person edits it, because reading a record changes nothing. A field the person has
+changed after the question was sent keeps what they typed.

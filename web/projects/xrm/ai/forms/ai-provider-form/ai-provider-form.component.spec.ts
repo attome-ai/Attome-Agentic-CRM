@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { apiErrorOf } from '@attome/base';
-import { NEVER, type Observable, of, throwError } from 'rxjs';
+import { NEVER, type Observable, Subject, of, throwError } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
 import { testField } from '../../../testing/list';
@@ -44,6 +44,23 @@ describe('The key of a model provider', () => {
     await page.submit('form');
     expect(page.has('[data-key-error]')).toBe(true);
     expect(page.find<HTMLInputElement>('[data-key]').value).toBe('sk-123');
+  });
+
+  // regression: a second Save while the key was on its way after its record never came to an end.
+  it('is stored once, and the page can be saved again after it', async () => {
+    const stored = new Subject<unknown>();
+    const page = await open({ [`post ${KEY}`]: () => stored });
+    const form = page.fixture.componentInstance;
+    form.edit();
+    form.form().get('name')!.markAsDirty();
+    form.form().get('name')!.setValue('Mine');
+    await page.type('[data-key]', 'sk-123');
+    await page.submit('form');
+    await page.submit('form');
+    expect([page.posted(KEY).length, form.saving()]).toEqual([1, false]);
+    stored.next({ is_set: true, updated_at: '2026-12-31T10:00:00Z' });
+    await page.settle();
+    expect([form.canSave(), page.find<HTMLInputElement>('[data-key]').value]).toEqual([false, '']);
   });
 
   it('is never shown, only that there is one', async () => {

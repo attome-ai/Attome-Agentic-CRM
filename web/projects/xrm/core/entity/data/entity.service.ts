@@ -5,6 +5,8 @@ import { ApiComponents, LangService, ListResponse, SdkService } from '@attome/ba
 import { EntityRecord, EntitySchema, FieldSchema, ListFilter, ListParams, plainName } from '@attome/xrm';
 import { EntityMetadataChangeService } from '@attome/xrm/core/admin/data';
 import { QueryService } from '@attome/xrm/core/query/data';
+import { listRecord } from './list-record';
+import type { SaveStep, StepsAnswer } from './record-steps';
 
 /**
  * P-api-contract Phase 2 — this service's single-record calls are typed from
@@ -192,14 +194,7 @@ export class EntityService {
       include_total: true,
     }).pipe(
       map(res => ({
-        data: res.data.records.map(r => ({
-          id:          String(r['id'] ?? ''),
-          entity_id:   '',
-          data:        r,
-          created_at:  String(r['created_at'] ?? ''),
-          updated_at:  String(r['modified_at'] ?? r['created_at'] ?? ''),
-          row_version: Number(r['row_version'] ?? 0),
-        })),
+        data: res.data.records.map(listRecord),
         meta: { total: res.data.total ?? 0, limit, offset },
       })),
     );
@@ -227,6 +222,22 @@ export class EntityService {
     options: { duplicateReason?: string; mergeAttributes?: boolean; idempotencyKey?: string } = {},
   ): Observable<EntityRecordResponse> {
     return this.sdk.patch<EntityRecordResponse>(`/api/v1/${entityName}/${id}`, { body: patch, ifMatch: rowVersion }, options);
+  }
+
+  /**
+   * Several saves as one, at most `MOST_STEPS`: all of them are stored or none.
+   * The answer always arrives; `refusalIn` finds what was refused in it.
+   */
+  saveTogether(steps: readonly SaveStep[]): Observable<StepsAnswer> {
+    return this.sdk.post<StepsAnswer>('/api/v1/composite', { body: { all_or_none: true, operations: steps } });
+  }
+
+  /**
+   * The same steps each on its own: one that is refused leaves the others
+   * stored. Sent again under the same `key`, nothing is stored twice.
+   */
+  saveEach(steps: readonly SaveStep[], key: string): Observable<StepsAnswer> {
+    return this.sdk.post<StepsAnswer>('/api/v1/composite', { body: { all_or_none: false, operations: steps } }, { idempotencyKey: key });
   }
 
   /**
@@ -367,12 +378,6 @@ export class EntityService {
    */
   bulkUpdate(entityName: string, records: BulkRecordEnvelope[]): Observable<BulkOperationResponse> {
     const body: ApiComponents['schemas']['BulkRequestBody'] = { operation: 'update', records };
-    return this.sdk.post<BulkOperationResponse>(`/api/v1/${entityName}/bulk`, { body });
-  }
-
-  /** B16-T10: creates `records` in one bulk request (`operation: create`). */
-  bulkCreate(entityName: string, records: BulkRecordEnvelope[]): Observable<BulkOperationResponse> {
-    const body: ApiComponents['schemas']['BulkRequestBody'] = { operation: 'create', records };
     return this.sdk.post<BulkOperationResponse>(`/api/v1/${entityName}/bulk`, { body });
   }
 

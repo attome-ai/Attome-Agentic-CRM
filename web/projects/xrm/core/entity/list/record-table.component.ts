@@ -1,5 +1,5 @@
 import { NgComponentOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, linkedSignal, model, output, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, model, output, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ApiError, LangService, LocalFormat, ScreenService, TranslatePipe } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
@@ -90,15 +90,6 @@ export class RecordTableComponent {
   protected readonly form = computed(() => entityFormRoute(this.query().entity()));
   protected readonly mobile = computed(() => mobileOptions(this.query().view()?.view_metadata));
   protected readonly taking = signal(false);
-
-  constructor() {
-    // A page past the last one: records were deleted, or the address is old.
-    effect(() => {
-      const answer = this.answer.value()?.data;
-      const last = Math.max(1, Math.ceil((answer?.total ?? 0) / this.pageSize()));
-      if (answer && answer.total !== null && !answer.records.length && answer.page > last) untracked(() => this.query().turnTo(last));
-    });
-  }
 
   protected can(action: string): boolean { return actionAllowed(this.query().schema()?.allowed_actions, action); }
 

@@ -49,15 +49,13 @@ const FRAME_MS = 250;
  * loads `zxing-wasm`'s reader on first use (a dynamic import, so the
  * WebAssembly decoder is never in the main bundle). `startCamera` opens the
  * rear camera, reads a frame every 250 ms and emits each code found;
- * without `continuous` it completes after the first. `stop` releases every
- * camera track, as does unsubscribing.
+ * without `continuous` it completes after the first. Completing and
+ * unsubscribing release the camera it opened, and no other.
  */
 @Injectable({ providedIn: 'root' })
 export class ScanService {
   private detector: Detector | null = null;
   private reader: Promise<ZxingReader> | null = null;
-  private stream: MediaStream | null = null;
-  private timer: ReturnType<typeof setInterval> | null = null;
 
   /** Overridable for tests: the dynamic import of the zxing reader. */
   protected loadZxing(): Promise<ZxingReader> {
@@ -91,50 +89,34 @@ export class ScanService {
   startCamera(video: HTMLVideoElement, opts: { continuous: boolean }): Observable<ScanResult> {
     return new Observable<ScanResult>(subscriber => {
       let busy = false;
-      let done = false;
       navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then(stream => {
-        if (done) {
-          stream.getTracks().forEach(t => t.stop());
+        const release = () => stream.getTracks().forEach(track => track.stop());
+        if (subscriber.closed) {
+          release();
           return;
         }
-        this.stream = stream;
         video.srcObject = stream;
-        void video.play?.();
-        this.timer = setInterval(() => {
+        // Closed before its first picture: that is no fault.
+        video.play?.()?.catch(() => undefined);
+        const timer = setInterval(() => {
           if (busy || video.readyState < 2) return;
           busy = true;
           this.decodeFrame(video).then(results => {
             busy = false;
-            for (const r of results) {
-              if (done) return;
-              subscriber.next(r);
-              if (!opts.continuous) {
-                done = true;
-                subscriber.complete();
-                return;
-              }
+            for (const result of results) {
+              subscriber.next(result);
+              if (opts.continuous) continue;
+              subscriber.complete();
+              return;
             }
-          }, error => {
-            busy = false;
-            subscriber.error(error);
-          });
+          }, error => subscriber.error(error));
         }, FRAME_MS);
+        subscriber.add(() => {
+          clearInterval(timer);
+          release();
+        });
       }, error => subscriber.error(error));
-      return () => {
-        done = true;
-        this.stop();
-      };
     });
-  }
-
-  /** Releases the camera. */
-  stop(): void {
-    if (this.timer !== null) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
-    this.stream?.getTracks().forEach(t => t.stop());
-    this.stream = null;
   }
 }
 

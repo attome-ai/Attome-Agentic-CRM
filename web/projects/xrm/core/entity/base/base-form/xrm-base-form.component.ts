@@ -114,6 +114,8 @@ export class XrmBaseFormComponent {
   readonly saveDisabled = input(false);
   /** Catalog key of the Save button's label, when saving does something of its own. */
   readonly saveLabel = input<string | null>(null);
+  /** False while the form still waits for something of its own (a designed form's plan): nothing of it shows before that. */
+  readonly ready = input(true);
   /** A read-only form (e.g. API keys, D-535): nothing on it changes the record. */
   readonly readOnly = input(false);
 

@@ -84,6 +84,8 @@ describe('offline data path (B18-T8)', () => {
     const missing = await firstValueFrom(http.get('/api/v1/visit/nope')).catch((e: HttpErrorResponse) => e);
     expect((missing as HttpErrorResponse).status).toBe(404);
     expect((missing as HttpErrorResponse).error.error).toBe('not_on_device');
+    // The pages look for an answer's words under its code.
+    expect((missing as HttpErrorResponse).error.message).toBe('errors.not_on_device');
   });
 
   it('offline create runs rules', async () => {

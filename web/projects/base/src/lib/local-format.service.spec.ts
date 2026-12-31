@@ -107,6 +107,9 @@ describe('LocalFormat', () => {
     expect(plain(format.money(92150.5, 'SAR'))).toBe('SAR 92,150.50');
     expect(plain(format.money(1250.5, 'KWD'))).toBe('KWD 1,250.500');
     expect(plain(format.money(2900, 'SAR', true))).toBe('SAR 2,900.00');
+    // regression: a message sold at 0.045 was shown as SAR 0.05, and sold as such.
+    expect([plain(format.money('0.045', 'SAR')), plain(format.price('0.045', 'SAR')), plain(format.price(0.1234567, 'SAR'))]).toEqual(['SAR 0.05', 'SAR 0.045', 'SAR 0.123457']);
+    expect([plain(format.price(2900, 'SAR')), plain(format.price(2900, 'SAR', true)), plain(format.price(1.5, 'SAR')), format.price('', 'SAR')]).toEqual(['SAR 2,900', 'SAR 2,900.00', 'SAR 1.50', '']);
     expect(plain(format.moneyShort(21_200_000, 'SAR'))).toBe('SAR 21.2M');
     expect(format.money(null, 'SAR')).toBe('');
   });

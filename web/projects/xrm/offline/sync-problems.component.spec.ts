@@ -3,7 +3,7 @@ import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
+import { RecordChangeNotifier } from '@attome/xrm/core/entity/data';
 import { testField } from '../testing/list';
 import { openInTest } from '../testing/page';
 import { pageProviders } from '../testing/page-providers';
@@ -88,11 +88,11 @@ describe('changes made offline that are not saved', () => {
     await press('[data-correct]');
     // Another new record says nothing about this one.
     at.mockReturnValue('/xrm/entity/visit/form');
-    saved.tellCreated('visit');
+    saved.tellCreated('visit', 'v1');
     await settle();
     expect(sync.problems()).toHaveLength(1);
     at.mockReturnValue('/xrm/entity/visit/form?amount=3');
-    saved.tellCreated('visit');
+    saved.tellCreated('visit', 'v2');
     await vi.waitFor(() => expect(sync.problems()).toEqual([]));
   });
 

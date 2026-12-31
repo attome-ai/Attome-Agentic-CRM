@@ -121,6 +121,10 @@ record tabs, form hooks), laid out by the form's plan (tabs, sections, columns, 
 - `source: published`: the entity's own published main form, named after the entity and with no
   targeting, as a pack ships it. The web app shows it only when the entity has no hand-written form.
 
+The page shows once the record and the form's plan are both there. When the plan cannot be read, it says
+so and offers to try again; when the form is not there any more, the record opens with the form that took
+its place, or with the default form.
+
 The answer is 404 when the entity has neither. Its hand-written form, if any, is shown; without one the
 record opens in the **default form**: every field the person may see, the name first, then the
 required fields, then the rest in the entity's order, with long content (rich text, files, JSON) in a

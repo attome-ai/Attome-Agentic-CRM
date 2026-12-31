@@ -1,7 +1,5 @@
 @let f = form();
-@if (f.loading()) {
-  <base-message kind="loading" [heading]="'xrmForm.loadingRecord' | translate" [rows]="6" />
-} @else if (f.loadFailure(); as failure) {
+@if (f.loadFailure(); as failure) {
   @switch (failure.kind) {
     @case ('not_found') {
       <base-message kind="empty" icon="las la-search" data-testid="record-not-found" [heading]="'xrmForm.notFound' | translate" [text]="'xrmForm.notFoundText' | translate">
@@ -11,6 +9,8 @@
     @case ('forbidden') { <base-message kind="denied" /> }
     @default { <base-message kind="error" [text]="lang.errorText(failure)" (retry)="f.retry()" /> }
   }
+} @else if (f.loading() || !ready()) {
+  <base-message kind="loading" [heading]="'xrmForm.loadingRecord' | translate" [rows]="6" />
 } @else if (f.schema(); as schema) {
   <div class="xf-page page-stack" [attr.data-reading]="f.reading() || null">
     <header class="page-header record-head" [attr.data-editing]="f.atRest() ? null : ''">

@@ -25,7 +25,7 @@ const FIELDS = [
   imports: [ReactiveFormsModule, XrmAsideDirective, XrmBaseFormComponent, XrmTabDirective, XrmFieldVisibleDirective],
   template: `
     <xrm-base-form [form]="this" [formGroup]="form()" idPrefix="widget"
-                   [saveDisabled]="locked()" [saveLabel]="saveLabelKey()" [readOnly]="readOnlyMode()">
+                   [saveDisabled]="locked()" [saveLabel]="saveLabelKey()" [readOnly]="readOnlyMode()" [ready]="!waits()">
       <ng-template xrmTab="main">
         <p data-testid="main-body">main</p>
         <details data-testid="fold"><summary>More</summary><input id="name" data-testid="name-input" formControlName="name" /></details>
@@ -48,6 +48,7 @@ class TestWidgetFormComponent extends EngineFormBase {
   readonly readOnlyMode = signal(false);
   readonly besides = signal(false);
   readonly kept = signal(false);
+  readonly waits = signal(false);
   protected override defineTabs(): XrmFormTabDef[] {
     return [
       { id: 'main', label: 'Main', icon: 'las la-list-alt' },
@@ -155,6 +156,16 @@ describe('XrmBaseFormComponent (D-773)', () => {
       press('try-again');
       expect(asked.length).toBeGreaterThan(reads);
     });
+  });
+
+  it('shows nothing of the record while its form still waits for something', () => {
+    const { fixture, host, part, tabs } = render('r1');
+    host.waits.set(true);
+    fixture.detectChanges();
+    expect([!!part('message-loading'), !!part('main-body'), tabs()]).toEqual([true, false, []]);
+    host.waits.set(false);
+    fixture.detectChanges();
+    expect([!!part('message-loading'), !!part('main-body')]).toEqual([false, true]);
   });
 
   it('says in a tab\'s name how many there are in it, and counts again once it was left', () => {

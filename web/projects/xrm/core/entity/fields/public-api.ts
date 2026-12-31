@@ -17,4 +17,3 @@ export * from './field/image-upload/image-upload.component';
 export * from './field/read-text.service';
 export * from './field/rich-text-editor/rich-text-editor.component';
 export * from './field/upload-pipeline';
-export * from './services/record-change-notifier.service';

@@ -8,7 +8,7 @@ import { DialogService } from '@attome/base/dialog';
 import { RecordNameComponent } from '@attome/xrm/core/shipped-names';
 
 import { FileUploadService, FileVersion, RestoreVersionResponse, fileNameOf } from '@attome/xrm/core/entity/shared';
-import { RecordChangeNotifier } from '../../services/record-change-notifier.service';
+import { RecordChangeNotifier } from '@attome/xrm/core/entity/data';
 
 let nextPanelId = 0;
 

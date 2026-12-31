@@ -62,7 +62,7 @@ export type { Shortcut }                   from './lib/shortcut-registry.service
 export { BrandService, initialsOf }        from './lib/brand.service';
 export type { Branding }                   from './lib/brand.service';
 export { CurrencyService }                 from './lib/currency.service';
-export { amountStep, formatAmount }        from './lib/currency.service';
+export { PRICE_DECIMALS, amountStep, formatAmount } from './lib/currency.service';
 export type { CurrencyInfo }               from './lib/currency.service';
 export { Exact }                           from './lib/exact';
 export { newId }                           from './lib/new-id';

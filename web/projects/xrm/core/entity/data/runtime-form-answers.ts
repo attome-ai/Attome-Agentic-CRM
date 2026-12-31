@@ -31,6 +31,8 @@ export class RuntimeFormAnswers {
   /** Entity to its metadata form, `null` when it has none; absent while unknown. */
   private readonly forms = signal<ReadonlyMap<string, RuntimeFormAnswer | null>>(new Map());
   private readonly asked = new Set<string>();
+  /** The forms that turned out not to be there any more. */
+  private readonly missing = new Set<string>();
 
   /** The entity's metadata form, `null` when it has none, `undefined` until known. */
   formFor(entity: string): RuntimeFormAnswer | null | undefined {
@@ -63,6 +65,18 @@ export class RuntimeFormAnswers {
       next.delete(entity);
       return next;
     });
+  }
+
+  /**
+   * The form it answered with is not there any more: another took its place,
+   * or none did. Asks again, so that the record opens with what there is now.
+   * False when that was done for this form before: nobody asks in circles.
+   */
+  gone(entity: string, formId: string): boolean {
+    if (this.missing.has(formId)) return false;
+    this.missing.add(formId);
+    this.forget(entity);
+    return true;
   }
 
   private set(entity: string, form: RuntimeFormAnswer | null): void {

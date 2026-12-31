@@ -81,5 +81,6 @@ export class UserFormComponent extends EngineFormBase {
    */
   override save(): void {
     if (this.accountActive()) super.save();
+    else this.goOn(null);
   }
 }

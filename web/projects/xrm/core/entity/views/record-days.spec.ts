@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { TestList, listProviders, openedList, testAnswer, testColumn, testField, testView } from '../../../testing/list';
-import { listRecord } from '@attome/xrm/core/entity/list';
+import { listRecord } from '@attome/xrm/core/entity/data';
 import { RecordDays } from './record-days';
 
 describe('RecordDays', () => {

@@ -31,11 +31,11 @@ export class RecordChangeNotifier {
     this.subject.next(change);
   }
 
-  private readonly made = new Subject<string>();
-  /** A form just saved its new record of this type; the page still has the address the form was opened with. */
-  readonly created: Observable<string> = this.made.asObservable();
+  private readonly made = new Subject<Pick<RecordChange, 'entityName' | 'recordId'>>();
+  /** A form just saved its new record; the page still has the address the form was opened with. */
+  readonly created = this.made.asObservable();
 
-  tellCreated(entityName: string): void {
-    this.made.next(entityName);
+  tellCreated(entityName: string, recordId: string): void {
+    this.made.next({ entityName, recordId });
   }
 }

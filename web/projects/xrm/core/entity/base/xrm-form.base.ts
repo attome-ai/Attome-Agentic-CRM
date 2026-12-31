@@ -18,8 +18,7 @@ import {
 } from '@attome/xrm/core/entity/kit';
 import { featureOfTab, textKind, withGoldenTab, withoutConsent, withoutPairs, type XrmFormTabDef } from '@attome/xrm/core/entity/data';
 import { DiscardQuestion, EntityRecordResponse, EntityService, type RecordPage, type SavedWithRecord } from '@attome/xrm/core/entity/data';
-import { entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
-import { RecordChange, RecordChangeNotifier } from '@attome/xrm/core/entity/fields';
+import { RecordChange, RecordChangeNotifier, entityFormRoute, entityListRoute } from '@attome/xrm/core/entity/data';
 import { DuplicatesService, FeatureFlagsService } from '@attome/xrm/core/admin/data';
 import { DuplicateNotice, duplicateWarningsOf } from '@attome/xrm/core/entity/data';
 import { ConflictChoices } from '@attome/xrm/core/entity/kit';
@@ -426,7 +425,8 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
         this.clearedValues.update(m => new Map(m).set(field, previous));
       } else if (action.kind === 'fill') {
         ctrl.setValue(action.value);
-        ctrl.markAsDirty();
+        // A new record nobody has touched starts with it: leaving it loses nothing.
+        if (fg.dirty) ctrl.markAsDirty();
       }
     }
   }
@@ -666,18 +666,20 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
    * whose entity service cannot answer (a form test's stub) keeps the blanks.
    */
   private applyDefaults(fg: FormGroup): void {
-    if (typeof this.svc.newDefaults !== 'function') { this.startInOwnCurrency(fg); return; }
+    const start = () => {
+      this.startInOwnCurrency(fg);
+      this.onStarted();
+    };
+    if (typeof this.svc.newDefaults !== 'function') { start(); return; }
     this.svc.newDefaults(this.entityLogicalName).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: values => {
         for (const [field, value] of Object.entries(values)) {
           const control = fg.get(field);
-          if (control && (control.value === null || control.value === undefined || control.value === '')) {
-            control.setValue(value);
-          }
+          if (control && isEmptyFieldValue(control.value)) control.setValue(value);
         }
-        this.startInOwnCurrency(fg);
+        start();
       },
-      error: () => this.startInOwnCurrency(fg),
+      error: start,
     });
   }
 
@@ -722,6 +724,24 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
    * mirrors what it needs into a signal here.
    */
   protected onRecordLoaded(_record: EntityRecordResponse): void {}
+
+  /** Hook: a new record has the values its type starts it with. */
+  protected onStarted(): void {}
+
+  /**
+   * Fills in what was worked out from the values on the form (`sent`): never
+   * over something typed since then, and never into a locked field. It is a
+   * change to be saved, or, `quietly`, what a new record starts with.
+   */
+  protected fillIn(values: Readonly<Record<string, unknown>>, sent: Readonly<Record<string, unknown>>, quietly = false): void {
+    const fg = this.form();
+    for (const [name, value] of Object.entries(values)) {
+      const control = fg.contains(name) ? fg.get(name) : null;
+      if (!control || sameValue(control.value, value) || !sameValue(control.value, sent[name])) continue;
+      control.setValue(value);
+      if (!quietly) control.markAsDirty();
+    }
+  }
 
   /**
    * Builds a FormGroup from schema fields. Override to customise validators
@@ -968,6 +988,9 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
   /** The page is moving to the address of the record it has just made: nobody leaves it. */
   private takingAddress = false;
 
+  /** The fields as the last save sent them. */
+  private sent: Readonly<Record<string, unknown>> = {};
+
   /** Whoever goes on with the record once it is saved. */
   private whenSaved: ((id: string | null) => void) | null = null;
 
@@ -982,11 +1005,13 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
       this.editing.set(false);
       return Promise.resolve(id);
     }
-    return new Promise(resolve => {
+    // A save that is on its way does not hold what was typed since: that is stored after it.
+    const behind = this.saving();
+    return new Promise<string | null>(resolve => {
       this.goOn(null);
       this.whenSaved = resolve;
       this.save();
-    });
+    }).then(saved => (saved && behind ? this.saveFirst() : saved));
   }
 
   /** The save that `saveFirst` waits for is over: the record's id, or null when it was refused. */
@@ -1027,7 +1052,8 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
     for (const part of this.parts()) part.undo();
     const fg = this.form();
     for (const [name, control] of Object.entries(fg.controls)) {
-      if (!sameValue(control.value, this.storedValue(name))) control.setValue(this.storedValue(name), { emitEvent: false });
+      // A box can hold a text that is no value ("10x"), while its field still has the stored one.
+      if (control.dirty || !sameValue(control.value, this.storedValue(name))) control.setValue(this.storedValue(name), { emitEvent: false });
     }
     fg.markAsPristine();
     fg.markAsUntouched();
@@ -1094,6 +1120,8 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
 
   save(duplicateReason?: string, takeTheirs: readonly string[] = []): void {
     const fg = this.form();
+    // The save that is on its way tells whoever waits what came of it.
+    if (this.saving()) return;
     if (!this.canSave()) { this.goOn(null); return; }
     // Every part says what is wrong with it, so that all of it shows at once.
     const wrong = this.parts().filter(part => !part.fits());
@@ -1110,14 +1138,16 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
     this.clearSaved();
 
     const data = fg.value as Record<string, unknown>;
-    const id = this.id();
+    this.sent = data;
+    // A record that was new a moment ago is stored before the page has its address: it is not made twice.
+    const id = this.id() ?? this.record?.id ?? null;
     // Only a part of its own changed: the record is stored as it is.
     if (id && this.record && !this.dirty() && !duplicateReason && !takeTheirs.length) {
       this.saveParts(this.record);
       return;
     }
     let req$;
-    if (this.isEdit() && id) {
+    if (id) {
       // A16-T3: every update may merge over attributes it does not send.
       const options = duplicateReason
         ? { duplicateReason, mergeAttributes: true }
@@ -1151,7 +1181,7 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
         // D-791 rule 6: warnings never block; the save went through.
         this.saveWarnings.set(writeWarnings(r));
         this.duplicateNotice.set(duplicateWarningsOf(r));
-        if (!id) this.recordChanges.tellCreated(this.entityLogicalName);
+        if (!id) this.recordChanges.tellCreated(this.entityLogicalName, r.id);
         this.onRecordLoaded(r);
         this.saveParts(r);
       },
@@ -1247,11 +1277,14 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
   protected onSaved(record: EntityRecordResponse): void {
     this.recordStored(record);
     this.editing.set(false);
-    this.confirmSaved();
+    if (!this.unsaved()) this.confirmSaved();
     this.announcer.announce(this.formInjector.get(LangService).translate('xrmForm.saved'));
   }
 
-  /** The fields hold what is stored, and a record that was new has its own address. */
+  /**
+   * The fields hold what is stored, and a record that was new has its own
+   * address. What somebody typed since it was sent is not stored: it stays.
+   */
   private recordStored(record: EntityRecordResponse): void {
     if (!this.isEdit()) {
       this.takingAddress = true;
@@ -1259,9 +1292,13 @@ export abstract class EngineFormBase implements OnInit, RecordPage {
       void Promise.resolve(there).finally(() => { this.takingAddress = false; });
     }
     const fg = this.form();
-    fg.patchValue(record.data);
+    const stored = record.data as Record<string, unknown>;
+    const typed = Object.keys(this.sent).filter(name =>
+      [this.sent[name], stored[name]].every(known => !sameValue(fg.get(name)?.value, known)));
+    fg.patchValue(Object.fromEntries(Object.entries(stored).filter(([name]) => !typed.includes(name))));
     fg.markAsPristine();
-    this.dirty.set(false);
+    for (const name of typed) fg.get(name)?.markAsDirty();
+    this.dirty.set(typed.length > 0);
   }
 
   cancel(): void {
