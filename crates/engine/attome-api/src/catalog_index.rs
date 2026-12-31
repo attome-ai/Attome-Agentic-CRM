@@ -1515,6 +1515,9 @@ pub struct CatalogAccessRequestItem {
     #[serde(flatten)]
     pub request: CatalogAccessRequest,
     pub asset: CatalogAssetSummary,
+    /// Whether the caller may give it: it still waits, and it is not a request
+    /// of their own.
+    pub can_grant: bool,
 }
 
 /// The domains whose requests for access a person may decide, binding `$1`:
@@ -1575,7 +1578,11 @@ pub async fn access_requests(
         .into_iter()
         .filter_map(|request| {
             let asset = assets.get(&request.asset_id)?.clone();
-            Some(CatalogAccessRequestItem { request, asset })
+            Some(CatalogAccessRequestItem {
+                can_grant: request.status == "pending" && !is_own(ctx, &request),
+                request,
+                asset,
+            })
         })
         .collect();
     Ok((items, total))
@@ -1631,6 +1638,12 @@ async fn request_to_decide(
     Ok((request, asset))
 }
 
+/// Whether `ctx` asked for this access themselves, so that somebody else has
+/// to grant it. An administrator holds every privilege already.
+fn is_own(ctx: &SecurityContext, request: &CatalogAccessRequest) -> bool {
+    request.requester_id == ctx.user_id && !ctx.is_admin
+}
+
 /// A role that gives what a request for access asks for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct CatalogAccessRole {
@@ -1648,13 +1661,17 @@ const ROLES_LIMIT: usize = 200;
 /// lets its holder read the asset's entity, and the attribute itself where
 /// that takes a grant of its own; carries nothing `ctx` may not hand out and
 /// never full administration; and is new to the person who asked. For an asset
-/// that belongs to no entity it is any role within those limits.
+/// that belongs to no entity it is any role within those limits. None for a
+/// request of their own, which somebody else grants.
 pub async fn roles_for(
     state: &EngineState,
     ctx: &SecurityContext,
     id: Uuid,
 ) -> Result<Vec<CatalogAccessRole>, AppError> {
     let (request, asset) = request_to_decide(state, ctx, id).await?;
+    if is_own(ctx, &request) {
+        return Ok(Vec::new());
+    }
     let (entity, field) = asset_entity(&asset);
     let gated = entity.zip(field).filter(|(entity, field)| {
         state.entities.load().get(entity).is_some_and(|meta| {
@@ -1719,7 +1736,8 @@ pub struct CatalogAccessDecisionBody {
     pub valid_until: Option<DateTime<Utc>>,
 }
 
-/// Decides a pending request as the asset's owner. A grant goes through
+/// Decides a pending request as the asset's owner, who never grants a request
+/// of their own. A grant goes through
 /// `attome_security::admin::grant_role_as`, the admin route's own path:
 /// step-up, the grant ceiling and the D-195 approval gate, so a gated grant
 /// waits (`approval_request_id`) and nothing is skipped. The request is
@@ -1733,6 +1751,12 @@ pub async fn decide_access(
     body: &CatalogAccessDecisionBody,
 ) -> Result<CatalogAccessRequest, AppError> {
     let (request, asset) = request_to_decide(state, ctx, request_id).await?;
+    if body.grant && is_own(ctx, &request) {
+        return Err(AppError::in_words(
+            "You asked for this access yourself. Somebody else has to give it.",
+            "أنت من طلب هذه الصلاحية، ويجب أن يمنحها شخص آخر.",
+        ));
+    }
     let role = body.role_id.or(request.role_ref);
     if body.grant && role.is_none() {
         return Err(AppError::Validation(

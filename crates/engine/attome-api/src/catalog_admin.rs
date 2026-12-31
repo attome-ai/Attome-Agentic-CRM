@@ -24,6 +24,8 @@
 //! `hidden` so the screen can offer to ask for access. The lineage impact route
 //! is the compliance area's.
 
+use std::collections::HashMap;
+
 use attome_core::lineage::links;
 use attome_core::{EngineState, change_feed};
 use attome_db::DbPool;
@@ -472,9 +474,10 @@ async fn list_access_roles(
 ///
 /// An administrator of the compliance area, or an owner, steward or deputy of
 /// the asset's data domain, grants a role or refuses; the person who asked is
-/// told. A grant takes the same path as the admin role assignment: step-up,
-/// the grant ceiling and the approval gate, so a gated grant waits for a
-/// second administrator.
+/// told. Only a full administrator grants a request of their own. A grant
+/// takes the same path as the admin role assignment: step-up, the grant
+/// ceiling and the approval gate, so a gated grant waits for a second
+/// administrator.
 #[utoipa::path(
     post,
     path = "/api/v1/catalog/access-requests/{id}/decide",
@@ -492,7 +495,7 @@ async fn list_access_roles(
         (status = 403, description = "The role carries privileges the owner lacks, or step-up is needed", body = ErrorResponse),
         (status = 404, description = "No such request the caller owns", body = ErrorResponse),
         (status = 409, description = "The request is already decided", body = ErrorResponse),
-        (status = 422, description = "A grant without a role", body = ErrorResponse),
+        (status = 422, description = "A grant without a role, or of the caller's own request", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
 )]
@@ -933,6 +936,20 @@ pub async fn run_usage_rollup(db: &DbPool) -> Result<UsageRollupStats, AppError>
     .fetch_all(db)
     .await
     .map_err(AppError::internal)?;
+    // L4-T5: how many definitions of each kind use an entity.
+    let links: Vec<(String, String, i64)> = sqlx::query_as(&format!(
+        "SELECT l.to_entity, l.from_kind, count(DISTINCT l.from_ref) FROM {} l \
+          WHERE l.replaced_at IS NULL AND l.to_entity IS NOT NULL \
+          GROUP BY l.to_entity, l.from_kind",
+        links::LINKS
+    ))
+    .fetch_all(db)
+    .await
+    .map_err(AppError::internal)?;
+    let mut readers_of: HashMap<String, Vec<(String, i64)>> = HashMap::new();
+    for (entity, kind, n) in links {
+        readers_of.entry(entity).or_default().push((kind, n));
+    }
 
     for (entity, has_is_active) in &entities {
         // Metadata-sourced identifier (just read from entity_info
@@ -975,17 +992,7 @@ pub async fn run_usage_rollup(db: &DbPool) -> Result<UsageRollupStats, AppError>
         .await
         .map_err(AppError::internal)?;
 
-        // L4-T5: how many definitions of each kind use the entity.
-        let reader_rows: Vec<(String, i64)> = sqlx::query_as(&format!(
-            "SELECT l.from_kind, count(DISTINCT l.from_ref) FROM {} l \
-              WHERE l.replaced_at IS NULL AND l.to_entity = $1 \
-              GROUP BY l.from_kind ORDER BY l.from_kind",
-            links::LINKS
-        ))
-        .bind(entity)
-        .fetch_all(db)
-        .await
-        .map_err(AppError::internal)?;
+        let reader_rows = readers_of.remove(entity).unwrap_or_default();
         let readers: serde_json::Map<String, serde_json::Value> = reader_rows
             .iter()
             .map(|(kind, n)| (kind.clone(), serde_json::json!(n)))

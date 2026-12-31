@@ -214,6 +214,15 @@ struct PeopleQuery {
     page_size: Option<i64>,
 }
 
+/// The people a search finds: the pattern `$1`, never the product's own
+/// accounts (`$2`), one account (`$3`), and only people of the units `$4`,
+/// where it names any.
+const FOUND: &str = "WHERE u.is_active IS NOT FALSE AND u.email NOT ILIKE $2 \
+     AND (u.user_name ILIKE $1 OR u.email ILIKE $1) AND ($3::uuid IS NULL OR u.id = $3) \
+     AND ($4::uuid[] IS NULL OR u.organization_ref = ANY($4) OR EXISTS ( \
+          SELECT 1 FROM user_account_mm_organization m \
+           WHERE m.user_ref = u.id AND m.is_deleted = false AND m.organization_ref = ANY($4)))";
+
 /// The pattern for people whose name or email holds `text`, taken literally.
 fn holds(text: Option<&str>) -> String {
     let text = text.unwrap_or_default().trim();
@@ -227,8 +236,9 @@ fn holds(text: Option<&str>) -> String {
 /// Find a colleague
 ///
 /// The active accounts whose name or email holds the text, by name. Every
-/// signed-in person may look a colleague up; the product's own accounts are
-/// left out.
+/// signed-in person may look a colleague up; somebody who is kept to their
+/// own companies finds the people of those companies. The product's own
+/// accounts are left out.
 #[utoipa::path(
     get,
     path = "/api/v1/people",
@@ -242,7 +252,7 @@ fn holds(text: Option<&str>) -> String {
 )]
 async fn find_people(
     State(state): State<EngineState>,
-    _ctx: Authorized<SelfService>,
+    ctx: Authorized<SelfService>,
     Query(query): Query<PeopleQuery>,
 ) -> Result<Json<PaginatedResponse<Colleague>>, AppError> {
     let window = OnePageQuery {
@@ -255,29 +265,26 @@ async fn find_people(
         "%{}",
         attome_security::accounts::SERVICE_PRINCIPAL_EMAIL_DOMAIN
     );
+    let units = attome_security::company_walls::reach(&state.base.db, ctx.user_id).await?;
     let db = &state.base.db_readonly;
-    let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM user_account \
-          WHERE is_active IS NOT FALSE AND email NOT ILIKE $2 \
-            AND (user_name ILIKE $1 OR email ILIKE $1) AND ($3::uuid IS NULL OR id = $3)",
-    )
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM user_account u {FOUND}"))
+        .bind(&pattern)
+        .bind(&own)
+        .bind(query.id)
+        .bind(&units)
+        .fetch_one(db)
+        .await
+        .map_err(AppError::internal)?;
+    let items: Vec<Colleague> = sqlx::query_as(&format!(
+        "SELECT u.id, COALESCE(NULLIF(btrim(u.user_name), ''), u.email) AS name, u.email \
+           FROM user_account u {FOUND} \
+          ORDER BY lower(COALESCE(NULLIF(btrim(u.user_name), ''), u.email)), u.id \
+          LIMIT $5 OFFSET $6"
+    ))
     .bind(&pattern)
     .bind(&own)
     .bind(query.id)
-    .fetch_one(db)
-    .await
-    .map_err(AppError::internal)?;
-    let items: Vec<Colleague> = sqlx::query_as(
-        "SELECT id, COALESCE(NULLIF(btrim(user_name), ''), email) AS name, email \
-           FROM user_account \
-          WHERE is_active IS NOT FALSE AND email NOT ILIKE $2 \
-            AND (user_name ILIKE $1 OR email ILIKE $1) AND ($3::uuid IS NULL OR id = $3) \
-          ORDER BY lower(COALESCE(NULLIF(btrim(user_name), ''), email)), id \
-          LIMIT $4 OFFSET $5",
-    )
-    .bind(&pattern)
-    .bind(&own)
-    .bind(query.id)
+    .bind(&units)
     .bind(window.page_size)
     .bind(window.offset)
     .fetch_all(db)

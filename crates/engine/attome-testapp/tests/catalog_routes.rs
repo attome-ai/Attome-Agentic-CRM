@@ -442,6 +442,7 @@ fn a_request_for_access_reaches_the_steward_and_the_answer_the_person() {
         assert_eq!(theirs.len(), 1);
         assert_eq!(theirs[0]["asset"]["id"], json!(asset));
         assert_eq!(theirs[0]["reason"], "Refund by bank transfer");
+        assert_eq!(theirs[0]["can_grant"], true);
         assert_eq!(waiting(&app.admin.cookie).await.len(), 1);
         assert_eq!(waiting(&person.cookie).await.len(), 0, "only who decides");
         let (status, _) = app
@@ -504,6 +505,55 @@ fn a_request_for_access_reaches_the_steward_and_the_answer_the_person() {
             .request_as(&person.cookie, Method::GET, &roles, None)
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // negative: POST /api/v1/catalog/access-requests/{id}/decide
+        // regression: a steward gave themselves a role by answering their own
+        // request. Somebody else gives it; they may still take it back.
+        let own: Uuid = sqlx::query_scalar(
+            "INSERT INTO catalog_access_request (asset_id, requester_id, reason) \
+             VALUES ($1, $2, 'I look after this list') RETURNING id",
+        )
+        .bind(hidden)
+        .bind(steward.id)
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        let listed = waiting(&steward.cookie).await;
+        let mine = listed.iter().find(|one| one["id"] == json!(own)).unwrap();
+        assert_eq!(mine["can_grant"], false);
+        let own = format!("/api/v1/catalog/access-requests/{own}");
+        let (status, page) = app
+            .request_as(&steward.cookie, Method::GET, &format!("{own}/roles"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["items"], json!([]));
+        let (status, answer) = app
+            .request_as(
+                &steward.cookie,
+                Method::POST,
+                &format!("{own}/decide"),
+                Some(json!({ "grant": true, "role_id": made[0] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert!(answer.to_string().contains("yourself"), "{answer}");
+        let gave: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM user_account_mm_role WHERE user_ref = $1 AND is_deleted = false",
+        )
+        .bind(steward.id)
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        assert_eq!(gave, 0);
+        let (status, answer) = app
+            .request_as(
+                &steward.cookie,
+                Method::POST,
+                &format!("{own}/decide"),
+                Some(json!({ "grant": false })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
 
         let (status, refused) = app
             .request_as(

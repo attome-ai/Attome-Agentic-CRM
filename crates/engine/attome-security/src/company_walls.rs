@@ -177,6 +177,15 @@ pub async fn confinement(db: &DbPool, user_id: Uuid) -> Result<Option<Vec<Uuid>>
     Ok(confined_companies(&walls))
 }
 
+/// Every organisation `user_id` is kept to: all of their companies, or `None`
+/// when no wall applies.
+pub async fn reach(db: &DbPool, user_id: Uuid) -> Result<Option<Vec<Uuid>>, AppError> {
+    match confinement(db, user_id).await? {
+        Some(companies) => company_org_ids(db, &companies).await.map(Some),
+        None => Ok(None),
+    }
+}
+
 /// Every organisation inside `companies` (the walls and all below them).
 pub async fn company_org_ids(db: &DbPool, companies: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
     bounded(
