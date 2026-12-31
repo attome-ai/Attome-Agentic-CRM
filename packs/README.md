@@ -271,6 +271,17 @@ accounts, contacts, leads, deals, activities, quotes and orders, reaching their 
 and reads the catalogue; a **Sales Manager** reaches the business unit's and deletes within the team.
 Neither changes the catalogue. It also refuses a quote that expires before its valid-from date.
 
+`0044` lets prices keep decimals finer than their currency (`docs/money.md`). `0045` goes with the way
+the **forecast** is worked out (D11-T2): every night each open period's deals are added up into
+`forecast_cell`, per category and per person (`user:{id}`), per team that owns deals (`team:{id}`) and
+up the positions (`position:{id}`). `pipeline_amount` is what the deals come to; `adjusted_amount` is
+what somebody said instead and is empty until then, so read `adjusted_amount`, else `pipeline_amount`,
+and write null to follow the deals again. A cell is in the unit of its person, or of whoever holds the
+position, so a Sales Manager sees and, since `0045`, changes the amounts of their own unit; the reason
+goes into `forecast_adjustment`, best in the same `POST /api/v1/composite`. `quota` is the revenue target
+of the person or position for a time inside the period (`sales_quota`; `position_key` is the position's
+id or name). Whoever adds cells up counts either people and teams or one level of positions, never both.
+
 ## community
 
 Community forums (G13): `forum_category` (with an Arabic name and a portal switch), `forum_thread` (a

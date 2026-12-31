@@ -1,0 +1,68 @@
+{
+  "author": "packs",
+  "checksum": "sha256:a3915d12e60d3bebd7da3936c0c7a0f2cc68db6a16a1480884fb9db65d0f398d",
+  "closed_at": "2026-12-31T00:00:00Z",
+  "description": "A sales manager changes the forecast amounts of their unit, with a reason that is kept. The forecast by category counts each deal once, for the open period that today is in: before, a deal counted again for every position above its owner and in every open period.",
+  "format": "attome-changeset/v1",
+  "id": "01a2cc54-75d4-7030-b152-dac61a59ac0d",
+  "layer": "product",
+  "name": "sales-forecast-follows-deals",
+  "opened_at": "2026-12-31T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "privilege": "forecast_adjustment.create",
+        "role": "Sales Manager"
+      }
+    },
+    {
+      "args": {
+        "depth": null
+      },
+      "op": "grant_role_privilege",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "privilege": "forecast_cell.update",
+        "role": "Sales Manager"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "entity": null,
+          "entity_mappings": [],
+          "is_customized": true,
+          "is_report": true,
+          "name": "Sales: Forecast by Category",
+          "required_privilege": "forecast_cell.read",
+          "sql": "SELECT COALESCE(k.name, 'Uncategorised') AS category, SUM(COALESCE(c.adjusted_amount, c.pipeline_amount, 0)) AS forecast FROM forecast_cell c LEFT JOIN forecast_category k ON k.id = c.category_ref WHERE (c.is_active IS NULL OR c.is_active = true) AND c.node_key NOT LIKE 'position:%' AND c.period_ref = (SELECT p.id FROM forecast_period p WHERE (p.is_active IS NULL OR p.is_active = true) AND COALESCE(p.status, 'open') = 'open' ORDER BY (NOW()::date BETWEEN p.starts_on::date AND p.ends_on::date) DESC, ABS(p.starts_on::date - NOW()::date), p.ends_on LIMIT 1) GROUP BY k.name, k.rank ORDER BY k.rank NULLS LAST, k.name",
+          "table_definition": "[]"
+        }
+      },
+      "op": "upsert_query",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "entity": "multi_entity_stored_query_with_no_primary_entity_bound",
+        "query": "Sales: Forecast by Category"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "sales",
+  "seq": 45,
+  "title": "Pack: managers change the forecast of their unit"
+}

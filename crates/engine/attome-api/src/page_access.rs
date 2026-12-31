@@ -69,7 +69,7 @@ const PAGES: &[(&str, Need<'static>)] = &[
     ("reports/builder", Read("attome_report")),
     ("resources/capacity", Read("resource_allocation")),
     ("sales/configurator", Read("product")),
-    ("sales/forecast", Read("forecast_period")),
+    ("sales/forecast", Read("forecast_cell")),
     ("sales/sequences", Area(Automation)),
     ("service/catalog", Read("service_offering")),
     ("service/dispatch", Read("work_order")),
