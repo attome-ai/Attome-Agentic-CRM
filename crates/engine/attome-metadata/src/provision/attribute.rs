@@ -709,7 +709,9 @@ async fn sync_external_id_index_on_connection(
 const FIELD_CONSTRAINT_VALIDATE_ROW_LIMIT: i64 = 10_000;
 
 /// A3-T6: makes a field's database CHECK constraints match its settings: a
-/// number range (`range`, inclusive bounds) and a strict required value.
+/// number range (`range`, inclusive bounds) and a strict required value, which
+/// every record in use has. One in the recycle bin may be without: an erased
+/// record keeps its row with every field empty.
 /// Each is replaced, added `NOT VALID` (no scan, and every later write is
 /// held to it), then validated against the existing rows when the table is
 /// small; a bigger table keeps it `NOT VALID` rather than scan on the request
@@ -746,7 +748,15 @@ pub async fn sync_field_constraints(
         }
     }
     if strict_required {
-        wanted.push((required_name.clone(), format!("{column} IS NOT NULL")));
+        // Records that are never changed are not deleted either: their table
+        // has no flag that says so.
+        let deletable = super::ddl::column_exists(db, entity_logicalname, "is_active").await?;
+        let check = if deletable {
+            format!("{column} IS NOT NULL OR is_active IS NOT TRUE")
+        } else {
+            format!("{column} IS NOT NULL")
+        };
+        wanted.push((required_name.clone(), check));
     }
     for name in [&range_name, &required_name] {
         exec_ddl_locked(

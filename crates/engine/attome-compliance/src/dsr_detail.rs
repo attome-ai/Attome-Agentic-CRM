@@ -17,7 +17,7 @@ use attome_types::{AppError, ErrorResponse};
 use axum::{
     Json, Router,
     body::Body,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::header,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -29,8 +29,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::dsr_admin::{ACTION_DSR_FULFILL_ERASURE, DsrRequestSummary, request_by_id};
-use crate::dsr_subject::{Reference, Rows, SubjectPlace, find_places};
+use crate::dsr_admin::{ACTION_DSR_FULFILL_ERASURE, DsrRequestSummary, DsrScope, request_by_id};
+use crate::dsr_copies::file_of;
+use crate::dsr_subject::{Reference, Rows, SubjectPlace, find_places, place_of, refuse_unchanging};
 
 /// The most characters a closing note keeps.
 pub const MAX_RESOLUTION_CHARS: usize = 4_000;
@@ -45,7 +46,8 @@ struct DsrOutcome {
     records: i64,
     /// Left out because a legal hold keeps them.
     withheld: i64,
-    /// `…/files/{entity_logicalname}` holds the copy.
+    /// `…/files/{entity_logicalname}` holds the copy; an erasure of the
+    /// person's data takes it away.
     file: bool,
 }
 
@@ -92,7 +94,7 @@ fn outcome_of(evidence: Option<&str>) -> Vec<DsrOutcome> {
             .or_else(|| number("records"))
             .unwrap_or(1);
         line.withheld += number("withheld_for_legal_hold").unwrap_or(0);
-        line.file |= text("checksum").is_some_and(|sum| !sum.is_empty());
+        line.file |= file_of(entry).is_some();
     }
     lines.into_values().collect()
 }
@@ -100,13 +102,16 @@ fn outcome_of(evidence: Option<&str>) -> Vec<DsrOutcome> {
 /// The stored copy named `name` in a request's evidence. Pure.
 fn file_key(evidence: &str, name: &str) -> Option<String> {
     let entries: Vec<serde_json::Value> = serde_json::from_str(evidence).ok()?;
-    entries.iter().find_map(|entry| {
-        let text = |key: &str| entry.get(key).and_then(serde_json::Value::as_str);
-        let kept = text("entity_logicalname") == Some(name)
-            && text("checksum").is_some_and(|sum| !sum.is_empty());
-        kept.then(|| text("object_key").map(str::to_owned))
-            .flatten()
-    })
+    entries
+        .iter()
+        .filter(|entry| {
+            entry
+                .get("entity_logicalname")
+                .and_then(serde_json::Value::as_str)
+                == Some(name)
+        })
+        .find_map(file_of)
+        .map(str::to_owned)
 }
 
 /// Read a personal data request
@@ -201,6 +206,48 @@ async fn get_request(
         approval_request_id,
         copies_leave_region,
     }))
+}
+
+/// Look for a person's data in one more place
+///
+/// What a record type holds about the person of an open request, known by a field the request did
+/// not find by itself: how many records, how many of them a legal hold keeps, and the newest five.
+/// For an erasure the recycle bin counts too, and a type whose records never change once they are
+/// saved is refused. Compliance administrators only.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/dsr/requests/{id}/places",
+    tag = "admin",
+    operation_id = "count_dsr_place",
+    params(("id" = Uuid, Path, description = "The request"), DsrScope),
+    responses(
+        (status = 200, description = "Success", body = SubjectPlace),
+        (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
+        (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 404, description = "No such request", body = ErrorResponse),
+        (status = 409, description = "The request is answered already", body = ErrorResponse),
+        (status = 422, description = "No such record type or field, or one that cannot be searched or erased", body = ErrorResponse),
+    ),
+    security(("session_cookie" = []), ("api_key" = [])),
+)]
+async fn count_place(
+    State(state): State<EngineState>,
+    _ctx: Authorized<Privilege<area::Compliance>>,
+    Path(id): Path<Uuid>,
+    Query(scope): Query<DsrScope>,
+) -> Result<Json<SubjectPlace>, AppError> {
+    let request = request_by_id(&state.base.db, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if !request.is_open() {
+        return Err(AppError::Conflict("the request is answered already"));
+    }
+    if request.request_type == "erasure" {
+        refuse_unchanging(&state, std::slice::from_ref(&scope))?;
+    }
+    let reference = Reference::new(&state, &request.subject_reference);
+    let rows = Rows::of(&request.request_type);
+    Ok(Json(place_of(&state, &scope, &reference, rows).await?))
 }
 
 /// Download one file of a person's data
@@ -380,6 +427,7 @@ async fn close_request(
 pub fn routes() -> Router<EngineState> {
     Router::new()
         .route("/api/v1/admin/dsr/requests/{id}", get(get_request))
+        .route("/api/v1/admin/dsr/requests/{id}/places", get(count_place))
         .route(
             "/api/v1/admin/dsr/requests/{id}/files/{name}",
             get(download_file),
@@ -388,7 +436,7 @@ pub fn routes() -> Router<EngineState> {
 }
 
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(get_request, download_file, close_request))]
+#[openapi(paths(get_request, count_place, download_file, close_request))]
 struct ApiDocFragment;
 
 pub fn openapi_fragment() -> utoipa::openapi::OpenApi {
@@ -418,6 +466,11 @@ mod tests {
         );
         assert_eq!(file_key(copies, "memory"), None);
         assert_eq!(file_key(copies, "lead"), None);
+        // Nor one an erasure has taken away since.
+        let taken = r#"[{"entity_logicalname":"contact","checksum":"ab","exported_rows":2}]"#;
+        assert_eq!(file_key(taken, "contact"), None);
+        let lines = outcome_of(Some(taken));
+        assert_eq!((lines[0].records, lines[0].file), (2, false));
 
         let erased = r#"[{"entity_logicalname":"contact","record_id":"a","key_destroyed":true},
             {"entity_logicalname":"contact","record_id":"b","key_destroyed":false},

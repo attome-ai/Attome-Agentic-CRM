@@ -9,6 +9,7 @@
 //! - an entry the database already erased is left alone;
 //! - a live key with no ledger entry is not touched;
 //! - a purge empties the record again, which the backup brought back in use;
+//! - the files of an earlier copy an erasure took away are deleted again;
 //! - a second replay finds nothing to do.
 //!
 //! Runs against attome-testkit's migrated throwaway database (`DATABASE_URL`)
@@ -267,6 +268,80 @@ async fn a_purge_after_the_recovery_point_empties_the_record_again() {
         ],
         "only the purged record is emptied and leaves the lists"
     );
+
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// An erasure took away the copy made for the person's earlier request, and
+/// the backup brought its file and the request's evidence back. The copy
+/// somebody else asked for stays.
+#[tokio::test]
+async fn a_copy_an_erasure_took_away_is_deleted_again() {
+    let dir = std::env::temp_dir().join(format!("attome-copy-replay-{}", Uuid::now_v7()));
+    let Some(state) = test_state(&dir.to_string_lossy()).await else {
+        eprintln!("SKIP: set DATABASE_URL (and TEST_REDIS_HOST/TEST_REDIS_PORT) to run");
+        return;
+    };
+    let db = state.base.db.clone();
+    let storage = &state.base.storage;
+    let mut stored = Vec::new();
+    for subject in ["erased@example.com", "stays@example.com"] {
+        let id = Uuid::now_v7();
+        let key = format!("dsr-exports/access/{id}/contact.ndjson");
+        attome_storage::mirror::write_object(storage, &key, b"{}".to_vec())
+            .await
+            .expect("the file of the copy");
+        let evidence = serde_json::json!([{
+            "entity_logicalname": "contact", "object_key": key, "checksum": "ab", "exported_rows": 1
+        }]);
+        sqlx::query(
+            "INSERT INTO dsr_request (id, subject_reference, request_type, status, requested_by, \
+                                      fulfilled_at, evidence_ref) \
+             VALUES ($1, $2, 'access', 'fulfilled', $1, NOW(), $3)",
+        )
+        .bind(id)
+        .bind(subject)
+        .bind(evidence.to_string())
+        .execute(&db)
+        .await
+        .expect("an answered request");
+        stored.push((id, key));
+    }
+    let [(erased, gone), (_, stays)] = &stored[..] else {
+        unreachable!("two requests")
+    };
+    erasure_ledger::record(
+        storage,
+        &LedgerEntry {
+            kind: ErasureKind::Purge,
+            entity: "dsr_copy".to_owned(),
+            record_id: *erased,
+        },
+    )
+    .await
+    .expect("write ledger entry");
+
+    let report = replay(&state).await.expect("replay the ledger");
+    assert_eq!((report.entries, report.replayed), (1, 1));
+    assert!(
+        attome_storage::mirror::read_object(storage, gone)
+            .await
+            .is_err()
+    );
+    assert!(
+        attome_storage::mirror::read_object(storage, stays)
+            .await
+            .is_ok()
+    );
+    let evidence: String = sqlx::query_scalar("SELECT evidence_ref FROM dsr_request WHERE id = $1")
+        .bind(erased)
+        .fetch_one(&db)
+        .await
+        .expect("the request stays");
+    assert!(!evidence.contains("object_key") && evidence.contains("exported_rows"));
+
+    let again = replay(&state).await.expect("replay again");
+    assert_eq!((again.entries, again.replayed), (1, 0));
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }

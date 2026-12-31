@@ -9,6 +9,9 @@
 //! missing refuses. A message that needs no consent (an invoice, a password)
 //! does not ask.
 //!
+//! Nothing goes to somebody who asked that their data not be used (R1-T1,
+//! [`crate::processing_restriction`]), whatever they agreed to before.
+//!
 //! A sender asks [`decision`] (or [`allowed`]) about one person and
 //! [`allowed_among`] about many. Both find the account a contact belongs to
 //! themselves, so no sender can forget an opt-out of the whole account.
@@ -43,6 +46,8 @@ pub enum Decision {
     NoConsent,
     Withdrawn,
     AccountOptOut,
+    /// The person asked that their data be kept and not used (R1-T1).
+    Restricted,
 }
 
 impl Decision {
@@ -105,10 +110,10 @@ pub async fn current(
         .collect())
 }
 
-/// The gate for one send: reads the person's and the account's rows and
-/// applies [`decide`]. For a sender that knows the account, or that writes to
-/// somebody who has none (a user of this system); any other asks
-/// [`decision`].
+/// The gate for one send: whether the person's data may be used at all, then
+/// [`decide`] with the person's and the account's rows. For a sender that
+/// knows the account, or that writes to somebody who has none (a user of this
+/// system); any other asks [`decision`].
 pub async fn gate(
     conn: &mut sqlx::PgConnection,
     person: (&str, Uuid),
@@ -116,6 +121,9 @@ pub async fn gate(
     purpose_key: &str,
     channel: &str,
 ) -> Result<Decision, AppError> {
+    if crate::processing_restriction::record_is_restricted(&mut *conn, person.0, person.1).await? {
+        return Ok(Decision::Restricted);
+    }
     let person_rows = current(&mut *conn, person.0, person.1, purpose_key).await?;
     let account_rows = match account {
         Some(account) => current(&mut *conn, "account", account, purpose_key).await?,
@@ -209,6 +217,8 @@ pub async fn allowed_among<'a>(
 ) -> Result<HashSet<(&'a str, Uuid)>, AppError> {
     let mut allowed = HashSet::new();
     for some in people.chunks(PEOPLE_AT_ONCE) {
+        let ids: Vec<Uuid> = some.iter().map(|(_, id)| *id).collect();
+        let restricted = crate::processing_restriction::restricted_among(&mut *conn, &ids).await?;
         let accounts = accounts_of(&mut *conn, state, some).await?;
         let subjects: HashSet<(&str, Uuid)> = some
             .iter()
@@ -238,7 +248,7 @@ pub async fn allowed_among<'a>(
             });
         }
         let nothing = Vec::new();
-        for &(entity, id) in some {
+        for &(entity, id) in some.iter().filter(|(_, id)| !restricted.contains(id)) {
             let own = said.get(&(entity.to_owned(), id)).unwrap_or(&nothing);
             let account = accounts
                 .get(&id)

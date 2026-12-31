@@ -1,6 +1,7 @@
 //! E27: what a person allows. One rule answers for one person and for many at
 //! once; what staff write down, or an import brings, counts for every sender;
-//! and nothing is allowed for an erased person.
+//! and nothing is allowed for an erased person, or for one whose data may not
+//! be used.
 
 #![recursion_limit = "512"]
 #![allow(
@@ -569,6 +570,22 @@ fn nothing_is_allowed_for_an_erased_person() {
             &[("any", true, 9), ("email", true, 5), ("sms", false, 2)],
         )
         .await;
+        // They were asked to confirm one more by email, and have not yet.
+        let (neighbour, _) = contact(&app, None).await;
+        for waiting in [person, neighbour] {
+            sqlx::query(
+                "INSERT INTO consent_confirmation \
+                     (token_hash, subject_entity, subject_id, purpose_key, channel, email, \
+                      expires_at) \
+                 VALUES ($1::uuid::text, 'contact', $1, $2, 'email', 'sara@example.com', \
+                         NOW() + INTERVAL '7 days')",
+            )
+            .bind(waiting)
+            .bind(&purpose)
+            .execute(app.db())
+            .await
+            .unwrap();
+        }
         let mut conn = app.db().acquire().await.unwrap();
         attome_core::erasure_hook::run(&app.state, &mut conn, "contact", person)
             .await
@@ -577,6 +594,18 @@ fn nothing_is_allowed_for_an_erased_person() {
         for channel in CHANNELS {
             assert!(!allowed(&app, person, &purpose, channel).await, "{channel}");
         }
+        let waiting: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT subject_id FROM consent_confirmation WHERE purpose_key = $1",
+        )
+        .bind(&purpose)
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            waiting,
+            [neighbour],
+            "nothing can be confirmed for them any more"
+        );
         let sources: Vec<String> = sqlx::query_scalar(
             "SELECT source FROM consent_event WHERE subject_id = $1 ORDER BY occurred_at, id",
         )
@@ -589,5 +618,70 @@ fn nothing_is_allowed_for_an_erased_person() {
             ["test", "test", "test", "erasure", "erasure"],
             "both grants end; the words that were said stay as proof"
         );
+    });
+}
+
+/// Regression: a restriction kept a person's data out of exports and AI, and
+/// campaigns went on writing to them.
+// feature: E27
+// feature: R1
+#[test]
+fn nothing_is_sent_while_the_data_of_a_person_may_not_be_used() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        app.install_packs(&["crm"]).await;
+        let (_, purpose) = purpose(&app).await;
+        let (person, email) = contact(&app, None).await;
+        let (neighbour, _) = contact(&app, None).await;
+        for one in [person, neighbour] {
+            say(&app, ("contact", one), &purpose, &[("any", true, 9)]).await;
+        }
+        // Who of the two may be written to, asked alone, among others and on
+        // the person's page.
+        let reached = async || {
+            let mut conn = app.db().acquire().await.unwrap();
+            let both = [("contact", person), ("contact", neighbour)];
+            let among = allowed_among(&mut conn, &app.state, &both, &purpose, &CHANNELS)
+                .await
+                .unwrap();
+            drop(conn);
+            assert!(among.contains(&("contact", neighbour)));
+            for channel in CHANNELS {
+                assert_eq!(
+                    allowed(&app, person, &purpose, channel).await,
+                    among.contains(&("contact", person)),
+                    "{channel}"
+                );
+            }
+            let (_, shown) = status(&app, person, &purpose).await;
+            assert_eq!(
+                shown["restricted"],
+                !among.contains(&("contact", person)),
+                "{shown}"
+            );
+            among.contains(&("contact", person))
+        };
+        assert!(reached().await);
+
+        let ask = async |path: &str, body: Value| -> Value {
+            let path = format!("/api/v1/admin/dsr/requests{path}");
+            let (code, answer) = app.request(Method::POST, &path, Some(body)).await;
+            assert!(code.is_success(), "{path}: {answer}");
+            answer
+        };
+        let asked = ask(
+            "",
+            json!({ "subject_reference": email, "request_type": "restriction" }),
+        )
+        .await;
+        let id = asked["id"].as_str().unwrap();
+        let scopes = json!([{ "entity_logicalname": "contact", "match_attribute": "email" }]);
+        ask(&format!("/{id}/restrict"), json!({ "scopes": scopes })).await;
+        assert!(!reached().await, "their data may not be used");
+
+        ask(&format!("/{id}/lift"), json!({})).await;
+        assert!(reached().await, "what they allowed before counts again");
     });
 }

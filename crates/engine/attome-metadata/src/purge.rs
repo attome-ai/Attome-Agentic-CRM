@@ -344,9 +344,53 @@ pub async fn scrub_record(
     Ok(scrubbed)
 }
 
+/// Deletes what the database keeps of a record's values beside its row: its
+/// earlier versions (time travel), the keys its duplicates are found by, and
+/// what it and the others held before a merge.
+async fn forget_copies(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    entity_logicalname: &str,
+    record_id: Uuid,
+) -> Result<(), AppError> {
+    if let Some(history) = crate::provision::history_table_name(entity_logicalname) {
+        let kept: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+            .bind(quote_ident(&history))
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(AppError::internal)?;
+        if kept {
+            sqlx::query(&format!(
+                "DELETE FROM {} WHERE id = $1",
+                quote_ident(&history)
+            ))
+            .bind(record_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::internal)?;
+        }
+    }
+    for sql in [
+        "DELETE FROM match_key WHERE entity_logicalname = $1 AND record_id = $2",
+        "DELETE FROM record_redirect WHERE merge_log_id IN ( \
+             SELECT id FROM merge_log \
+              WHERE entity_logicalname = $1 AND (survivor_id = $2 OR $2 = ANY(merged_ids)))",
+        "DELETE FROM merge_log \
+          WHERE entity_logicalname = $1 AND (survivor_id = $2 OR $2 = ANY(merged_ids))",
+    ] {
+        sqlx::query(sql)
+            .bind(entity_logicalname)
+            .bind(record_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::internal)?;
+    }
+    Ok(())
+}
+
 /// Erases one record at once: takes it off every list, empties it
 /// ([`scrub_record`], which also tells the search index and every other copy
-/// to drop theirs) and closes its entry in the recycle bin, so nothing is
+/// to drop theirs), deletes what is kept of it beside its row (earlier
+/// versions, merges) and closes its entry in the recycle bin, so nothing is
 /// left to restore. For a person's erasure, which does not wait for the bin's
 /// grace period, and for replaying one onto a restored database, where the
 /// record is back in use. Refuses a held record, as [`scrub_record`] does;
@@ -373,6 +417,7 @@ pub async fn erase_record(
     .map_err(AppError::internal)?;
     let erased = scrub_record(tx, entity_logicalname, attrs, record_id, erased_by).await?;
     if erased {
+        forget_copies(tx, entity_logicalname, record_id).await?;
         // Its entry in the recycle bin is closed; one that never was in it
         // gets a closed one, which is what keeps the empty row out of it.
         sqlx::query(

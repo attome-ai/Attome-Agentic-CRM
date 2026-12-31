@@ -178,6 +178,7 @@ pub mod registry;
 pub mod relationship_strength;
 /// G6-T3: the likely reply template for a case.
 pub mod reply_suggest;
+mod restriction;
 pub mod runtime_switch;
 pub mod sanitize_input;
 pub mod scope_switch;

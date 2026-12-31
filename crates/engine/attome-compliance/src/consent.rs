@@ -288,8 +288,9 @@ impl RecordHook for RecordedConsents {
 }
 
 /// Nothing is sent to an erased person: what the ledger still allowed ends
-/// with their record. The words themselves stay, as the proof that sending
-/// was allowed when it happened (D-428).
+/// with their record, and a link that waits for them to confirm goes with the
+/// address it was sent to. The words themselves stay, as the proof that
+/// sending was allowed when it happened (D-428).
 #[derive(Debug)]
 pub struct ConsentErasure;
 
@@ -305,6 +306,14 @@ impl ErasureHook for ConsentErasure {
         record_id: Uuid,
     ) -> ErasureFuture<'a> {
         Box::pin(async move {
+            sqlx::query(
+                "DELETE FROM consent_confirmation WHERE subject_entity = $1 AND subject_id = $2",
+            )
+            .bind(entity)
+            .bind(record_id)
+            .execute(&mut *conn)
+            .await
+            .map_err(AppError::internal)?;
             withdraw_all(
                 conn,
                 (entity, record_id),

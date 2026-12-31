@@ -21,6 +21,8 @@ the assistants.
 2. Nobody asked means no.
 3. When the company a contact belongs to has opted out, nothing goes to anybody there, whatever they said
    themselves. A company that agreed does not speak for its people.
+4. Somebody who asked that their data not be used ([a restriction](personal-data-requests.md)) gets nothing until
+   that is lifted. What they allowed before then counts again.
 
 Messages that need no consent, such as an invoice or a new password, do not ask.
 
@@ -63,4 +65,5 @@ happens right after each record is saved; a job that runs once a day finds any t
 ## What a person allows today
 
 The **Consent** tab of a contact, a lead or an account shows it for every purpose and channel, with the changes that led
-there. `GET /api/v1/consents/status?entity=contact&id=…` answers the same with the right `audit_consent.read`.
+there. `GET /api/v1/consents/status?entity=contact&id=…` answers the same with the right `audit_consent.read`;
+`restricted` says that their data may not be used at the moment.

@@ -110,6 +110,7 @@ pub async fn run_notes(state: &EngineState, job: &NotesJob) -> Result<bool, AppE
             error @ (AppError::NotFound
             | AppError::Forbidden
             | AppError::Validation(_)
+            | AppError::Translated { .. }
             | AppError::Conflict(_)),
         ) => {
             tracing::info!(meeting = %job.meeting_id, %error, "meeting notes: not made");
@@ -228,7 +229,12 @@ pub async fn run_brief(state: &EngineState, meeting_id: Uuid) -> Result<bool, Ap
         Ok(false) => return Ok(false),
         // A refusal (no AI, no licence, no budget, no access) is the owner's
         // normal state, not a failure to retry.
-        Err(error @ (AppError::NotFound | AppError::Forbidden | AppError::Validation(_))) => {
+        Err(
+            error @ (AppError::NotFound
+            | AppError::Forbidden
+            | AppError::Validation(_)
+            | AppError::Translated { .. }),
+        ) => {
             tracing::debug!(%meeting_id, %error, "meeting brief: not made");
             return Ok(false);
         }

@@ -337,7 +337,13 @@ pub async fn tick(state: &EngineState) -> Result<TickStats, AppError> {
             stats.accepted += 1;
             match work(state, worker, &offer).await {
                 Ok(None) => {}
-                Ok(Some(reason)) | Err(AppError::Validation(reason)) => {
+                Ok(Some(reason))
+                | Err(
+                    AppError::Validation(reason)
+                    | AppError::Translated {
+                        message: reason, ..
+                    },
+                ) => {
                     escalate(state, worker, &offer, &reason).await?;
                     stats.escalated += 1;
                 }

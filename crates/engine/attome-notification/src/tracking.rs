@@ -285,7 +285,8 @@ pub fn sign(secret: &str, claim: &str) -> Option<String> {
 }
 
 /// Whether the person the email is about, or the company they belong to,
-/// withdrew tracking (E27 ledger, purpose [`OPT_OUT_PURPOSE`]).
+/// withdrew tracking (E27 ledger, purpose [`OPT_OUT_PURPOSE`]), or asked that
+/// their data not be used.
 pub async fn opted_out(
     conn: &mut sqlx::PgConnection,
     state: &EngineState,
@@ -307,6 +308,7 @@ pub async fn opted_out(
         decision,
         attome_core::consent_rules::Decision::Withdrawn
             | attome_core::consent_rules::Decision::AccountOptOut
+            | attome_core::consent_rules::Decision::Restricted
     ))
 }
 

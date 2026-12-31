@@ -134,6 +134,7 @@ pub fn refusal(decision: Decision) -> Option<&'static str> {
         Decision::NoConsent => Some("the lead has not consented to sales outreach"),
         Decision::Withdrawn => Some("the lead withdrew consent to sales outreach"),
         Decision::AccountOptOut => Some("the lead's account opted out of sales outreach"),
+        Decision::Restricted => Some("the lead asked that their data not be used"),
     }
 }
 
@@ -438,6 +439,7 @@ mod tests {
         );
         assert!(refusal(Decision::Withdrawn).is_some());
         assert!(refusal(Decision::AccountOptOut).is_some());
+        assert!(refusal(Decision::Restricted).is_some());
     }
 
     #[test]

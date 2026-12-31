@@ -10,7 +10,9 @@
 //! - `approval.status` follows an agent's approval through pending →
 //!   approved → executed, and answers `NotFound` for another person's agent
 //!   approval, for a non-agent approval the caller requested, and for an id
-//!   that does not exist — the three are indistinguishable.
+//!   that does not exist — the three are indistinguishable;
+//! - data whose owner asked that it not be used is left alone by every
+//!   action, and only somebody who may read it is told why.
 //!
 //! ```powershell
 //! $env:DATABASE_URL = "postgres://postgres:<pw>@localhost:5556/<migrate-built template>?options=-c%20search_path%3Dattome_dev%2Cpublic"
@@ -257,6 +259,92 @@ async fn search_records_returns_facets() {
         .await
         .expect_err("page and cursor together");
     assert!(matches!(err, AppError::Validation(_)), "{err:?}");
+}
+
+// ---------------------------------------------------------------------------
+// data that may not be used
+// ---------------------------------------------------------------------------
+
+/// Places the restriction somebody asked for on `record`.
+async fn restrict(f: &Fixture, record: Uuid) {
+    let officer = seed_user(f.db(), true).await;
+    let request: Uuid = sqlx::query_scalar(
+        "INSERT INTO dsr_request (subject_reference, request_type, requested_by) \
+         VALUES ('somebody', 'restriction', $1) RETURNING id",
+    )
+    .bind(officer)
+    .fetch_one(f.db())
+    .await
+    .expect("a request");
+    sqlx::query(
+        "INSERT INTO processing_restriction \
+             (entity_logicalname, record_id, dsr_request_id, placed_by) \
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(&f.entity)
+    .bind(record)
+    .bind(request)
+    .bind(officer)
+    .execute(f.db())
+    .await
+    .expect("its restriction");
+}
+
+// regression: only two actions asked; a search, a bulk change and every other
+// action still used the record.
+#[tokio::test]
+async fn the_assistant_leaves_data_alone_that_may_not_be_used() {
+    let f = skip_if_no_db!(fixture().await);
+    let word = word();
+    let used = index(&f, &format!("{word} north"), "").await;
+    let alone = index(&f, &format!("{word} south"), "").await;
+    let ctx = f.agent_ctx("r-1").await;
+    let found = async || {
+        let answer = f
+            .dispatch(&ctx, "search.records", json!({ "query": word }))
+            .await
+            .expect("search");
+        shown(&f, &completed(answer))
+    };
+    assert_eq!(found().await.len(), 2);
+    restrict(&f, alone).await;
+    assert_eq!(found().await, [used]);
+
+    let of = |id: Uuid| json!({ "entity": f.entity, "record_id": id });
+    for (action, args) in [
+        ("record.get", of(alone)),
+        ("record.delete", of(alone)),
+        (
+            "record.bulk.preview",
+            json!({
+                "entity": f.entity,
+                "operation": "update",
+                "record_ids": [used, alone],
+                "values": { "status": "closed" },
+            }),
+        ),
+    ] {
+        let refused = f.dispatch(&ctx, action, args).await;
+        assert!(
+            matches!(refused, Err(AppError::Translated { .. })),
+            "{action}: {refused:?}"
+        );
+    }
+    completed(
+        f.dispatch(&ctx, "record.get", of(used))
+            .await
+            .expect("the other record"),
+    );
+
+    // Somebody who may read neither is told the same about both.
+    let stranger = f.user_ctx(seed_user(f.db(), false).await).await;
+    for id in [used, alone] {
+        let refused = f.dispatch(&stranger, "record.get", of(id)).await;
+        assert!(
+            matches!(refused, Err(AppError::NotFound | AppError::Forbidden)),
+            "{refused:?}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -285,6 +285,15 @@ pub async fn dispatch(
         });
     }
 
+    // What would be refused when it runs is not put to a person first, nor
+    // held. An action that runs now is checked where it runs.
+    if !matches!(
+        decision,
+        GateDecision::Execute | GateDecision::ExecuteAndReport
+    ) {
+        crate::restriction::check(state, ctx, descriptor.id, args).await?;
+    }
+
     match decision {
         GateDecision::ConfirmFirst { reason } => {
             return Ok(ActionOutcome::ConfirmationRequired {
@@ -733,6 +742,12 @@ async fn run_executor(
         return Err(refusal);
     }
 
+    // R1-T1: data whose owner asked that it not be used is left alone.
+    if let Err(refusal) = crate::restriction::check(state, ctx, descriptor.id, args).await {
+        release_claim(state, claim).await;
+        return Err(refusal);
+    }
+
     // AK3-T1: the engine writes an agent's action makes (record audit
     // headers, change events) name the agent and its session.
     let run = executor.execute(state, ctx, args);
@@ -789,6 +804,10 @@ async fn run_executor(
         if let Value::Object(map) = &mut result.value {
             map.insert("revertible".to_string(), Value::Bool(revertible));
         }
+    }
+
+    if descriptor.effect == Effect::Read {
+        crate::restriction::leave_out(state, descriptor.id, &mut result.value).await?;
     }
 
     Ok(ActionOutcome::Completed {

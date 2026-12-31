@@ -293,7 +293,9 @@ pub fn terminal_for_gate_refusal(refusal: crate::gate::GateRefusal) -> TerminalS
 /// failing on the world as it is.
 pub fn classify_action_error(error: &AppError) -> DispatchFailure {
     match error {
-        AppError::Validation(_) => DispatchFailure::InvalidArguments,
+        AppError::Validation(_) | AppError::FieldValidation(_) | AppError::Translated { .. } => {
+            DispatchFailure::InvalidArguments
+        }
         _ => DispatchFailure::ToolFailed,
     }
 }
@@ -1357,7 +1359,10 @@ pub async fn run(
                             count_call(call.name.as_str(), CallMetric::Invalid);
                             let summary;
                             let detail = match &e {
-                                AppError::Validation(detail) => detail.as_str(),
+                                AppError::Validation(detail)
+                                | AppError::Translated {
+                                    message: detail, ..
+                                } => detail.as_str(),
                                 AppError::FieldValidation(errors) => {
                                     summary = attome_types::types::FieldError::summary(errors);
                                     summary.as_str()
@@ -1883,10 +1888,16 @@ mod tests {
 
         // An error the gate did not cause is the action's own. A rejected
         // argument is an invalid call, never a revoked session (row A-04).
-        assert_eq!(
-            classify_action_error(&AppError::Validation("bad field".into())),
-            DispatchFailure::InvalidArguments
-        );
+        for refused in [
+            AppError::Validation("bad field".into()),
+            AppError::FieldValidation(Vec::new()),
+            AppError::in_words("this quote was sent", "أُرسل عرض السعر"),
+        ] {
+            assert_eq!(
+                classify_action_error(&refused),
+                DispatchFailure::InvalidArguments
+            );
+        }
         for other in [
             AppError::NotFound,
             AppError::Forbidden,

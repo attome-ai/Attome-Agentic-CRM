@@ -52,6 +52,8 @@ pub mod consent_seed;
 pub mod consent_status;
 pub mod double_opt_in;
 pub mod dsr_admin;
+/// The copies earlier requests made, which an erasure takes away.
+mod dsr_copies;
 /// One personal data request in full, its files, and closing it by hand.
 pub mod dsr_detail;
 /// R1-T1: restriction requests.

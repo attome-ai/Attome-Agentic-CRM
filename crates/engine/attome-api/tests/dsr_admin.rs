@@ -12,9 +12,10 @@
 //! - "a DSR erasure request against a held record is rejected with the hold
 //!   as the reported reason"
 //!
-//! Plus: where a person's data is found, what an erasure leaves of a record,
-//! an erasure tried again after its hold ended, downloading a finished copy,
-//! closing a request by hand, and the holds a legal matter places.
+//! Plus: where a person's data is found, what an erasure leaves of a record
+//! and of earlier copies, what it refuses, an erasure tried again after its
+//! hold ended, downloading a finished copy, closing a request by hand, and the
+//! holds a legal matter places.
 //!
 //! Requires a live Postgres (`DATABASE_URL`, `APP_ENV=debug` so
 //! `attome_db::create_pool` honors it), Redis (`TEST_REDIS_HOST`/
@@ -242,9 +243,15 @@ async fn seed_admin(db: &attome_db::DbPool) -> (Uuid, String) {
 /// caveat `retention.rs::propose_approve_execute_purges_a_record_...`
 /// documents at its own call site.
 async fn provision_test_entity(state: &EngineState, prefix: &str) -> String {
+    provision_test_records(state, prefix, false).await
+}
+
+/// [`provision_test_entity`], or a type whose records never change once they
+/// are saved.
+async fn provision_test_records(state: &EngineState, prefix: &str, is_append_only: bool) -> String {
     let db = &state.base.db;
     let logicalname = format!("{prefix}_{}", Uuid::now_v7().simple());
-    let entity_id = ensure_entity(db, &logicalname, "DSR Test Entity", None, false)
+    let entity_id = ensure_entity(db, &logicalname, "DSR Test Entity", None, is_append_only)
         .await
         .expect("ensure_entity");
     ensure_attribute(
@@ -922,6 +929,44 @@ async fn an_open_request_says_where_the_persons_data_is() {
         "an erasure looks into the bin too: {detail}"
     );
 
+    // regression: a place somebody added counted nothing, so the question
+    // before an erasure left its records out.
+    let look = async |request: Uuid, entity: &str, field: &str| {
+        let uri = format!(
+            "/api/v1/admin/dsr/requests/{request}/places?entity_logicalname={entity}&match_attribute={field}"
+        );
+        let resp = get(&app, &admin_cookie, &uri).await;
+        (resp.status(), body_json(resp).await)
+    };
+    let (status, place) = look(erasure, &used, "email").await;
+    assert_eq!(status, StatusCode::OK, "{place}");
+    assert_eq!(
+        place,
+        serde_json::json!({
+            "entity_logicalname": used, "match_attribute": "email",
+            "records": 1, "held": 1, "record_ids": [record],
+        })
+    );
+    // The recycle bin counts for an erasure only.
+    assert_eq!(look(erasure, &deleted, "email").await.1["records"], 1);
+    assert_eq!(look(access, &deleted, "email").await.1["records"], 0);
+    // negative: GET /api/v1/admin/dsr/requests/{id}/places
+    for (entity, field) in [
+        ("no_such_type", "email"),
+        (used.as_str(), "no_such_field"),
+        (used.as_str(), "email; DROP TABLE dsr_request"),
+    ] {
+        let field = field.replace(' ', "%20").replace(';', "%3B");
+        assert_eq!(
+            look(erasure, entity, &field).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+    assert_eq!(
+        look(Uuid::now_v7(), &used, "email").await.0,
+        StatusCode::NOT_FOUND
+    );
+
     // negative: a request that does not exist.
     let missing = format!("/api/v1/admin/dsr/requests/{}", Uuid::now_v7());
     assert_eq!(
@@ -1009,6 +1054,133 @@ async fn a_finished_copy_can_be_downloaded_by_a_compliance_administrator_only() 
         .expect("insert a plain user");
     let denied = get(&app, &session_cookie(user), &file).await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+}
+
+/// regression: a copy made for an earlier request could still be downloaded
+/// after everything in it had been erased.
+#[tokio::test]
+async fn an_erasure_takes_back_the_copies_made_before() {
+    let system = skip_if_no_db!(test_system(&[]).await);
+    let state = system.state().clone();
+    let db = state.base.db.clone();
+    let (_, admin_cookie) = seed_admin(&db).await;
+    let entity = provision_test_entity(&state, "dsr_test_copies").await;
+    let app = full_app(system);
+    let copy_for = async |who: &str| {
+        let id = new_request(&app, &admin_cookie, who, "access").await;
+        let (status, made) = post(
+            &app,
+            &admin_cookie,
+            &format!("/api/v1/admin/dsr/requests/{id}/fulfill-access"),
+            scopes_of(&[&entity]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{made}");
+        let key = made["scopes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|scope| scope["entity_logicalname"] == entity)
+            .and_then(|scope| scope["object_key"].as_str())
+            .expect("the stored file")
+            .to_owned();
+        (id, ObjectPath::parse(key).expect("valid object key"))
+    };
+    let download = async |id: Uuid| {
+        let file = format!("/api/v1/admin/dsr/requests/{id}/files/{entity}");
+        get(&app, &admin_cookie, &file).await.status()
+    };
+
+    let subject = format!("Taken-{}@example.com", Uuid::now_v7().simple());
+    let somebody_else = format!("stays-{}@example.com", Uuid::now_v7().simple());
+    seed_record(&db, &entity, &subject).await;
+    seed_record(&db, &entity, &somebody_else).await;
+    // The earlier request wrote the address in another way.
+    let (earlier, stored) = copy_for(&subject.to_lowercase()).await;
+    let (others, stays) = copy_for(&somebody_else).await;
+    assert_eq!(download(earlier).await, StatusCode::OK);
+
+    let erasure = new_request(&app, &admin_cookie, &subject, "erasure").await;
+    let (status, erased) = post(
+        &app,
+        &admin_cookie,
+        &format!("/api/v1/admin/dsr/requests/{erasure}/fulfill-erasure"),
+        scopes_of(&[&entity]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{erased}");
+    assert_eq!(erased["copies_deleted"], 1);
+
+    assert_eq!(download(earlier).await, StatusCode::NOT_FOUND);
+    let store = state.base.storage.store();
+    assert!(matches!(
+        store.get(&stored).await,
+        Err(object_store::Error::NotFound { .. })
+    ));
+    assert_eq!(download(others).await, StatusCode::OK);
+    assert!(store.get(&stays).await.is_ok(), "another person's stays");
+
+    let outcome = async |id: Uuid, name: &str| {
+        let uri = format!("/api/v1/admin/dsr/requests/{id}");
+        let detail = body_json(get(&app, &admin_cookie, &uri).await).await;
+        detail["outcome"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|line| line["entity_logicalname"] == name)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let copied = outcome(earlier, &entity).await;
+    assert_eq!(
+        (&copied["records"], &copied["file"]),
+        (&Value::from(1), &Value::from(false)),
+        "what was copied stays on record"
+    );
+    assert_eq!(outcome(erasure, "dsr_copy").await["records"], 1);
+}
+
+/// negative: what never changes once it is saved (a message, a posted entry,
+/// the audit log) can go into a copy, and no erasure empties it.
+#[tokio::test]
+async fn an_erasure_refuses_records_that_never_change() {
+    let system = skip_if_no_db!(test_system(&[]).await);
+    let state = system.state().clone();
+    let db = state.base.db.clone();
+    let (_, admin_cookie) = seed_admin(&db).await;
+    let entity = provision_test_records(&state, "dsr_test_ledger", true).await;
+    let subject = format!("posted-{}@example.com", Uuid::now_v7().simple());
+    let record = seed_record(&db, &entity, &subject).await;
+    let app = full_app(system);
+
+    let access = new_request(&app, &admin_cookie, &subject, "access").await;
+    let erasure = new_request(&app, &admin_cookie, &subject, "erasure").await;
+    let place = |request: Uuid| {
+        format!(
+            "/api/v1/admin/dsr/requests/{request}/places?entity_logicalname={entity}&match_attribute=email"
+        )
+    };
+    let copied = get(&app, &admin_cookie, &place(access)).await;
+    assert_eq!(copied.status(), StatusCode::OK);
+    assert_eq!(body_json(copied).await["records"], 1);
+    let refused = get(&app, &admin_cookie, &place(erasure)).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (status, answer) = post(
+        &app,
+        &admin_cookie,
+        &format!("/api/v1/admin/dsr/requests/{erasure}/fulfill-erasure"),
+        scopes_of(&[&entity]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+    let email: Option<String> =
+        sqlx::query_scalar(&format!("SELECT email FROM \"{entity}\" WHERE id = $1"))
+            .bind(record)
+            .fetch_one(&db)
+            .await
+            .expect("the record");
+    assert_eq!(email.as_deref(), Some(subject.as_str()));
 }
 
 /// regression: an objection could never be closed, and no request could be
@@ -1293,6 +1465,15 @@ async fn gated_dsr_erasure_submits_and_does_not_execute() {
         key_wrapped.is_none(),
         "no key row should exist — nothing was destroyed"
     );
+    // Whoever approves it reads how much it empties.
+    let records: Option<i64> = sqlx::query_scalar(
+        "SELECT (payload->>'records')::int8 FROM approval_request WHERE id = $1::uuid",
+    )
+    .bind(body["approval_request_id"].as_str().unwrap())
+    .fetch_one(&db)
+    .await
+    .expect("read the approval request");
+    assert_eq!(records, Some(1));
 }
 
 /// Separation-of-duties: the admin who fulfilled (submitted) the request

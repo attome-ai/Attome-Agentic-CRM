@@ -100,6 +100,13 @@ impl Reference {
         &self.spellings
     }
 
+    /// Whether both are what one person is known by, written in two ways.
+    pub(crate) fn names_the_same(&self, other: &Self) -> bool {
+        self.spellings
+            .iter()
+            .any(|one| other.spellings.contains(one))
+    }
+
     /// How a field is compared with it: the expression on `alias`'s row and
     /// the values that match. `None` for a field whose encryption hides equal
     /// values, in which nothing can be found.
@@ -273,45 +280,139 @@ pub(crate) async fn find_places(
         .collect())
 }
 
-/// The records of one scope. The scope is checked against the live metadata
-/// first: its names are quoted, its values are bound.
+/// Refuses an erasure of records that never change once they are saved: a
+/// message, a posted entry, the audit log. What else is kept counts on them
+/// staying as they are, and [`find_places`] does not propose them either.
+pub(crate) fn refuse_unchanging(state: &EngineState, scopes: &[DsrScope]) -> Result<(), AppError> {
+    let registry = state.entities.load();
+    let unchanging = scopes.iter().any(|scope| {
+        registry
+            .get(scope.entity())
+            .is_some_and(|meta| meta.is_append_only)
+    });
+    if unchanging {
+        return Err(AppError::in_words(
+            "Records of this type never change once they are saved, such as messages and the \
+             audit log, so a request cannot erase them. Leave them out.",
+            "سجلات هذا النوع لا تتغير بعد حفظها، مثل الرسائل وسجل التدقيق، فلا يمكن محوها بطلب. \
+             استبعدها.",
+        ));
+    }
+    Ok(())
+}
+
+/// A scope that cannot be looked into, in the reader's words.
+fn not_searchable() -> AppError {
+    AppError::in_words(
+        "This field cannot be searched. Choose another field that names the person.",
+        "لا يمكن البحث في هذا الحقل. اختر حقلًا آخر يدل على الشخص.",
+    )
+}
+
+/// How the field a scope names is compared with the reference: the expression
+/// on a row `t`, the values that match, and the rows that are looked at. The
+/// scope is checked against the live metadata first, and that the field has a
+/// column of its own (a derived one has none, nor has a record type that is
+/// kept in another system).
+async fn scope_test(
+    state: &EngineState,
+    scope: &DsrScope,
+    reference: &Reference,
+    rows: Rows,
+) -> Result<(String, Vec<String>, Rows), AppError> {
+    let test = metadata_test(state, scope, reference, rows)?;
+    let stored: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.columns \
+          WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2)",
+    )
+    .bind(scope.entity())
+    .bind(scope.match_attribute())
+    .fetch_one(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
+    if stored {
+        Ok(test)
+    } else {
+        Err(not_searchable())
+    }
+}
+
+/// [`scope_test`] as far as the live metadata tells.
+fn metadata_test(
+    state: &EngineState,
+    scope: &DsrScope,
+    reference: &Reference,
+    rows: Rows,
+) -> Result<(String, Vec<String>, Rows), AppError> {
+    let (entity, field) = (scope.entity(), scope.match_attribute());
+    let registry = state.entities.load();
+    let meta = registry
+        .get(entity)
+        .ok_or_else(|| AppError::Validation(format!("unknown entity: {entity}")))?;
+    let attr = meta
+        .attrs
+        .iter()
+        .find(|a| a.logicalname == field)
+        .ok_or_else(|| {
+            AppError::Validation(format!("{field} is not a registered attribute of {entity}"))
+        })?;
+    let ring = &state.base.config.storage.attribute_encryption_key;
+    let (expression, values) = reference
+        .comparison(ring, "t", entity, attr)?
+        .ok_or_else(not_searchable)?;
+    // Nothing is ever taken off an append-only list, so it has no bin.
+    let rows = if meta.is_append_only {
+        Rows::WithBin
+    } else {
+        rows
+    };
+    Ok((expression, values, rows))
+}
+
+/// One scope as a place: how many records it covers, how many of them a legal
+/// hold keeps, and the newest few.
+pub(crate) async fn place_of(
+    state: &EngineState,
+    scope: &DsrScope,
+    reference: &Reference,
+    rows: Rows,
+) -> Result<SubjectPlace, AppError> {
+    let (expression, values, rows) = scope_test(state, scope, reference, rows).await?;
+    let entity = scope.entity();
+    let found: Option<(i64, i64, i64, Vec<Uuid>)> =
+        sqlx::query_as(&places_sql(&[(entity.to_owned(), expression)], rows))
+            .bind(&values)
+            .bind(vec![entity])
+            .fetch_optional(&state.base.db)
+            .await
+            .map_err(AppError::internal)?;
+    let (_, records, held, record_ids) = found.unwrap_or_default();
+    Ok(SubjectPlace {
+        entity_logicalname: entity.to_owned(),
+        match_attribute: scope.match_attribute().to_owned(),
+        records,
+        held,
+        record_ids,
+    })
+}
+
+/// The records of one scope.
 async fn scope_records(
     state: &EngineState,
     scope: &DsrScope,
     reference: &Reference,
     rows: Rows,
 ) -> Result<Vec<Uuid>, AppError> {
-    let (entity, field) = (scope.entity(), scope.match_attribute());
-    let (expression, values, live) = {
-        let registry = state.entities.load();
-        let meta = registry
-            .get(entity)
-            .ok_or_else(|| AppError::Validation(format!("unknown entity: {entity}")))?;
-        let attr = meta
-            .attrs
-            .iter()
-            .find(|a| a.logicalname == field)
-            .ok_or_else(|| {
-                AppError::Validation(format!("{field} is not a registered attribute of {entity}"))
-            })?;
-        let ring = &state.base.config.storage.attribute_encryption_key;
-        let (expression, values) =
-            reference
-                .comparison(ring, "t", entity, attr)?
-                .ok_or_else(|| {
-                    AppError::Validation(format!(
-                        "{field} of {entity} is encrypted so that it cannot be searched"
-                    ))
-                })?;
-        (expression, values, rows.condition("t", meta.is_append_only))
-    };
-    let mut query: QueryBuilder<Postgres> =
-        QueryBuilder::new(format!("SELECT t.id FROM {} t WHERE ", quote_ident(entity)));
+    let (expression, values, rows) = scope_test(state, scope, reference, rows).await?;
+    let mut query: QueryBuilder<Postgres> = QueryBuilder::new(format!(
+        "SELECT t.id FROM {} t WHERE ",
+        quote_ident(scope.entity())
+    ));
     query.push(expression);
     query.push(" = ANY(");
     query.push_bind(values);
     query.push("::text[])");
-    query.push(live);
+    query.push(rows.condition("t", false));
     query
         .build_query_scalar()
         .fetch_all(&state.base.db)

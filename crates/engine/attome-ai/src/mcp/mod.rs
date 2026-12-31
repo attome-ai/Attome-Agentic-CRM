@@ -604,7 +604,9 @@ fn discover_result() -> Value {
 /// it by leaking which of the two happened.
 fn json_rpc_code(error: &AppError) -> i32 {
     match error {
-        AppError::Validation(_) | AppError::FieldValidation(_) => code::INVALID_PARAMS,
+        AppError::Validation(_) | AppError::FieldValidation(_) | AppError::Translated { .. } => {
+            code::INVALID_PARAMS
+        }
         AppError::NotFound => code::INVALID_REQUEST,
         _ => code::INTERNAL,
     }
@@ -619,7 +621,7 @@ fn json_rpc_code(error: &AppError) -> i32 {
 /// "give up" — and none of them says anything about authorization or licensing.
 fn sanitized(error: &AppError) -> String {
     match error {
-        AppError::Validation(message) => message.clone(),
+        AppError::Validation(message) | AppError::Translated { message, .. } => message.clone(),
         AppError::FieldValidation(errors) => attome_types::types::FieldError::summary(errors),
         AppError::Conflict(message) => (*message).to_string(),
         AppError::NotFound => "unknown or unavailable".to_string(),
@@ -1131,6 +1133,18 @@ pub fn openapi_fragment() -> utoipa::openapi::OpenApi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // regression: an agent was told "the request could not be completed" for
+    // a refusal written in two languages, and could not put its call right.
+    #[test]
+    fn a_refusal_in_two_languages_reaches_the_agent() {
+        let refused = AppError::in_words("this quote was sent", "أُرسل عرض السعر");
+        assert_eq!(json_rpc_code(&refused), code::INVALID_PARAMS);
+        assert_eq!(sanitized(&refused), "this quote was sent");
+        let broken = AppError::internal("db down");
+        assert_eq!(json_rpc_code(&broken), code::INTERNAL);
+        assert_eq!(sanitized(&broken), "the request could not be completed");
+    }
 
     /// AB7-T7: a draining server's answer tells the agent to retry.
     #[tokio::test]

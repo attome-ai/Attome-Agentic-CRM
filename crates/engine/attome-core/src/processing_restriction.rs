@@ -6,12 +6,15 @@
 //! the record stays readable by people who may read it, but the processing
 //! paths leave it out:
 //!
-//! - **AI**: `record.get` and `record.summarize` refuse it, and
-//!   `query.execute` drops it from results (`attome-ai`);
+//! - **AI**: an action that names the record is refused, and one that reads
+//!   leaves it out of what it answers (`attome_ai::restriction`); a call
+//!   about it is not put to a model (`attome-callintel`);
 //! - **exports**: the bulk data export excludes it with
 //!   [`exclusion_sql`] in its `WHERE` (`attome-api` `data_export`);
-//! - **marketing**: an email whose template is consent-gated (a marketing
-//!   purpose) is not sent to a restricted user (`attome-notification`).
+//! - **messages**: nothing that asks for a consent goes out to them, on any
+//!   channel ([`crate::consent_rules`], which every sender asks): campaigns,
+//!   journeys, surveys, sales calls, order updates. An invoice or a new
+//!   password still does.
 //!
 //! The subject's own access and portability exports are not processing paths
 //! and are unaffected.
@@ -45,9 +48,31 @@ where
     .map_err(AppError::internal)
 }
 
-/// Which of `record_ids` are restricted now, in any entity. For a result
-/// set whose rows carry their ids but not their entity (record ids are
-/// UUIDv7, unique across tables in practice).
+/// Which of `record_ids` are restricted now, each with its entity. For ids
+/// that come without one (record ids are UUIDv7, unique across tables in
+/// practice).
+pub async fn restricted_records<'e, E>(
+    executor: E,
+    record_ids: &[Uuid],
+) -> Result<Vec<(String, Uuid)>, AppError>
+where
+    E: sqlx::Executor<'e, Database = Postgres>,
+{
+    if record_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    sqlx::query_as(
+        "SELECT DISTINCT entity_logicalname, record_id FROM processing_restriction \
+          WHERE record_id = ANY($1) AND lifted_at IS NULL",
+    )
+    .bind(record_ids)
+    .fetch_all(executor)
+    .await
+    .map_err(AppError::internal)
+}
+
+/// Which of `record_ids` are restricted now, in any entity
+/// ([`restricted_records`]).
 pub async fn restricted_among<'e, E>(
     executor: E,
     record_ids: &[Uuid],
@@ -55,18 +80,8 @@ pub async fn restricted_among<'e, E>(
 where
     E: sqlx::Executor<'e, Database = Postgres>,
 {
-    if record_ids.is_empty() {
-        return Ok(HashSet::new());
-    }
-    let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT record_id FROM processing_restriction \
-          WHERE record_id = ANY($1) AND lifted_at IS NULL",
-    )
-    .bind(record_ids)
-    .fetch_all(executor)
-    .await
-    .map_err(AppError::internal)?;
-    Ok(ids.into_iter().collect())
+    let found = restricted_records(executor, record_ids).await?;
+    Ok(found.into_iter().map(|(_, id)| id).collect())
 }
 
 /// The filter condition that leaves restricted records out of a query:

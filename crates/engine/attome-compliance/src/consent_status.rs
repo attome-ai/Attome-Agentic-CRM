@@ -79,6 +79,9 @@ pub struct ConsentChangeRow {
 /// What somebody allows today and how it came about.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ConsentStatus {
+    /// They asked that their data not be used: nothing goes out to them
+    /// until that is lifted, whatever is allowed here.
+    pub restricted: bool,
     pub purposes: Vec<PurposeConsent>,
     /// The newest changes first, at most 50.
     pub history: Vec<ConsentChangeRow>,
@@ -162,7 +165,8 @@ fn channels_of(purpose: &str, person: &[Word], company: &[Word]) -> Vec<ChannelC
 ///
 /// For one record and every purpose: whether messages may go out by email, SMS, WhatsApp, phone and
 /// advertising today, by the rule every sender asks, and the changes that led there. An opt-out of
-/// the company a contact belongs to counts for the contact.
+/// the company a contact belongs to counts for the contact. With `restricted` nothing goes out to
+/// them at all: they asked that their data not be used.
 #[utoipa::path(
     get,
     path = "/api/v1/consents/status",
@@ -192,6 +196,9 @@ async fn consent_status(
         Some(company) => words(&state, "account", company).await?,
         None => Vec::new(),
     };
+    let restricted =
+        attome_core::processing_restriction::record_is_restricted(&state.base.db, &entity, id)
+            .await?;
     let purposes: Vec<(Uuid, String, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT id, key, description, lawful_basis FROM audit_consent_purpose \
           WHERE is_active IS NOT FALSE ORDER BY key",
@@ -223,6 +230,7 @@ async fn consent_status(
     .map_err(AppError::internal)?;
 
     Ok(Json(ConsentStatus {
+        restricted,
         purposes: purposes
             .into_iter()
             .map(|(id, key, description, lawful_basis)| PurposeConsent {

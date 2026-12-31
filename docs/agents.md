@@ -804,6 +804,9 @@ A meeting is an `activity` whose `activity_type` is `meeting`. It is about a rec
   stays visible as data, so a summary still contains its record.
 - An answer never carries record data to another host: outside images and data-carrying links are
   removed before it is stored.
+- Data whose owner asked that it not be used ([a restriction](personal-data-requests.md)) is left
+  alone: an action that names the record is refused (422), one that reads leaves it out of its
+  answer, and a call about it is not put to a model. Customers go on with their own records.
 - Prompt overrides (`prompt_override` kind) change editable sections only; the locked safety text
   stays as shipped, and text that tells the model to ignore its rules or looks like a secret is
   refused.

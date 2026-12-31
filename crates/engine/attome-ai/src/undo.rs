@@ -906,7 +906,9 @@ pub fn outcome_of(result: &Result<(), AppError>) -> (&'static str, Option<String
         ),
         Err(AppError::NotFound) => ("failed", Some("the record is no longer there".into())),
         Err(AppError::Forbidden) => ("failed", Some("the change is not allowed".into())),
-        Err(AppError::Validation(message)) => ("failed", Some(message.clone())),
+        Err(AppError::Validation(message) | AppError::Translated { message, .. }) => {
+            ("failed", Some(message.clone()))
+        }
         Err(_) => ("failed", Some("the change was refused".into())),
     }
 }
@@ -1332,6 +1334,12 @@ mod tests {
             "skipped_changed"
         );
         assert_eq!(outcome_of(&Err(AppError::NotFound)).0, "failed");
+        assert_eq!(
+            outcome_of(&Err(AppError::in_words("it was sent", "تم إرساله")))
+                .1
+                .as_deref(),
+            Some("it was sent")
+        );
         let refused = outcome_of(&Err(AppError::internal("db down")));
         assert_eq!(
             refused.1.as_deref(),

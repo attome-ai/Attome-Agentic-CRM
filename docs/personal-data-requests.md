@@ -36,29 +36,39 @@ field is found when it can be searched for equal values.
 
 A copy, an erasure and a restriction each take `scopes`, the places they cover:
 `{"scopes": [{"entity_logicalname": "contact", "match_attribute": "email"}]}`. The page proposes the places it
-found; add one for a field that names the person in another way.
+found; add one for a field that names the person in another way. `GET .../{id}/places?entity_logicalname=lead&match_attribute=email_address`
+says what such a field holds about the person: how many records, how many under a legal hold, and the newest five.
 
 ## What each answer does
 
 **A copy** is one file for each record type, one record on each line, as JSON. Encrypted fields are readable in
 it, because it is for the person. It always includes their consents and what the assistant remembers about them.
+Notes, files and messages on the records are not part of it: look through them and add what is about the person.
 Records under a legal hold are left out, and the answer says how many. `GET .../{id}/files/{name}` downloads a
 file; each download is on record. When copies would be stored outside `deployment.data_region`, the copy is made
 only with `"admin_override": true`, which is recorded too.
 
 **An erasure** empties every field of the records it covers, in use or in the recycle bin, and takes them off
-all lists; their change history, archived values and copies go with them. Nobody can bring them back: a restored
-backup erases them again ([backup](backup.md)). So leave out what the law makes you keep, such as orders and
-invoices. The person's consents are withdrawn and the assistant's memories of them are deleted in any case.
+all lists; their change history, earlier versions, archived values and what a merge kept of them go with them.
+Nobody can bring them back: a restored backup erases them again ([backup](backup.md)). So leave out what the law
+makes you keep, such as orders and invoices. In any case the person's consents are withdrawn, and the assistant's
+memories of them and the copies made for their earlier requests are deleted. The requests themselves stay, as the
+proof that they were answered.
+
+Notes, files and messages on the records stay: a note may be about others too, and a message never changes once it
+is sent. Look through them before you erase the record, and delete what is about the person.
 
 - When a record it covers is under a [legal hold](legal-holds.md), nothing is erased and the request is
   `blocked`, naming the matter. Send it again without that place, or once the hold has ended.
 - When `approval.required_actions` contains `dsr.fulfill_erasure`, somebody else approves the erasure first
-  (`202`, `approval_pending`).
+  (`202`, `approval_pending`). They read how many records it empties.
 - The accounts people sign in with (`user_account`, `webportal_user`) are not erased here. Close them where
   accounts are managed, which also ends their sessions.
+- Record types that never change once they are saved, such as messages, posted entries and the audit log, are
+  refused (422). A copy may include them.
 
-**A restriction** leaves the records out of AI answers, bulk exports and marketing email. Whoever may read them
-still can.
+**A restriction** leaves the records out of bulk exports and of all that the assistant and
+[agents](agents.md#safety-around-the-model) do, and nothing that needs a [consent](consent.md) goes out to the person:
+no campaign, no survey, no sales call. Whoever may read the records still can.
 
 Every step writes an audit event.

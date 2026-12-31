@@ -618,28 +618,18 @@ pub async fn create_dispatch_in_tx(
                     // not send" than a generic suppression entry), inside
                     // the same transaction as the rest of this decision so
                     // it's atomic with the dispatch insert further down.
-                    // R1-T1: a consent-gated (marketing) email is processing
-                    // a restricted person may have stopped.
                     let consent_ok = match &consent_purpose_key {
-                        Some(purpose_key) => {
-                            // E27-T2: a user of this system belongs to no
-                            // account that could opt out for them.
-                            let consent = attome_core::consent_rules::gate(
-                                tx,
-                                ("user_account", user_id),
-                                None,
-                                purpose_key,
-                                "email",
-                            )
-                            .await?;
-                            consent.allowed()
-                                && !attome_core::processing_restriction::record_is_restricted(
-                                    &mut **tx,
-                                    "user_account",
-                                    user_id,
-                                )
-                                .await?
-                        }
+                        // E27-T2: a user of this system belongs to no account
+                        // that could opt out for them.
+                        Some(purpose_key) => attome_core::consent_rules::gate(
+                            tx,
+                            ("user_account", user_id),
+                            None,
+                            purpose_key,
+                            "email",
+                        )
+                        .await?
+                        .allowed(),
                         None => true,
                     };
                     if !consent_ok {

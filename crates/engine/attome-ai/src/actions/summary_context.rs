@@ -58,6 +58,7 @@ pub async fn gather(
         tracing::warn!(%error, "record summary: timeline unavailable; using the record alone");
         Vec::new()
     });
+    let timeline = crate::restriction::usable_events(state, timeline).await?;
     let related = related_names(record.lookups());
     Ok(build_context(
         record.data(),

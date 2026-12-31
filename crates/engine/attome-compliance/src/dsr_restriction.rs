@@ -6,8 +6,8 @@
 //! `processing_restriction` row per record; the request is fulfilled and the
 //! restriction is in force until `POST …/lift`. What "in force" means is
 //! `attome_core::processing_restriction`'s module doc: AI, bulk export and
-//! marketing email leave those records out, while people who may read them
-//! still can.
+//! every message that needs a consent leave those records out, while people
+//! who may read them still can.
 //!
 //! Every request gets its response deadline when it is recorded
 //! (`dsr_admin::insert_request`, `processing_restriction::response_deadline`).
@@ -54,8 +54,9 @@ pub struct RestrictionResult {
 /// Restricts the processing of a subject's records (R1-T1).
 ///
 /// For a pending `restriction` request: every live record the scopes match
-/// is left out of AI, bulk export and marketing email until the restriction
-/// is lifted. People who may read the records still can. The request is
+/// is left out of AI, bulk export and every message that needs a consent
+/// (marketing, surveys, sales calls, order updates) until the restriction is
+/// lifted. People who may read the records still can. The request is
 /// fulfilled.
 #[utoipa::path(
     post,

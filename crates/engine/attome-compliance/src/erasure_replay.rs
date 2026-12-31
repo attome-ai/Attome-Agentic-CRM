@@ -2,16 +2,20 @@
 //! server serves. After `attome restore` the database is as old as its
 //! backup; every erasure since then is in the ledger (object storage, not in
 //! the backup set) and is applied again here: the audit key destroyed, the
-//! recovery-archive and release-report copies deleted, and a purged record
-//! emptied and taken off every list, which the backup may have brought back.
+//! recovery-archive and release-report copies deleted, a purged record emptied
+//! and taken off every list, and the files of an earlier personal data request
+//! deleted, which the backup may have brought back.
 //!
-//! Only entries whose key is not already destroyed are replayed, found with
-//! one query, so an ordinary boot does no per-entry work.
+//! Only entries whose key is not already destroyed are replayed, and only
+//! copies a request still offers are deleted; both are found with one query,
+//! so an ordinary boot does no per-entry work.
 
 use attome_audit::erasure_ledger::{self, ErasureKind, LedgerEntry};
 use attome_core::EngineState;
 use attome_types::AppError;
 use uuid::Uuid;
+
+use crate::dsr_copies;
 
 /// What a replay did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -80,11 +84,16 @@ pub async fn replay(state: &EngineState) -> Result<ReplayReport, AppError> {
     if entries.is_empty() {
         return Ok(report);
     }
-    let to_apply: std::collections::HashSet<Uuid> = pending(&state.base.db, &entries)
+    let (copies, records): (Vec<LedgerEntry>, Vec<LedgerEntry>) = entries
+        .into_iter()
+        .partition(|entry| entry.entity == dsr_copies::COPIES);
+    let requests: Vec<Uuid> = copies.iter().map(|entry| entry.record_id).collect();
+    report.replayed = dsr_copies::take_away_again(state, &requests).await?;
+    let to_apply: std::collections::HashSet<Uuid> = pending(&state.base.db, &records)
         .await?
         .into_iter()
         .collect();
-    for entry in entries.iter().filter(|e| to_apply.contains(&e.record_id)) {
+    for entry in records.iter().filter(|e| to_apply.contains(&e.record_id)) {
         if apply(state, entry).await? {
             report.keys_destroyed += 1;
         }

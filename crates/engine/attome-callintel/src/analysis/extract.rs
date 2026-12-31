@@ -138,12 +138,15 @@ pub fn scorecard_keys(questions: &str) -> Vec<String> {
 
 type ScorecardRow = (Uuid, Option<f64>, Option<String>);
 
+/// The transcript, whose call it was, the call, and the record it is about.
+type CallRow = (Value, Option<Uuid>, Option<String>, Option<String>);
+
 /// Runs the extraction for `analysis`; how many findings and answers were
 /// written (0 when the model was not asked or did not answer usefully).
 pub async fn extract(state: &EngineState, analysis: Uuid) -> Result<usize, AppError> {
     let db = &state.base.db;
-    let row: Option<(Value, Option<Uuid>)> = sqlx::query_as(
-        "SELECT r.segments, COALESCE(act.owner_ref, act.created_by) \
+    let row: Option<CallRow> = sqlx::query_as(
+        "SELECT r.segments, COALESCE(act.owner_ref, act.created_by), a.activity_id, act.record_id \
            FROM call_transcript_redacted r \
            JOIN call_analysis a ON a.id = r.analysis_id \
            LEFT JOIN activity act ON act.id::text = a.activity_id \
@@ -153,9 +156,21 @@ pub async fn extract(state: &EngineState, analysis: Uuid) -> Result<usize, AppEr
     .fetch_optional(db)
     .await
     .map_err(AppError::internal)?;
-    let Some((Value::Array(segments), Some(owner))) = row else {
+    let Some((Value::Array(segments), Some(owner), call, about)) = row else {
         return Ok(0);
     };
+    let named: Vec<Uuid> = [call, about]
+        .iter()
+        .flatten()
+        .filter_map(|id| Uuid::parse_str(id).ok())
+        .collect();
+    if !attome_core::processing_restriction::restricted_among(db, &named)
+        .await?
+        .is_empty()
+    {
+        tracing::info!(%analysis, "call extraction not made: this data may not be used");
+        return Ok(0);
+    }
     let spans: Vec<(u64, u64)> = segments
         .iter()
         .map(|s| {

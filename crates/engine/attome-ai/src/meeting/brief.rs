@@ -468,7 +468,6 @@ pub async fn build_brief(
             "this activity is not a meeting".into(),
         ));
     }
-    crate::actions::read::refuse_if_restricted(state, MEETING_ENTITY, meeting_id).await?;
     let owner: Option<Uuid> =
         sqlx::query_scalar("SELECT COALESCE(owner_ref, created_by) FROM activity WHERE id = $1")
             .bind(meeting_id)

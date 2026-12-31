@@ -190,7 +190,7 @@ pub async fn run_item(state: &EngineState, item_id: Uuid) -> Result<RunOutcome, 
     .await
     {
         Ok(session) => session,
-        Err(AppError::Validation(why)) => {
+        Err(AppError::Validation(why) | AppError::Translated { message: why, .. }) => {
             tracing::info!(item = %item_id, %why, "follow-up agent cannot start; reminding the owner");
             return remind_owner(state, &security, item_id).await;
         }
@@ -296,7 +296,7 @@ async fn run_collections(
     }
     match crate::actions::collections::send_reminder(state, &ctx, item_id).await {
         Ok(_) => Ok(RunOutcome::Sent),
-        Err(AppError::Validation(why)) => {
+        Err(AppError::Validation(why) | AppError::Translated { message: why, .. }) => {
             tracing::info!(item = %item_id, %why, "collections reminder not sent; reminding the owner");
             remind_owner(state, security, item_id).await
         }

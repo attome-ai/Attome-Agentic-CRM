@@ -17,8 +17,9 @@
 //!   (`attome_search::passages::about`): a note, an email, a page of a file.
 //!   That is looked up here, as the caller, and never taken from the
 //!   arguments, which a model may have written. A record
-//!   the caller cannot read is left out before the model is called, so it
-//!   can never be cited; with none left there is no model call and the
+//!   the caller cannot read, or whose owner asked that it not be used, is
+//!   left out before the model is called, so it can never be cited; with
+//!   none left there is no model call and the
 //!   answer is `null` (`not_found`). Citations are checked as
 //!   `knowledge.answer` checks them ([`super::knowledge_answer::judge`]).
 //!
@@ -441,11 +442,15 @@ impl Action for AnswerRecords {
             // Only what the caller may read (and, for an MCP agent, what is
             // admitted to it) becomes evidence.
             let admission = crate::mcp::admission::ReadAdmission::for_caller(state, ctx)?;
+            let asked = &args.records[..args.records.len().min(MAX_ANSWER_RECORDS)];
+            let ids: Vec<Uuid> = asked.iter().map(|record| record.id).collect();
+            let usable = crate::restriction::usable(state, &ids).await?;
             let mut evidence = Vec::new();
-            for record in args.records.iter().take(MAX_ANSWER_RECORDS) {
-                if admission
-                    .as_ref()
-                    .is_some_and(|a| !a.admits(&record.entity))
+            for record in asked {
+                if !usable.contains(&record.id)
+                    || admission
+                        .as_ref()
+                        .is_some_and(|a| !a.admits(&record.entity))
                 {
                     continue;
                 }

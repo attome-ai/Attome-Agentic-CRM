@@ -214,8 +214,8 @@ pub fn judged(reply: &str, truncated: bool, events: &[TimelineEntry]) -> Value {
     }
 }
 
-/// The record's newest events the caller may read. An MCP agent gets the
-/// record's own events only.
+/// The record's newest events the caller may read, without those of records
+/// that may not be used. An MCP agent gets the record's own events only.
 async fn read_events(
     state: &EngineState,
     ctx: &ActionContext,
@@ -227,11 +227,8 @@ async fn read_events(
         related: !ctx.is_mcp_agent(),
         ..Default::default()
     };
-    Ok(
-        record_timeline(state, &ctx.security, entity, record_id, &opts)
-            .await?
-            .items,
-    )
+    let page = record_timeline(state, &ctx.security, entity, record_id, &opts).await?;
+    crate::restriction::usable_events(state, page.items).await
 }
 
 /// One model call over the events, under `action`'s model, approval and

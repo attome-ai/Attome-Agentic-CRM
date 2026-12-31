@@ -28,7 +28,10 @@
 //! every list and the recycle bin, and all its fields are emptied, so nothing
 //! about the person can be read anywhere; its id stays, so records that point
 //! to it keep their shape. A user's or a portal user's account is not erased
-//! here ([`ACCOUNTS`]): it is closed where accounts are managed.
+//! here ([`ACCOUNTS`]): it is closed where accounts are managed. Nor is a
+//! record that never changes once it is saved (a message, a posted entry, the
+//! audit log). The copies earlier requests made of the person's data are
+//! deleted (`dsr_copies`).
 //!
 //! All three fulfillment paths check `attome_core::legal_hold::
 //! record_is_held` per matching record. Access/portability exclude a held
@@ -79,7 +82,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::dsr_subject::{Reference, Rows, scoped_records};
+use crate::dsr_copies;
+use crate::dsr_subject::{Reference, Rows, refuse_unchanging, scoped_records};
 
 /// The accounts people sign in with. A copy of a person's data includes
 /// theirs; an erasure does not touch it: whoever manages the accounts closes
@@ -479,7 +483,8 @@ pub async fn record_and_fulfill_access(
 /// straight back into `Vec<DsrScope>` — reusing this type there rather than
 /// duplicating its two fields, same as every other wired action_type's
 /// payload struct lives next to its own flow, not in `approval_admin.rs`.
-#[derive(Deserialize, Serialize, Clone, ToSchema)]
+#[derive(Deserialize, Serialize, Clone, ToSchema, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct DsrScope {
     entity_logicalname: String,
     /// Attribute logicalname identifying the subject within this entity
@@ -727,10 +732,7 @@ async fn do_fulfill_export(
             }
         }
 
-        let object_key = format!(
-            "dsr-exports/{}/{request_id}/{entity}.ndjson",
-            kind.request_type(),
-        );
+        let object_key = dsr_copies::object_key(kind.request_type(), request_id, &entity);
         let path = ObjectPath::parse(&object_key)
             .map_err(|e| AppError::internal(format!("invalid DSR export object key: {e}")))?;
 
@@ -929,6 +931,9 @@ pub struct FulfillErasureResult {
     /// are named by an entity attribute, not necessarily a platform user) —
     /// same unconditional-but-often-a-no-op shape as `consents_withdrawn`.
     memories_deleted: i64,
+    /// How many copies made for their earlier access and portability requests
+    /// were taken away. Always 0 on a `blocked` result.
+    copies_deleted: i64,
 }
 
 impl std::fmt::Debug for FulfillErasureResult {
@@ -1024,9 +1029,11 @@ struct FulfillErasurePending {
 /// Fulfil an erasure request
 ///
 /// Empties every record the scopes find, in use or in the recycle bin, and takes it off all lists;
-/// its change history, archived values and copies go with it. The person's consents are withdrawn
-/// and what the assistant remembered about them is deleted. A record under a legal hold blocks the
-/// whole request (`status: blocked`), which can be sent again once the hold is released. When
+/// its change history, archived values and copies go with it. The person's consents are withdrawn,
+/// and what the assistant remembered about them and the copies made for their earlier requests are
+/// deleted. A record under a legal hold blocks the whole request (`status: blocked`), which can be
+/// sent again once the hold is released. Accounts, and records that never change once they are
+/// saved, are refused. When
 /// `approval.required_actions` gates it, this submits an approval request instead (202,
 /// `approval_pending`). Compliance administrators only. Audited.
 #[utoipa::path(
@@ -1052,11 +1059,13 @@ async fn fulfill_erasure(
 ) -> Result<Response, AppError> {
     // Empty `scopes` is allowed: an erasure can still withdraw the subject's
     // active consents (M24/D-428). `do_fulfill_erasure` refuses with a
-    // conflict when there is truly nothing to erase.
+    // conflict when there is truly nothing to erase. Whoever approves it reads
+    // how many records it is about.
+    let (_, _, plan) = erasure_plan(&state, id, &body.scopes).await?;
     if let Some(request) = attome_audit::approval::gate(
         &state,
         ACTION_DSR_FULFILL_ERASURE,
-        serde_json::json!({ "request_id": id, "scopes": body.scopes }),
+        serde_json::json!({ "request_id": id, "scopes": body.scopes, "records": plan.len() }),
         ctx.user_id,
     )
     .await?
@@ -1075,16 +1084,15 @@ async fn fulfill_erasure(
     Ok(Json(result).into_response())
 }
 
-/// The real mutation, factored out so `fulfill_erasure` (the direct, un-gated
-/// path) and `approval_admin::execute_approved` (the approved-and-executed
-/// path) call the exact same code — one execution path per action, same
-/// convention `erasure_admin::do_erase_record` established.
-pub async fn do_fulfill_erasure(
+/// What an erasure would empty: what the person is known by, and every record
+/// of the scopes, in use or in the recycle bin. Refuses a request that is no
+/// open erasure, an account people sign in with, and records that never change
+/// once they are saved.
+async fn erasure_plan(
     state: &EngineState,
-    actor_id: Uuid,
     id: Uuid,
-    scopes: Vec<DsrScope>,
-) -> Result<FulfillErasureResult, AppError> {
+    scopes: &[DsrScope],
+) -> Result<(String, Reference, Vec<(String, Uuid)>), AppError> {
     let subject_reference: Option<String> = sqlx::query_scalar(
         "SELECT subject_reference FROM dsr_request \
           WHERE id = $1 AND request_type = 'erasure' AND status IN ('pending', 'blocked') \
@@ -1097,23 +1105,37 @@ pub async fn do_fulfill_erasure(
     let subject_reference = subject_reference.ok_or(AppError::Conflict(
         "DSR request was not found, is not an open erasure request, or already actioned",
     ))?;
-
-    // Resolve every scope's matching live record ids first — erasure is
-    // all-or-nothing per request (plan §3: "a DSR erasure request cannot
-    // force through a hold"), so nothing is destroyed until every candidate
-    // record has been checked.
     if let Some(account) = scopes.iter().find(|s| ACCOUNTS.contains(&s.entity())) {
         return Err(AppError::Validation(format!(
             "a {} is closed where accounts are managed, not erased by a request",
             account.entity()
         )));
     }
+    refuse_unchanging(state, scopes)?;
     let reference = Reference::new(state, &subject_reference);
-    let plan: Vec<(String, Uuid)> = scoped_records(state, &scopes, &reference, Rows::WithBin)
+    let plan = scoped_records(state, scopes, &reference, Rows::WithBin)
         .await?
         .into_iter()
         .flat_map(|(entity, ids)| ids.into_iter().map(move |id| (entity.clone(), id)))
         .collect();
+    Ok((subject_reference, reference, plan))
+}
+
+/// The real mutation, factored out so `fulfill_erasure` (the direct, un-gated
+/// path) and `approval_admin::execute_approved` (the approved-and-executed
+/// path) call the exact same code — one execution path per action, same
+/// convention `erasure_admin::do_erase_record` established.
+pub async fn do_fulfill_erasure(
+    state: &EngineState,
+    actor_id: Uuid,
+    id: Uuid,
+    scopes: Vec<DsrScope>,
+) -> Result<FulfillErasureResult, AppError> {
+    // Resolve every scope's matching live record ids first — erasure is
+    // all-or-nothing per request (plan §3: "a DSR erasure request cannot
+    // force through a hold"), so nothing is destroyed until every candidate
+    // record has been checked.
+    let (subject_reference, reference, plan) = erasure_plan(state, id, &scopes).await?;
 
     for (entity_logicalname, record_id) in &plan {
         if let Some(hold) =
@@ -1139,7 +1161,8 @@ pub async fn do_fulfill_erasure(
             .await?;
             sqlx::query(
                 "UPDATE dsr_request SET status = 'blocked', block_reason = $2, \
-                        updated_at = NOW(), row_version = row_version + 1 WHERE id = $1",
+                        updated_at = NOW(), row_version = row_version + 1 \
+                  WHERE id = $1 AND status IN ('pending', 'blocked')",
             )
             .bind(id)
             .bind(&hold.matter_reference)
@@ -1155,9 +1178,14 @@ pub async fn do_fulfill_erasure(
                 erased: vec![],
                 consents_withdrawn: 0,
                 memories_deleted: 0,
+                copies_deleted: 0,
             });
         }
     }
+
+    let copies = dsr_copies::find(state, &reference).await?;
+    dsr_copies::delete_files(state, &copies).await?;
+    let copies_deleted = i64::try_from(copies.len()).unwrap_or(i64::MAX);
 
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     let (user_ctx, organization_ref) = attome_audit::fetch_audit_ctx(state, actor_id).await;
@@ -1264,38 +1292,47 @@ pub async fn do_fulfill_erasure(
         Some(owner_principal) => attome_search::erase_for_subject(&mut tx, owner_principal).await?,
         None => 0,
     };
+    dsr_copies::take_off_record(&mut tx, &copies).await?;
     // Nothing about this person anywhere: the request stays open (dropping the
     // transaction undoes nothing, for nothing was done).
-    if erased.is_empty() && consents_withdrawn == 0 && memories_deleted == 0 {
+    if erased.is_empty() && consents_withdrawn == 0 && memories_deleted == 0 && copies_deleted == 0
+    {
         return Err(AppError::Conflict(
             "no records matched this request's scopes, and there are no active consents or \
              memories: nothing to erase",
         ));
     }
 
-    let mut evidence = Vec::with_capacity(erased.len() + 2);
+    let mut evidence = Vec::with_capacity(erased.len() + 3);
     for record in &erased {
         evidence.push(serde_json::to_value(record).map_err(AppError::internal)?);
     }
     for (name, records) in [
         ("audit_consent", consents_withdrawn),
         (MEMORY_EXPORT_SCOPE, memories_deleted),
+        (dsr_copies::COPIES, copies_deleted),
     ] {
         if records > 0 {
             evidence.push(serde_json::json!({ "entity_logicalname": name, "records": records }));
         }
     }
     let evidence_ref = serde_json::to_string(&evidence).map_err(AppError::internal)?;
-    sqlx::query(
+    let fulfilled = sqlx::query(
         "UPDATE dsr_request SET status = 'fulfilled', fulfilled_at = NOW(), block_reason = NULL, \
                 evidence_ref = $2, updated_at = NOW(), row_version = row_version + 1 \
-          WHERE id = $1",
+          WHERE id = $1 AND status IN ('pending', 'blocked')",
     )
     .bind(id)
     .bind(&evidence_ref)
     .execute(&mut *tx)
     .await
-    .map_err(AppError::internal)?;
+    .map_err(AppError::internal)?
+    .rows_affected();
+    if fulfilled != 1 {
+        return Err(AppError::Conflict(
+            "somebody else answered this request meanwhile",
+        ));
+    }
     // The request-level summary: per-record `dsr_erasure` events above exist
     // only when a scope matched a record; this one exists for every
     // fulfilment, including a consent- or memory-only one.
@@ -1313,7 +1350,7 @@ pub async fn do_fulfill_erasure(
         .outcome(attome_audit::AuditOutcome::Succeeded)
         .comment(format!(
             "{} record key(s) destroyed, {consents_withdrawn} consent(s) withdrawn, \
-             {memories_deleted} memorie(s) deleted",
+             {memories_deleted} memorie(s) and {copies_deleted} earlier copie(s) deleted",
             erased.len()
         )),
     )
@@ -1321,13 +1358,19 @@ pub async fn do_fulfill_erasure(
 
     tx.commit().await.map_err(AppError::internal)?;
     // R2-T1: outside the database, so a restore cannot bring them back.
-    for record in &erased {
+    let records = erased
+        .iter()
+        .map(|record| (record.entity_logicalname.as_str(), record.record_id));
+    let taken_away = copies
+        .iter()
+        .map(|copy| (dsr_copies::COPIES, copy.request_id));
+    for (entity, record_id) in records.chain(taken_away) {
         attome_audit::erasure_ledger::record_or_log(
             &state.base.storage,
             &attome_audit::erasure_ledger::LedgerEntry {
                 kind: attome_audit::erasure_ledger::ErasureKind::Purge,
-                entity: record.entity_logicalname.clone(),
-                record_id: record.record_id,
+                entity: entity.to_owned(),
+                record_id,
             },
         )
         .await;
@@ -1340,6 +1383,7 @@ pub async fn do_fulfill_erasure(
         erased,
         consents_withdrawn,
         memories_deleted,
+        copies_deleted,
     })
 }
 
@@ -1422,10 +1466,7 @@ async fn export_subject_memories(
     request_id: Uuid,
     subject_reference: &str,
 ) -> Result<ScopeExportResult, AppError> {
-    let object_key = format!(
-        "dsr-exports/{}/{request_id}/{MEMORY_EXPORT_SCOPE}.ndjson",
-        kind.request_type()
-    );
+    let object_key = dsr_copies::object_key(kind.request_type(), request_id, MEMORY_EXPORT_SCOPE);
     let path = ObjectPath::parse(&object_key)
         .map_err(|e| AppError::internal(format!("invalid DSR export object key: {e}")))?;
 
@@ -1472,11 +1513,7 @@ async fn export_supplement(
     request_id: Uuid,
     supplement: &DsrSupplement,
 ) -> Result<ScopeExportResult, AppError> {
-    let object_key = format!(
-        "dsr-exports/{}/{request_id}/{}.ndjson",
-        kind.request_type(),
-        supplement.name
-    );
+    let object_key = dsr_copies::object_key(kind.request_type(), request_id, &supplement.name);
     let path = ObjectPath::parse(&object_key)
         .map_err(|e| AppError::internal(format!("invalid DSR export object key: {e}")))?;
     let (exported_rows, checksum) = if supplement.rows.is_empty() {

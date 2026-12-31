@@ -415,7 +415,12 @@ pub async fn suggest_after_enrichment(
                 suggested += result.get("suggested").and_then(Value::as_u64).unwrap_or(0);
             }
             Ok(_) => return Ok(suggested),
-            Err(error @ (AppError::NotFound | AppError::Forbidden | AppError::Validation(_))) => {
+            Err(
+                error @ (AppError::NotFound
+                | AppError::Forbidden
+                | AppError::Validation(_)
+                | AppError::Translated { .. }),
+            ) => {
                 tracing::debug!(%requester, %error, "Arabic name suggestions: not made");
                 return Ok(suggested);
             }

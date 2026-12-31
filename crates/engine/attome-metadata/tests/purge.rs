@@ -28,7 +28,9 @@
 
 use attome_core::AttrInfo;
 use attome_db::DbPool;
-use attome_metadata::provision::{ensure_attribute, ensure_entity};
+use attome_metadata::provision::{
+    ensure_attribute, ensure_entity, provision_history_table, sync_field_constraints,
+};
 use attome_testkit::skip_if_no_db;
 use chrono::{Duration as ChronoDuration, Utc};
 use sqlx::postgres::PgPoolOptions;
@@ -323,6 +325,105 @@ async fn erase_record_empties_a_record_in_use_and_closes_its_bin_entry() {
     .expect("its bin entries");
     assert!(entries >= 1);
     assert_eq!(open, 0, "the bin offers nothing to restore");
+}
+
+/// Regression: a field that every record must have stopped the erasure, and
+/// the record's earlier versions and what a merge had kept of it stayed.
+#[tokio::test]
+async fn erase_record_leaves_no_copy_and_is_not_stopped_by_a_required_field() {
+    let db = skip_if_no_db!(test_db().await);
+    let logicalname = provision_test_entity(&db).await;
+    let record_id = seed_soft_deleted_record(&db, &logicalname, 1).await;
+    let other = seed_soft_deleted_record(&db, &logicalname, 1).await;
+    sqlx::query(&format!("UPDATE \"{logicalname}\" SET is_active = true"))
+        .execute(&db)
+        .await
+        .expect("both are in use");
+    sync_field_constraints(&db, &logicalname, "ssn", None, true)
+        .await
+        .expect("every record has one");
+    let history = provision_history_table(&db, &logicalname)
+        .await
+        .expect("time travel is on");
+    sqlx::query(&format!(
+        "CREATE TABLE \"{history}_all\" PARTITION OF \"{history}\" DEFAULT"
+    ))
+    .execute(&db)
+    .await
+    .expect("a partition");
+    for id in [record_id, other] {
+        sqlx::query(&format!(
+            "INSERT INTO \"{history}\" (id, valid_from, valid_to, row_version, data) \
+             VALUES ($1, NOW() - INTERVAL '1 day', NOW(), 0, '{{\"ssn\": \"an older one\"}}')"
+        ))
+        .bind(id)
+        .execute(&db)
+        .await
+        .expect("an earlier version");
+        // Each took over a record that was a duplicate of it.
+        let merged = Uuid::now_v7();
+        let log: Uuid = sqlx::query_scalar(
+            "INSERT INTO merge_log (entity_logicalname, survivor_id, merged_ids, survivor_before, \
+                                    merged_before, moved_rows, merge_mode) \
+             VALUES ($1, $2, ARRAY[$3::uuid], '{\"ssn\": \"1\"}', '{\"ssn\": \"2\"}', '{}', \
+                     'soft_delete') \
+             RETURNING id",
+        )
+        .bind(&logicalname)
+        .bind(id)
+        .bind(merged)
+        .fetch_one(&db)
+        .await
+        .expect("a merge");
+        sqlx::query(
+            "INSERT INTO record_redirect (entity_logicalname, from_id, to_id, merge_log_id) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(&logicalname)
+        .bind(merged)
+        .bind(id)
+        .bind(log)
+        .execute(&db)
+        .await
+        .expect("its redirect");
+    }
+
+    let attrs = attrs_for("ssn");
+    let mut tx = db.begin().await.expect("begin tx");
+    let erased = attome_metadata::purge::erase_record(
+        &mut tx,
+        &logicalname,
+        &attrs,
+        record_id,
+        Uuid::now_v7(),
+    )
+    .await
+    .expect("a required field does not stop it");
+    tx.commit().await.expect("commit");
+    assert!(erased);
+
+    let versions: Vec<Uuid> = sqlx::query_scalar(&format!("SELECT id FROM \"{history}\""))
+        .fetch_all(&db)
+        .await
+        .expect("the earlier versions");
+    assert_eq!(versions, [other], "only the other record's are left");
+    let merges: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT m.survivor_id FROM merge_log m JOIN record_redirect r ON r.merge_log_id = m.id \
+          WHERE m.entity_logicalname = $1",
+    )
+    .bind(&logicalname)
+    .fetch_all(&db)
+    .await
+    .expect("the merges");
+    assert_eq!(merges, [other]);
+    // negative: a record in use still may not be without it.
+    let emptied = sqlx::query(&format!(
+        "UPDATE \"{logicalname}\" SET ssn = NULL WHERE id = $1"
+    ))
+    .bind(other)
+    .execute(&db)
+    .await;
+    assert!(emptied.is_err(), "the field is required");
 }
 
 #[tokio::test]
