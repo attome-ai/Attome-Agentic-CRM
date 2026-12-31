@@ -175,12 +175,12 @@ pub async fn do_approve_retention_action(
 ) -> Result<ActionTransitionResult, AppError> {
     if state.base.config.retention.legal_hold {
         return Err(AppError::Conflict(
-            "retention.legal_hold is set — no archive/drop/purge action may be approved while a deployment-wide legal hold is active",
+            "retention_on_hold: retention.legal_hold is set — no archive/drop/purge action may be approved while a deployment-wide legal hold is active",
         ));
     }
     if state.base.config.retention.dry_run {
         return Err(AppError::Conflict(
-            "retention.dry_run is still true — flip it to false before approving any retention action",
+            "retention_trial: retention.dry_run is still true — flip it to false before approving any retention action",
         ));
     }
 
@@ -193,7 +193,7 @@ pub async fn do_approve_retention_action(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another request against this retention action is already in progress",
+            "busy_now: another request against this retention action is already in progress",
         ));
     }
 
@@ -323,7 +323,7 @@ async fn reject_action(
 ) -> Result<Json<ActionTransitionResult>, AppError> {
     if state.base.config.retention.legal_hold {
         return Err(AppError::Conflict(
-            "retention.legal_hold is set — no retention action's status may change while a deployment-wide legal hold is active",
+            "retention_on_hold: retention.legal_hold is set — no retention action's status may change while a deployment-wide legal hold is active",
         ));
     }
 

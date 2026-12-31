@@ -168,7 +168,7 @@ pub async fn sync_attribute_index_on_connection(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "attribute index build already in progress",
+            "busy_now: attribute index build already in progress",
         ));
     }
 
@@ -230,7 +230,7 @@ pub async fn sync_attribute_index_on_connection(
     .map_err(AppError::internal)?;
     if build_in_progress {
         return Err(AppError::Conflict(
-            "attribute index build already in progress",
+            "busy_now: attribute index build already in progress",
         ));
     }
 
@@ -423,7 +423,7 @@ pub async fn sync_trigram_index_on_connection(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "trigram index build already in progress",
+            "busy_now: trigram index build already in progress",
         ));
     }
     let result =
@@ -609,7 +609,7 @@ pub async fn sync_external_id_index(
     if !locked {
         let _ = conn.close().await;
         return Err(AppError::Conflict(
-            "external id index build already in progress",
+            "busy_now: external id index build already in progress",
         ));
     }
     let result = sync_external_id_index_on_connection(

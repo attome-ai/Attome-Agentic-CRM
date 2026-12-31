@@ -278,7 +278,7 @@ pub async fn confirm_email_add(
     .await
     .map_err(|e| {
         if attome_db::is_unique_violation(&e) {
-            AppError::Conflict("this web portal already has a user with this email")
+            AppError::Conflict("account_exists: this web portal already has a user with this email")
         } else {
             AppError::internal(e)
         }

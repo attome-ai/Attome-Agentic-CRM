@@ -209,7 +209,9 @@ async fn check_name(
     .await
     .map_err(AppError::internal)?;
     if used {
-        return Err(AppError::Conflict("another domain has this name"));
+        return Err(AppError::Conflict(
+            "name_taken: another domain has this name",
+        ));
     }
     Ok(())
 }

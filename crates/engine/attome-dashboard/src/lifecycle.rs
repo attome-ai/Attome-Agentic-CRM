@@ -107,7 +107,7 @@ pub(crate) async fn lock_dashboard(
             .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another request is already changing this dashboard's lifecycle state",
+            "busy_now: another request is already changing this dashboard's lifecycle state",
         ));
     }
     Ok(())

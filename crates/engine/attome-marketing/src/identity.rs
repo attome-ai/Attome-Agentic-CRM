@@ -166,7 +166,9 @@ pub async fn link(
             .await
             .map_err(AppError::internal)?;
         if !locked {
-            return Err(AppError::Conflict("this identifier is being linked"));
+            return Err(AppError::Conflict(
+                "busy_now: this identifier is being linked",
+            ));
         }
         let outcome = match decide(current_link(&mut tx, *kind, &value).await?, contact) {
             Decision::Link => {
@@ -359,7 +361,9 @@ pub async fn resolve_conflict(
         .await
         .map_err(AppError::internal)?;
     if !locked {
-        return Err(AppError::Conflict("this identifier is being linked"));
+        return Err(AppError::Conflict(
+            "busy_now: this identifier is being linked",
+        ));
     }
     let linked_to: Option<Uuid> = sqlx::query_scalar(
         "SELECT contact_id FROM marketing_identity_link \

@@ -211,7 +211,7 @@ async fn lock(tx: &mut attome_db::Tx<'_>, key: &str) -> Result<(), AppError> {
         Ok(())
     } else {
         Err(AppError::Conflict(
-            "this record is being changed by someone else",
+            "busy_now: this record is being changed by someone else",
         ))
     }
 }

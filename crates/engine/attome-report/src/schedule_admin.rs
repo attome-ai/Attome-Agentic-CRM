@@ -106,10 +106,9 @@ async fn validate_run_as(state: &EngineState, run_as: Uuid) -> Result<(), AppErr
     }
     let ctx = attome_security::resolve_uncached(&state.base.db, run_as).await?;
     if ctx.is_admin {
-        return Err(AppError::Validation(
-            "run_as must not hold system.admin — D-440: a scheduled report runs under a real \
-             user's ordinary permissions, never an elevated/superuser one"
-                .into(),
+        return Err(AppError::in_words(
+            "A scheduled report cannot run as an administrator. Choose somebody with ordinary permissions.",
+            "لا يمكن تشغيل تقرير مجدول بصلاحيات مسؤول النظام. اختر شخصًا بصلاحيات عادية.",
         ));
     }
     Ok(())

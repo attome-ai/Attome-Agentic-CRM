@@ -1305,7 +1305,7 @@ pub(crate) async fn lock_file_field_sessions(
 /// existed.
 pub fn classify_db_error(error: sqlx::Error) -> AppError {
     if attome_db::is_unique_violation(&error) {
-        AppError::Conflict("unique constraint violated")
+        AppError::Conflict("value_taken: unique constraint violated")
     } else {
         attome_db::classify(error)
     }
@@ -1374,7 +1374,7 @@ pub(crate) async fn lock_hierarchy_entity_unconditional(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "hierarchy update already in progress for this entity",
+            "busy_now: hierarchy update already in progress for this entity",
         ));
     }
     Ok(())
@@ -4130,7 +4130,7 @@ async fn record_file_version(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "a version is already being recorded for this field, retry shortly",
+            "busy_now: a version is already being recorded for this field, retry shortly",
         ));
     }
 
@@ -4317,7 +4317,7 @@ pub(crate) async fn apply_dependents_on_delete(
         .map_err(AppError::internal)?;
         if has_live_ref {
             return Err(AppError::Conflict(
-                "cannot delete: a restrict-mode lookup field still references this record",
+                "record_in_use: cannot delete: a restrict-mode lookup field still references this record",
             ));
         }
     }
@@ -4840,7 +4840,9 @@ pub async fn delete_one_as(
         .await?
         .is_some()
     {
-        return Err(AppError::Conflict("record is under an active legal hold"));
+        return Err(AppError::Conflict(
+            "legal_hold: record is under an active legal hold",
+        ));
     }
     run_model_delete_checks(
         tx,
@@ -5143,7 +5145,7 @@ pub async fn hard_delete_one(
         .map_err(AppError::internal)?;
         if referenced {
             return Err(AppError::Conflict(
-                "cannot permanently delete: another record still references this record",
+                "record_in_use: cannot permanently delete: another record still references this record",
             ));
         }
     }

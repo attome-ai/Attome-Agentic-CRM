@@ -1334,7 +1334,7 @@ pub async fn decide_with_evidence(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another decision on this approval request is already in progress",
+            "busy_now: another decision on this approval request is already in progress",
         ));
     }
 
@@ -1720,7 +1720,7 @@ async fn decide_in_stage(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another decision on this approval request is already in progress",
+            "busy_now: another decision on this approval request is already in progress",
         ));
     }
 
@@ -2023,7 +2023,7 @@ pub async fn cancel_with(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another decision on this approval request is already in progress",
+            "busy_now: another decision on this approval request is already in progress",
         ));
     }
 
@@ -2090,7 +2090,7 @@ pub async fn recall_with(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another decision on this approval request is already in progress",
+            "busy_now: another decision on this approval request is already in progress",
         ));
     }
 

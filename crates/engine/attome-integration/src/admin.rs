@@ -289,7 +289,7 @@ async fn rotate_credential(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another credential rotation for this system is already in progress",
+            "busy_now: another credential rotation for this system is already in progress",
         ));
     }
     let credential_id = credential::rotate(&mut tx, &ring, id, &body.credential_value).await?;

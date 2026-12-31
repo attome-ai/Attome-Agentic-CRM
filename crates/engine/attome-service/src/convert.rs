@@ -129,7 +129,7 @@ async fn lock_and_load_work_request(
             .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another request is already converting this work request",
+            "busy_now: another request is already converting this work request",
         ));
     }
 

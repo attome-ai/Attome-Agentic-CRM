@@ -92,7 +92,7 @@ async fn lock_decision(
             .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another request is already changing this decision's state",
+            "busy_now: another request is already changing this decision's state",
         ));
     }
     Ok(())

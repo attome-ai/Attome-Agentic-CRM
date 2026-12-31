@@ -390,7 +390,7 @@ pub async fn redeem_coupon(
         .await
         .map_err(AppError::internal)?;
     if !locked {
-        return Err(AppError::Conflict("the coupon is being redeemed"));
+        return Err(AppError::Conflict("busy_now: the coupon is being redeemed"));
     }
     let coupon: Option<CouponRow> = sqlx::query_as(
         "SELECT c.id, c.uses_count::text, p.max_uses::text, p.max_uses_per_customer::text \

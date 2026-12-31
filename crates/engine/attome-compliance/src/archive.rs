@@ -179,7 +179,7 @@ pub async fn execute_entity_archive(
         .is_some()
     {
         return Err(AppError::Conflict(
-            "record is under an active legal hold — archive refused (P-data-protection-governance)",
+            "legal_hold: record is under an active legal hold — archive refused",
         ));
     }
 
@@ -251,7 +251,7 @@ pub async fn execute_entity_archive(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another archive/restore operation for this record is already in progress",
+            "busy_now: another archive/restore operation for this record is already in progress",
         ));
     }
 
@@ -441,7 +441,7 @@ pub async fn restore_archived_record(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another archive/restore operation for this record is already in progress",
+            "busy_now: another archive/restore operation for this record is already in progress",
         ));
     }
 

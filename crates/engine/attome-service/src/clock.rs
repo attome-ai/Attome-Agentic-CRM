@@ -225,7 +225,7 @@ async fn lock_ticket(tx: &mut Transaction<'_, Postgres>, ticket_id: Uuid) -> Res
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another pause/resume request for this ticket's SLA clock is already in progress",
+            "busy_now: another pause/resume request for this ticket's SLA clock is already in progress",
         ));
     }
     Ok(())

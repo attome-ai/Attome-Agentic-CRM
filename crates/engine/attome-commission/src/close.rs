@@ -52,7 +52,7 @@ async fn lock_period(tx: &mut attome_db::Tx<'_>, period: Uuid) -> Result<(), App
         Ok(())
     } else {
         Err(AppError::Conflict(
-            "the period is being closed by another request",
+            "busy_now: the period is being closed by another request",
         ))
     }
 }

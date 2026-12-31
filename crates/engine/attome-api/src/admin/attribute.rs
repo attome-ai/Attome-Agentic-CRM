@@ -601,7 +601,7 @@ pub(crate) async fn do_create_attribute_recorded(
             .await?
     {
         return Err(AppError::Conflict(
-            "a field with this logicalname already exists on an entity that extends this one",
+            "name_taken: a field with this logicalname already exists on an entity that extends this one",
         ));
     }
     let copy = body.clone();
@@ -937,7 +937,7 @@ async fn do_create_attribute_one(
     .map_err(AppError::internal)?;
     if exists {
         return Err(AppError::Conflict(
-            "a field with this logicalname already exists on this entity",
+            "name_taken: a field with this logicalname already exists on this entity",
         ));
     }
 

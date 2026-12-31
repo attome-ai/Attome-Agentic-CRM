@@ -174,7 +174,7 @@ async fn lock_balance(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "this stock is being created by another request; try again",
+            "busy_now: this stock is being created by another request; try again",
         ));
     }
     // Another transaction may have created it and committed meanwhile.

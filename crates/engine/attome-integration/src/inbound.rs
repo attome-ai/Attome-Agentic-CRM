@@ -566,8 +566,8 @@ pub async fn release_nonce(state: &EngineState, hook_id: Uuid, nonce: &str) {
 pub fn seal_secret(state: &EngineState, hook_id: Uuid, secret: &str) -> Result<String, AppError> {
     let ring = crate::credential::ring(state);
     if ring.is_empty() {
-        return Err(AppError::internal(
-            "integration.credential_encryption_key has no active key configured",
+        return Err(AppError::key_missing(
+            "integration.credential_encryption_key",
         ));
     }
     crate::crypto::encrypt_credential(&ring, hook_id, secret)

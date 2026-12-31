@@ -116,6 +116,7 @@ pub(super) struct CreateTeamBody {
         (status = 201, description = "Success", body = TeamItem),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 409, description = "A team with this name exists", body = ErrorResponse),
         (status = 422, description = "Request failed validation", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
@@ -145,7 +146,7 @@ pub(super) async fn create_team(
         .bind(body.description.as_deref())
         .execute(&mut *tx)
         .await
-        .map_err(AppError::internal)?;
+        .map_err(super::shared::map_unique_violation)?;
     tx.commit().await?;
 
     Ok((

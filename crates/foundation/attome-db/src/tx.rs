@@ -221,7 +221,7 @@ where
 /// The conflict [`crate::classify`] gives a serialization failure (`40001`)
 /// or a deadlock (`40P01`).
 pub const RETRYABLE_CONFLICT: &str =
-    "the database detected a conflicting concurrent transaction; retry the request";
+    "busy_now: the database detected a conflicting concurrent transaction; retry the request";
 
 /// Z2-T4: whether `error` came from a serialization failure or a deadlock:
 /// the conflict [`crate::classify`] returns for one, or an internal error

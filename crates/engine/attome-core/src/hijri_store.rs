@@ -160,7 +160,7 @@ pub async fn correct_month_start_in(
         .map_err(attome_db::classify)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another Hijri correction is being saved; retry",
+            "busy_now: another Hijri correction is being saved; retry",
         ));
     }
     let rows: Vec<(i16, i16, NaiveDate)> = sqlx::query_as(SIGHTINGS)

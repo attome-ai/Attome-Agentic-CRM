@@ -72,9 +72,8 @@ pub async fn create_and_enqueue(
         && (target != crate::TARGET_SLA_BREACH || entity != crate::ENTITY_TICKET)
     {
         return Err(AppError::Validation(format!(
-            "unsupported target/entity pair for this deployment's attome-predict build: \
-             target={target:?} entity={entity:?} — Phase 1 implements only \
-             target={:?} entity={:?}",
+            "there is no built-in prediction of {target:?} for {entity:?}, only of {:?} for {:?}; \
+             send a definition with it",
             crate::TARGET_SLA_BREACH,
             crate::ENTITY_TICKET
         )));
@@ -100,7 +99,7 @@ pub async fn create_and_enqueue(
         && attome_db::is_unique_violation(e)
     {
         return Err(AppError::Conflict(
-            "a prediction model with this name already exists",
+            "name_taken: a prediction model with this name already exists",
         ));
     }
     inserted.map_err(AppError::internal)?;
@@ -162,7 +161,7 @@ pub async fn enqueue_retrain(
                 .await
                 .map_err(AppError::internal)?;
         return Err(if exists {
-            AppError::Conflict("this model is already training")
+            AppError::Conflict("busy_now: this model is already training")
         } else {
             AppError::NotFound
         });

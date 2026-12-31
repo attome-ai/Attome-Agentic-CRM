@@ -1504,7 +1504,7 @@ pub(crate) async fn retire_in_tx(conn: &mut PgConnection, id: Uuid) -> Result<()
 
 /// A publish that lost the per-rule lock to a concurrent one: retry shortly.
 fn publish_lock_busy() -> AppError {
-    AppError::Conflict("this rule is being published by another request, retry shortly")
+    AppError::Conflict("busy_now: this rule is being published by another request, retry shortly")
 }
 
 /// Publishes the rule `name` of `entity` for a changeset apply. Nothing

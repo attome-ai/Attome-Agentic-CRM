@@ -117,10 +117,12 @@ pub(crate) async fn write_setting(
     let descriptor = registry.get(key).ok_or(AppError::NotFound)?;
 
     if descriptor.boot_time_only {
-        return Err(AppError::Validation(format!(
-            "{key} is boot-time-only configuration (config.json/environment, D-038) and \
-             can never be written through the runtime settings API"
-        )));
+        return Err(AppError::in_words(
+            format!(
+                "The server reads {key} from its configuration when it starts. It cannot be changed here."
+            ),
+            format!("يقرأ الخادم {key} من إعداداته عند التشغيل، ولا يمكن تغييره هنا."),
+        ));
     }
     if !descriptor.allows_scope(scope) {
         return Err(AppError::Validation(format!(

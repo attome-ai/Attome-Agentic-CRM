@@ -680,7 +680,9 @@ async fn retire_where(
 
 fn map_unique_violation(error: sqlx::Error) -> AppError {
     if attome_db::is_unique_violation(&error) {
-        AppError::Conflict("a concurrent write created a relationship with this name first; retry")
+        AppError::Conflict(
+            "busy_now: a concurrent write created a relationship with this name first; retry",
+        )
     } else {
         AppError::internal(error)
     }

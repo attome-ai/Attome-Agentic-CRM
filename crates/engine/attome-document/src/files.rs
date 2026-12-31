@@ -507,7 +507,7 @@ async fn check_storage_quota(
             .map_err(AppError::internal)?;
         if !locked {
             return Err(AppError::Conflict(
-                "another upload session is being created for your account, retry shortly",
+                "busy_now: another upload session is being created for your account, retry shortly",
             ));
         }
 
@@ -563,7 +563,7 @@ async fn check_storage_quota(
             .map_err(AppError::internal)?;
         if !locked {
             return Err(AppError::Conflict(
-                "another upload session is being created for this entity, retry shortly",
+                "busy_now: another upload session is being created for this entity, retry shortly",
             ));
         }
         let used: i64 = sqlx::query_scalar(
@@ -605,7 +605,7 @@ async fn check_storage_quota(
             .map_err(AppError::internal)?;
         if !locked {
             return Err(AppError::Conflict(
-                "another upload session is being created for this deployment, retry shortly",
+                "busy_now: another upload session is being created for this deployment, retry shortly",
             ));
         }
 
@@ -1826,7 +1826,7 @@ async fn restore_file_version(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "a version change is already in progress for this field, retry shortly",
+            "busy_now: a version change is already in progress for this field, retry shortly",
         ));
     }
 
@@ -1991,7 +1991,7 @@ pub(crate) async fn purge_file_version(
     }
     if legal_hold {
         return Err(AppError::Conflict(
-            "file version is under an active legal hold",
+            "legal_hold: file version is under an active legal hold",
         ));
     }
     if let Some(expires) = retention_expires_at
@@ -2005,7 +2005,9 @@ pub(crate) async fn purge_file_version(
         .await?
         .is_some()
     {
-        return Err(AppError::Conflict("record is under an active legal hold"));
+        return Err(AppError::Conflict(
+            "legal_hold: record is under an active legal hold",
+        ));
     }
 
     let mut tx = attome_db::tx::begin(&state.base.db).await?;

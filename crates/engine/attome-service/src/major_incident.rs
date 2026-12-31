@@ -394,7 +394,7 @@ pub async fn declare(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "the major incident is being declared by someone else",
+            "busy_now: the major incident is being declared by someone else",
         ));
     }
     let record = attome_records::entity_crud::read_record(state, ctx, TICKET, ticket).await?;

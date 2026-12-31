@@ -284,7 +284,7 @@ pub async fn confirm(
     if let Some((_, order)) = earlier {
         return match order {
             Some(order) => summary(state, order, None).await,
-            None => Err(AppError::Conflict("the order is being placed")),
+            None => Err(AppError::Conflict("busy_now: the order is being placed")),
         };
     }
     let row: Option<CheckoutRow> = sqlx::query_as(

@@ -714,7 +714,7 @@ async fn write_user(
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     if !attome_auth::email_identity::try_lock_email(&mut tx, &email).await? {
         return Err(AppError::Conflict(
-            "this email is in a concurrent operation; retry",
+            "busy_now: this email is in a concurrent operation; retry",
         ));
     }
     // Bulk-safe: a create repeated with the same externalId is the account

@@ -99,7 +99,7 @@ pub(crate) async fn post_hr_hire(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "this offer is being hired by another request",
+            "busy_now: this offer is being hired by another request",
         ));
     }
     let already: bool = sqlx::query_scalar(

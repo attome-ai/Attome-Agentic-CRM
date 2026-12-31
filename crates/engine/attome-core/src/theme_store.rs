@@ -130,7 +130,7 @@ pub async fn save_draft(
         .map_err(attome_db::classify)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another save of this theme is in progress; retry",
+            "busy_now: another save of this theme is in progress; retry",
         ));
     }
     let row: ThemeRow = sqlx::query_as(&format!(

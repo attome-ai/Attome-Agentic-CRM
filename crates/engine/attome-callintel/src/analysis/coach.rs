@@ -99,7 +99,9 @@ pub async fn create_task_from_finding(
             .await
             .map_err(AppError::internal)?;
     if claimed.rows_affected() != 1 {
-        return Err(AppError::Conflict("a task is being made from this finding"));
+        return Err(AppError::Conflict(
+            "busy_now: a task is being made from this finding",
+        ));
     }
     let (entity, record) = match (opportunity, activity) {
         (Some(o), _) if !o.is_empty() => ("opportunity", o),

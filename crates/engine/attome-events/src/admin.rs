@@ -425,9 +425,7 @@ async fn create_subscription(
     }
     if !valid_kind(&body.kind) {
         return Err(AppError::Validation(
-            "kind must be 'webhook' or 'audit' — job/workflow/internal/connector \
-             subscriptions are schema-ready but not dispatched until M62/M59 Phase 2"
-                .into(),
+            "kind must be 'webhook' or 'audit': nothing is sent for the other kinds yet".into(),
         ));
     }
     if !state.base.config.events.webhooks_enabled {
@@ -479,9 +477,7 @@ async fn create_subscription(
 
     let ring = state.base.secrets.load().webhook_signing_key.clone();
     if ring.is_empty() {
-        return Err(AppError::internal(
-            "events.webhook_signing_key has no active key configured",
-        ));
+        return Err(AppError::key_missing("events.webhook_signing_key"));
     }
     let raw_secret = crypto::generate_secret();
     let new_id = Uuid::now_v7();
@@ -777,9 +773,7 @@ async fn rotate_secret(
 ) -> Result<Json<SecretRotatedResponse>, AppError> {
     let ring = state.base.secrets.load().webhook_signing_key.clone();
     if ring.is_empty() {
-        return Err(AppError::internal(
-            "events.webhook_signing_key has no active key configured",
-        ));
+        return Err(AppError::key_missing("events.webhook_signing_key"));
     }
     let raw_secret = crypto::generate_secret();
     let secret_encrypted = crypto::encrypt_webhook_secret(&ring, id, &raw_secret)?;

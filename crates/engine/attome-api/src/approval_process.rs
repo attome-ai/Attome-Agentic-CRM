@@ -579,7 +579,7 @@ async fn submit(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "this record is being submitted to this process already",
+            "busy_now: this record is being submitted to this process already",
         ));
     }
     let pending: bool = sqlx::query_scalar(

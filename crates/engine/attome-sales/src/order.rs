@@ -170,7 +170,9 @@ async fn lock(tx: &mut attome_db::Tx<'_>, key: &str) -> Result<(), AppError> {
     if got {
         Ok(())
     } else {
-        Err(AppError::Conflict("this order is being made or confirmed"))
+        Err(AppError::Conflict(
+            "busy_now: this order is being made or confirmed",
+        ))
     }
 }
 

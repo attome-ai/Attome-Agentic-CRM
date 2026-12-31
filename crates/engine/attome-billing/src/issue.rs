@@ -271,7 +271,7 @@ pub async fn do_issue(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another invoice of this series is being issued; try again",
+            "busy_now: another invoice of this series is being issued; try again",
         ));
     }
     // F4-T7: a credit note never takes a line beyond its quantity, counted

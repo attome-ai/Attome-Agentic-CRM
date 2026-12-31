@@ -103,7 +103,7 @@ pub async fn refresh_cooked(state: &EngineState) -> Result<(), AppError> {
         drop(tx);
         if started.elapsed() > POINTER_WAIT {
             return Err(AppError::Conflict(
-                "a metadata version switch is already in progress",
+                "busy_now: a metadata version switch is already in progress",
             ));
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;

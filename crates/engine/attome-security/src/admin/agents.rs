@@ -220,7 +220,9 @@ async fn lock(tx: &mut sqlx::PgConnection, id: Uuid) -> Result<(), AppError> {
     if got {
         Ok(())
     } else {
-        Err(AppError::Conflict("the agent is being changed; retry"))
+        Err(AppError::Conflict(
+            "busy_now: the agent is being changed; retry",
+        ))
     }
 }
 
@@ -654,7 +656,7 @@ async fn revoke_agent(
     path = "/api/v1/admin/agents/{id}/sponsor",
     operation_id = "set_agent_principal_sponsor",
     tag = "admin-security",
-    params(("id" = Uuid, Path, description = "The agent's account id")),
+    params(("id" = Uuid, Path, description = "The agent's account id"), ("If-Match" = String, Header, description = "The agent's row_version, quoted")),
     request_body = SponsorBody,
     extensions(("x-audit" = json!(x_audit(&[(AuditCategory::Access, AuditOperation::OwnerChange)])))),
     responses(

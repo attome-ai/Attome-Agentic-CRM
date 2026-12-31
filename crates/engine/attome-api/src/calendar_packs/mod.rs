@@ -206,7 +206,7 @@ async fn apply_pack(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "this pack is being applied already; try again",
+            "busy_now: this pack is being applied already; try again",
         ));
     }
     let existing: Option<Uuid> = sqlx::query_scalar(

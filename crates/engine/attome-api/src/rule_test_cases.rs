@@ -265,7 +265,9 @@ async fn create_case(
     .await;
     let case = inserted
         .map_err(AppError::internal)?
-        .ok_or(AppError::Conflict("the rule has a test case of this name"))?;
+        .ok_or(AppError::Conflict(
+            "name_taken: the rule has a test case of this name",
+        ))?;
     write_security_event(
         &mut tx,
         &attome_audit::audit_service(&state),

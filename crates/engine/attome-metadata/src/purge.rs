@@ -277,7 +277,7 @@ pub async fn scrub_record(
         .is_some()
     {
         return Err(AppError::Conflict(
-            "record is under an active legal hold — purge refused (P-data-protection-governance)",
+            "legal_hold: record is under an active legal hold — purge refused",
         ));
     }
 

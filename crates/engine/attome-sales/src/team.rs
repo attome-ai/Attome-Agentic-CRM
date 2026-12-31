@@ -78,7 +78,7 @@ async fn lock(tx: &mut attome_db::Tx<'_>, opportunity: Uuid) -> Result<(), AppEr
         Ok(())
     } else {
         Err(AppError::Conflict(
-            "this deal's team is being changed by another request",
+            "busy_now: this deal's team is being changed by another request",
         ))
     }
 }

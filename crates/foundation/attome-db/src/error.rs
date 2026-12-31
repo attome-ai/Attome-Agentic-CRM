@@ -150,7 +150,7 @@ pub(crate) fn note_role_acquire_timeout(role: &str) {
 
 /// The `Conflict` text a `55P03` (`lock_not_available`) maps to.
 pub const LOCK_NOT_AVAILABLE: &str =
-    "the database could not acquire a lock in time; retry the request";
+    "busy_now: the database could not acquire a lock in time; retry the request";
 
 /// Y12-T4: `true` when an error chain is a lock PostgreSQL could not grant in
 /// time (`55P03`), whichever way the caller carried it: the raw `sqlx`
@@ -250,7 +250,7 @@ pub fn classify(error: sqlx::Error) -> AppError {
     // Owner it: the fallback arms below move `error` by value.
     let code = sqlstate(&error).map(|code| code.into_owned());
     match code.as_deref() {
-        Some("23505") => AppError::Conflict("a record with this key already exists"),
+        Some("23505") => AppError::Conflict("value_taken: a record with this key already exists"),
         Some("23503") => AppError::Validation(
             "the request references a record that does not exist or has been removed".to_string(),
         ),
@@ -313,7 +313,7 @@ mod tests {
         let boxed: Box<dyn std::error::Error + Send + Sync> = Box::new(classified);
         assert!(is_lock_timeout(&*boxed));
         assert!(!is_lock_timeout(&AppError::Conflict(
-            "a record with this key already exists"
+            "value_taken: a record with this key already exists"
         )));
         assert!(!is_lock_timeout(&AppError::Internal(
             "connection reset".into()

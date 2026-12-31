@@ -212,7 +212,9 @@ async fn build_in(
         .await
         .map_err(AppError::internal)?;
     if !locked {
-        return Err(AppError::Conflict("this source's contract is being built"));
+        return Err(AppError::Conflict(
+            "busy_now: this source's contract is being built",
+        ));
     }
     /// The customer, the currency, the owner, and what people call the source.
     type Header = (Option<Uuid>, Option<String>, Option<Uuid>, Option<String>);
@@ -464,7 +466,9 @@ pub(crate) async fn combine(
         .await
         .map_err(AppError::internal)?;
     if !locked {
-        return Err(AppError::Conflict("these contracts are being combined"));
+        return Err(AppError::Conflict(
+            "busy_now: these contracts are being combined",
+        ));
     }
     let rows: Vec<(Uuid, Option<Uuid>, Option<String>)> = sqlx::query_as(
         "SELECT id, customer_account_ref, total_price::text FROM revenue_contract \

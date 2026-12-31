@@ -344,6 +344,52 @@ async fn create_never_returns_secret() {
     assert_ne!(changed["secret_fingerprint"], created["secret_fingerprint"]);
 }
 
+/// What was set about a provider can be taken away again: its Arabic name by
+/// an empty one, its default role by `null`. Left out, both stay.
+#[tokio::test]
+async fn an_arabic_name_and_a_default_role_can_be_taken_away() {
+    let system = skip_if_no_db!(test_system().await);
+    let (_, admin) = seed_user(&system, true).await;
+    let role = Uuid::now_v7();
+    sqlx::query("INSERT INTO role (id, name, owner_layer) VALUES ($1, $2, 'customer')")
+        .bind(role)
+        .bind(format!("oidc-default-{role}"))
+        .execute(&system.state().base.db)
+        .await
+        .expect("insert throwaway role");
+    let app = full_app(system);
+
+    let mut body = new_provider();
+    body["display_name_ar"] = json!("على الشاشة");
+    body["default_role_ref"] = json!(role);
+    let list = "/api/v1/admin/security/oidc-providers";
+    let (status, created) = call(&app, &admin, "POST", list, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let (status, again) = call(&app, &admin, "POST", list, Some(body)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{again}");
+    assert!(again.to_string().contains("name_taken"), "{again}");
+
+    let one = format!("{list}/{}", created["id"].as_str().unwrap());
+    for (change, name, default_role) in [
+        (
+            json!({ "enabled": false }),
+            json!("على الشاشة"),
+            json!(role),
+        ),
+        (json!({ "display_name_ar": " " }), Value::Null, json!(role)),
+        (
+            json!({ "default_role_ref": null }),
+            Value::Null,
+            Value::Null,
+        ),
+    ] {
+        let (status, now) = call(&app, &admin, "PATCH", &one, Some(change.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{change}: {now}");
+        assert_eq!(now["display_name_ar"], name, "{change}");
+        assert_eq!(now["default_role_ref"], default_role, "{change}");
+    }
+}
+
 #[tokio::test]
 async fn config_provider_cannot_be_patched() {
     let system = skip_if_no_db!(test_system().await);

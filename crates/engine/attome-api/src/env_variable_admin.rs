@@ -207,8 +207,8 @@ async fn set_variable(
     let (plain, encrypted) = if is_secret {
         let ring = &state.base.config.integration.credential_encryption_key;
         if ring.is_empty() {
-            return Err(AppError::Validation(
-                "secret variables need integration.credential_encryption_key".into(),
+            return Err(AppError::key_missing(
+                "integration.credential_encryption_key",
             ));
         }
         let text = body.value.as_str().unwrap_or_default();

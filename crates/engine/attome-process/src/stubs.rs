@@ -51,11 +51,7 @@ async fn bottlenecks(
     _ctx: Authorized<Privilege<area::Automation>>,
     Path(_id): Path<Uuid>,
 ) -> (StatusCode, Json<NotComputableResponse>) {
-    not_computable(
-        "bottleneck detection is M41 Phase 2 (waiting-time ranking over process_event) — \
-         not implemented in this workspace yet. See document/module-master-plans/\
-         M41-process-intelligence.md §6.",
-    )
+    not_computable("finding where a process waits is not built yet")
 }
 
 /// Read a process's findings (not built yet)
@@ -79,11 +75,7 @@ async fn findings(
     _ctx: Authorized<Privilege<area::Automation>>,
     Path(_id): Path<Uuid>,
 ) -> (StatusCode, Json<NotComputableResponse>) {
-    not_computable(
-        "bottleneck/rework/waste findings and their M28 findings-to-decisions integration are \
-         M41 Phase 2/3 — not implemented in this workspace yet. See document/\
-         module-master-plans/M41-process-intelligence.md §6.",
-    )
+    not_computable("findings about a process are not built yet")
 }
 
 pub fn routes() -> Router<EngineState> {

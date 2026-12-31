@@ -158,7 +158,7 @@ pub(crate) async fn lock_name(tx: &mut attome_db::Tx<'_>, name: &str) -> Result<
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "a case-def write with this name is already in progress",
+            "busy_now: a case-def write with this name is already in progress",
         ));
     }
     Ok(())
@@ -344,7 +344,7 @@ async fn update_case_def(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "a case-def write for this id is already in progress",
+            "busy_now: a case-def write for this id is already in progress",
         ));
     }
     check_live_owner(&mut tx, &recording, id).await?;
@@ -467,7 +467,7 @@ async fn delete_case_def(
 
 fn map_unique_violation(error: sqlx::Error) -> AppError {
     if attome_db::is_unique_violation(&error) {
-        AppError::Conflict("a case def with this name already exists")
+        AppError::Conflict("name_taken: a case def with this name already exists")
     } else {
         AppError::internal(error)
     }

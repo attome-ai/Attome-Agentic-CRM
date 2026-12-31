@@ -701,7 +701,7 @@ async fn create_state_model(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "a state-model write for this entity is already in progress",
+            "busy_now: a state-model write for this entity is already in progress",
         ));
     }
 
@@ -830,7 +830,7 @@ async fn update_state_model(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "a state-model write for this entity is already in progress",
+            "busy_now: a state-model write for this entity is already in progress",
         ));
     }
     check_live_model_owner(&mut tx, &recording, id).await?;
@@ -1013,7 +1013,7 @@ async fn create_transition(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "a transition write for this model is already in progress",
+            "busy_now: a transition write for this model is already in progress",
         ));
     }
     let mut named_states = vec![from_state.as_str(), to_state.as_str()];
@@ -1132,7 +1132,7 @@ async fn update_transition(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "a transition write for this model is already in progress",
+            "busy_now: a transition write for this model is already in progress",
         ));
     }
 

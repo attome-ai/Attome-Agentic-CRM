@@ -185,7 +185,7 @@ async fn create_translation(
     .map_err(|e| {
         if is_unique_violation(&e) {
             AppError::Conflict(
-                "the url_path is taken, or the page already has a translation into this language",
+                "address_taken: the url_path is taken, or the page already has a translation into this language",
             )
         } else {
             AppError::internal(e)

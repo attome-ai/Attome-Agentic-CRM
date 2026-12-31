@@ -552,7 +552,7 @@ async fn create_action(
         && attome_db::is_unique_violation(e)
     {
         return Err(AppError::Conflict(
-            "the entity already has an action of that name",
+            "name_taken: the entity already has an action of that name",
         ));
     }
     inserted.map_err(AppError::internal)?;

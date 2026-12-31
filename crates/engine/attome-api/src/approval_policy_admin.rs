@@ -99,7 +99,25 @@ impl TryFrom<PolicyRow> for ApprovalPolicyView {
 fn validate_plan(plan: &ApprovalPlan) -> Result<(), AppError> {
     plan.validate()?;
     attome_audit::approval::validate_plan_approvers(plan)?;
+    for step in &plan.steps {
+        checked_condition(step.extras.skip_unless.as_deref())?;
+    }
     Ok(())
+}
+
+/// A condition as it is kept: an empty one is none. One that cannot be read
+/// is refused while the operator still looks at it; kept, it would ask for
+/// approval every time (`attome_audit::approval::condition_permits`) and say
+/// so only in the log.
+fn checked_condition(condition: Option<&str>) -> Result<Option<&str>, AppError> {
+    let condition = condition.map(str::trim).filter(|c| !c.is_empty());
+    if let Some(Err(e)) = condition.map(attome_rules::parse) {
+        return Err(AppError::in_words(
+            format!("The condition cannot be read ({e}). Write it like this: amount > 10000"),
+            "تعذّرت قراءة الشرط. اكتبه على هذا النحو: amount > 10000",
+        ));
+    }
+    Ok(condition)
 }
 
 /// BAP-12 / BAP-F7 (BAP-D4): a `PRODUCTION_MANDATORY_ACTIONS` type can never
@@ -258,6 +276,7 @@ async fn create_policy(
             "action_type must not be empty".to_string(),
         ));
     }
+    let condition = checked_condition(body.condition.as_deref())?;
     validate_plan(&body.plan)?;
     forbid_auto_approve_for_mandatory(action_type, &body.plan)?;
     let plan_json = serde_json::to_value(&body.plan).map_err(AppError::internal)?;
@@ -287,22 +306,25 @@ async fn create_policy(
     .bind(name)
     .bind(body.is_active)
     .bind(action_type)
-    .bind(body.condition.as_deref().map(str::trim))
+    .bind(condition)
     .bind(&plan_json)
     .bind(ctx.user_id)
     .fetch_one(&mut *tx)
     .await
-    .map_err(|e| {
-        if attome_db::is_unique_violation(&e) {
-            AppError::Conflict("an active policy for this action_type already exists")
-        } else {
-            AppError::internal(e)
-        }
-    })?;
+    .map_err(one_active_policy)?;
     let view: ApprovalPolicyView = row.try_into()?;
     record_policy_version(&mut tx, id, ctx.user_id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(view)))
+}
+
+/// An action has one active policy at most: a second one is refused, new or switched on.
+fn one_active_policy(e: sqlx::Error) -> AppError {
+    if attome_db::is_unique_violation(&e) {
+        AppError::Conflict("policy_exists: an active policy for this action_type already exists")
+    } else {
+        AppError::internal(e)
+    }
 }
 
 /// Z10-T5: snapshots the policy's plan and condition as its current version,
@@ -363,6 +385,7 @@ async fn get_policy(
 struct UpdatePolicyBody {
     name: Option<String>,
     is_active: Option<bool>,
+    /// Left out or `null`, the condition stays; an empty one takes it away.
     condition: Option<String>,
     plan: Option<ApprovalPlan>,
     row_version: i64,
@@ -387,7 +410,7 @@ struct UpdatePolicyBody {
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
         (status = 404, description = "Policy not found", body = ErrorResponse),
-        (status = 409, description = "row_version is stale", body = ErrorResponse),
+        (status = 409, description = "row_version is stale, or an active policy for this action_type already exists (`policy_exists`)", body = ErrorResponse),
         (status = 422, description = "Request failed validation", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
@@ -403,6 +426,7 @@ async fn update_policy(
     {
         return Err(AppError::Validation("name must not be empty".to_string()));
     }
+    let condition = checked_condition(body.condition.as_deref())?;
     let plan_json = match &body.plan {
         Some(plan) => {
             validate_plan(plan)?;
@@ -456,11 +480,11 @@ async fn update_policy(
     .bind(body.name.as_deref().map(str::trim))
     .bind(body.is_active)
     .bind(body.condition.is_some())
-    .bind(body.condition.as_deref().map(str::trim))
+    .bind(condition)
     .bind(&plan_json)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(AppError::internal)?;
+    .map_err(one_active_policy)?;
 
     let row = match row {
         Some(row) => row,

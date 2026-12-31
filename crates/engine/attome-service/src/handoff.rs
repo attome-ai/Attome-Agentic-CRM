@@ -166,7 +166,7 @@ async fn lock_ticket(tx: &mut attome_db::Tx<'_>, ticket: Uuid) -> Result<(), App
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another hand-off of this ticket is in progress",
+            "busy_now: another hand-off of this ticket is in progress",
         ));
     }
     Ok(())

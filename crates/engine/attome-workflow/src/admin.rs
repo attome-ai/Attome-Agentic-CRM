@@ -333,7 +333,7 @@ async fn create_definition(
 
     if !locked {
         return Err(AppError::Conflict(
-            "another request is creating a workflow with this logicalname",
+            "busy_now: another request is creating a workflow with this logicalname",
         ));
     }
 
@@ -356,7 +356,7 @@ async fn create_definition(
     .await
     .map_err(|e| {
         if e.to_string().contains("unique") || e.to_string().contains("duplicate") {
-            AppError::Conflict("a workflow with this logicalname already exists")
+            AppError::Conflict("name_taken: a workflow with this logicalname already exists")
         } else {
             AppError::internal(e)
         }
@@ -674,7 +674,7 @@ async fn create_version(
 
     if !locked {
         return Err(AppError::Conflict(
-            "another request is creating a version for this workflow",
+            "busy_now: another request is creating a version for this workflow",
         ));
     }
 
@@ -999,7 +999,7 @@ pub async fn publish_draft(
             .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another request is publishing a version for this workflow",
+            "busy_now: another request is publishing a version for this workflow",
         ));
     }
 

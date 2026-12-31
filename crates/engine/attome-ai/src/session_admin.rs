@@ -37,15 +37,14 @@ struct SessionRow {
     surface: String,
     agent_definition_ref: Option<Uuid>,
     started_at: chrono::DateTime<chrono::Utc>,
-    ended_at: Option<chrono::DateTime<chrono::Utc>>,
-    paused_at: Option<chrono::DateTime<chrono::Utc>>,
-    revoked_at: Option<chrono::DateTime<chrono::Utc>>,
+    status: SessionStatus,
     tainted: bool,
     retrieval_mode: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum SessionStatus {
     Active,
     Paused,
@@ -53,20 +52,13 @@ pub enum SessionStatus {
     Ended,
 }
 
-fn status_of(row: &SessionRow) -> SessionStatus {
-    // Order matters: a session can accumulate more than one terminal-ish
-    // timestamp over its life (e.g. paused, then later revoked) — revoke is
-    // the most permanent state (TODO-039), so it wins over an earlier pause.
-    if row.revoked_at.is_some() {
-        SessionStatus::Revoked
-    } else if row.ended_at.is_some() {
-        SessionStatus::Ended
-    } else if row.paused_at.is_some() {
-        SessionStatus::Paused
-    } else {
-        SessionStatus::Active
-    }
-}
+/// A session's status, from the times it holds. The order matters: a session
+/// can be paused and later revoked, and a revoke is for good (TODO-039), so
+/// it wins over an earlier pause.
+const STATUS_SQL: &str = "CASE WHEN revoked_at IS NOT NULL THEN 'revoked' \
+     WHEN ended_at IS NOT NULL THEN 'ended' \
+     WHEN paused_at IS NOT NULL THEN 'paused' \
+     ELSE 'active' END";
 
 /// The provenance column (0480) as wire types. Provenance only, so an
 /// unreadable value reads as "none recorded" rather than failing the whole
@@ -119,9 +111,8 @@ pub struct SessionSummary {
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 struct SessionListQuery {
-    /// Filter to one status (`active` | `paused` | `revoked` | `ended`).
-    /// Unfiltered by default — a dashboard wants to see all of them.
-    status: Option<String>,
+    /// Only the sessions with this status; all of them without one.
+    status: Option<SessionStatus>,
     /// One-based: page 1 is the first page.
     #[param(minimum = 1)]
     page: Option<i64>,
@@ -153,23 +144,22 @@ async fn list_sessions(
 ) -> Result<Json<PaginatedResponse<SessionSummary>>, AppError> {
     let window = PageWindow::resolve(q.page, q.page_size, PageBase::One, DEFAULT_PAGE_SIZE);
 
-    // Status is filtered in Rust, not SQL: it is derived from three
-    // timestamp columns (see `status_of`), and expressing that derivation
-    // twice (once here, once in a WHERE clause) is exactly the kind of
-    // "two copies that can drift" guidelines §0/§13 warn against for a
-    // low-cardinality admin table that is never going to need it for scale.
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_session")
-        .fetch_one(&state.base.db)
-        .await
-        .map_err(AppError::internal)?;
+    let total: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM agent_session WHERE $1::text IS NULL OR {STATUS_SQL} = $1"
+    ))
+    .bind(q.status)
+    .fetch_one(&state.base.db)
+    .await
+    .map_err(AppError::internal)?;
 
-    let rows: Vec<SessionRow> = sqlx::query_as(
+    let rows: Vec<SessionRow> = sqlx::query_as(&format!(
         "SELECT id, owner_user_id, risk_ceiling, allowed_action_ids, capability_pack_refs, \
-                surface, agent_definition_ref, started_at, ended_at, paused_at, revoked_at, tainted, \
+                surface, agent_definition_ref, started_at, {STATUS_SQL} AS status, tainted, \
                 retrieval_mode \
-         FROM agent_session \
-         ORDER BY started_at DESC LIMIT $1 OFFSET $2",
-    )
+         FROM agent_session WHERE $1::text IS NULL OR {STATUS_SQL} = $1 \
+         ORDER BY started_at DESC, id DESC LIMIT $2 OFFSET $3"
+    ))
+    .bind(q.status)
     .bind(window.page_size)
     .bind(window.offset)
     .fetch_all(&state.base.db)
@@ -179,10 +169,9 @@ async fn list_sessions(
     let definitions: Vec<Uuid> = rows.iter().filter_map(|r| r.agent_definition_ref).collect();
     let configured = configured_retrieval_modes(&state.base.db, &definitions).await?;
 
-    let mut items: Vec<SessionSummary> = rows
+    let items: Vec<SessionSummary> = rows
         .into_iter()
         .map(|r| {
-            let status = status_of(&r);
             let agent_retrieval_mode = r
                 .agent_definition_ref
                 .and_then(|id| configured.get(&id).cloned());
@@ -195,17 +184,13 @@ async fn list_sessions(
                 surface: r.surface,
                 agent_definition_ref: r.agent_definition_ref,
                 started_at: r.started_at,
-                status,
+                status: r.status,
                 tainted: r.tainted,
                 retrieval_mode: r.retrieval_mode,
                 agent_retrieval_mode,
             }
         })
         .collect();
-
-    if let Some(wanted) = q.status.as_deref() {
-        items.retain(|s| format!("{:?}", s.status).to_lowercase() == wanted.to_lowercase());
-    }
 
     Ok(Json(PaginatedResponse::new(
         items,
@@ -564,47 +549,6 @@ pub(crate) fn openapi_fragment() -> utoipa::openapi::OpenApi {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn row(ended: bool, paused: bool, revoked: bool) -> SessionRow {
-        let now = chrono::Utc::now();
-        SessionRow {
-            id: Uuid::now_v7(),
-            owner_user_id: Uuid::now_v7(),
-            risk_ceiling: 0,
-            allowed_action_ids: None,
-            capability_pack_refs: None,
-            surface: "test".into(),
-            agent_definition_ref: None,
-            started_at: now,
-            ended_at: ended.then_some(now),
-            paused_at: paused.then_some(now),
-            revoked_at: revoked.then_some(now),
-            tainted: false,
-            retrieval_mode: "tool_invoked".into(),
-        }
-    }
-
-    #[test]
-    fn status_reads_active_when_no_terminal_or_pause_timestamp_is_set() {
-        assert_eq!(status_of(&row(false, false, false)), SessionStatus::Active);
-    }
-
-    #[test]
-    fn status_reads_paused_only_when_nothing_more_permanent_is_set() {
-        assert_eq!(status_of(&row(false, true, false)), SessionStatus::Paused);
-    }
-
-    /// Revoke wins over a pause a session happened to also carry — kill is
-    /// the most permanent state (TODO-039).
-    #[test]
-    fn revoked_wins_over_paused() {
-        assert_eq!(status_of(&row(false, true, true)), SessionStatus::Revoked);
-    }
-
-    #[test]
-    fn status_reads_ended_when_set_and_not_revoked() {
-        assert_eq!(status_of(&row(true, false, false)), SessionStatus::Ended);
-    }
 
     /// The configured mode reads the way a new session resolves it: absent,
     /// null or blank is the default, and a value a start would refuse is said

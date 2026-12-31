@@ -273,7 +273,7 @@ async fn create_page(
         .await
         .map_err(|e| {
             if is_unique_violation(&e) {
-                AppError::Conflict("a page with this url_path already exists")
+                AppError::Conflict("address_taken: a page with this url_path already exists")
             } else {
                 AppError::internal(e)
             }
@@ -397,7 +397,7 @@ async fn get_page_as_page(
     patch,
     path = "/api/v1/admin/content/pages/{id}",
     tag = "admin-content",
-    params(("id" = Uuid, Path, description = "The page")),
+    params(("id" = Uuid, Path, description = "The page"), ("If-Match" = String, Header, description = "The page's row_version, quoted")),
     request_body = UpdatePageBody,
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Configuration, attome_audit::AuditOperation::Update)])))),
     responses(
@@ -492,7 +492,7 @@ async fn update_page(
         .await
         .map_err(|e| {
             if is_unique_violation(&e) {
-                AppError::Conflict("a page with this url_path already exists")
+                AppError::Conflict("address_taken: a page with this url_path already exists")
             } else {
                 AppError::internal(e)
             }
@@ -653,7 +653,7 @@ async fn move_page(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "a hierarchy change is already in progress for the page tree",
+            "busy_now: a hierarchy change is already in progress for the page tree",
         ));
     }
 
@@ -898,7 +898,7 @@ async fn publish_page(
     put,
     path = "/api/v1/admin/content/pages/{id}/schedule",
     tag = "admin-content",
-    params(("id" = Uuid, Path, description = "The page")),
+    params(("id" = Uuid, Path, description = "The page"), ("If-Match" = String, Header, description = "The page's row_version, quoted")),
     request_body = SchedulePageBody,
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Configuration, attome_audit::AuditOperation::Update)])))),
     responses(
@@ -1138,7 +1138,7 @@ async fn set_related_pages(
     patch,
     path = "/api/v1/admin/content/pages/{id}/review-by",
     tag = "admin-content",
-    params(("id" = Uuid, Path, description = "The page")),
+    params(("id" = Uuid, Path, description = "The page"), ("If-Match" = String, Header, description = "The page's row_version, quoted")),
     request_body = ReviewByBody,
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Configuration, attome_audit::AuditOperation::Update)])))),
     responses(

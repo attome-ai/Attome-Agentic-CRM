@@ -86,7 +86,9 @@ pub async fn set_domain(
             .await
             .map_err(AppError::internal)?;
     if holder.is_some_and(|h| h != portal_id) {
-        return Err(AppError::Conflict("another web portal uses this domain"));
+        return Err(AppError::Conflict(
+            "address_taken: another web portal uses this domain",
+        ));
     }
     sqlx::query(
         "INSERT INTO webportal_domain (webportal_id, domain, created_by) VALUES ($1, $2, $3) \

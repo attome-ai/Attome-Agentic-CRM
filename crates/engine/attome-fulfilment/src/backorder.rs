@@ -122,7 +122,7 @@ pub async fn allocate_released(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "stock for this product and location is being allocated",
+            "busy_now: stock for this product and location is being allocated",
         ));
     }
     let rows: Vec<(Uuid, Option<f64>)> = sqlx::query_as(

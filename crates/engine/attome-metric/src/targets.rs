@@ -334,7 +334,7 @@ pub async fn spread_target(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "a spread for this metric and period is running",
+            "busy_now: a spread for this metric and period is running",
         ));
     }
 

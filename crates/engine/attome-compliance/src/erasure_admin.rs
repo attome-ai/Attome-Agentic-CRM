@@ -171,7 +171,7 @@ pub async fn do_erase_record(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another erasure request for this record is already in progress",
+            "busy_now: another erasure request for this record is already in progress",
         ));
     }
 

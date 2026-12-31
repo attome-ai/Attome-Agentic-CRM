@@ -875,7 +875,9 @@ pub async fn create_record_with_id_for(
     .await
     .map_err(AppError::internal)?;
     if taken {
-        return Err(AppError::Conflict("a record with this id already exists"));
+        return Err(AppError::Conflict(
+            "value_taken: a record with this id already exists",
+        ));
     }
     create_record_in_mode(
         state,
@@ -2010,7 +2012,9 @@ pub async fn hard_delete_record_for(
         .await?
         .is_some()
     {
-        return Err(AppError::Conflict("record is under an active legal hold"));
+        return Err(AppError::Conflict(
+            "legal_hold: record is under an active legal hold",
+        ));
     }
 
     let dependents = state.entities.load().dependents_of(entity_id);

@@ -125,7 +125,7 @@ async fn lock(tx: &mut attome_db::Tx<'_>, period: &str) -> Result<(), AppError> 
     if locked {
         Ok(())
     } else {
-        Err(AppError::Conflict("the month is being closed"))
+        Err(AppError::Conflict("busy_now: the month is being closed"))
     }
 }
 

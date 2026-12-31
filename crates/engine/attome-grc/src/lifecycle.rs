@@ -65,7 +65,7 @@ async fn lock_record(tx: &mut Transaction<'_, Postgres>, key: &str) -> Result<()
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another lifecycle transition for this record is already in progress",
+            "busy_now: another lifecycle transition for this record is already in progress",
         ));
     }
     Ok(())

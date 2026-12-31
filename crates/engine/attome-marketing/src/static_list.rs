@@ -127,7 +127,9 @@ async fn lock(tx: &mut attome_db::Tx<'_>, list: Uuid) -> Result<(), AppError> {
     if locked {
         Ok(())
     } else {
-        Err(AppError::Conflict("this list is being changed; try again"))
+        Err(AppError::Conflict(
+            "busy_now: this list is being changed; try again",
+        ))
     }
 }
 

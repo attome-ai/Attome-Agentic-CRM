@@ -58,7 +58,7 @@ async fn require_pointer_lock(tx: &mut Tx<'_>) -> Result<(), AppError> {
         Ok(())
     } else {
         Err(AppError::Conflict(
-            "a metadata version switch is already in progress",
+            "busy_now: a metadata version switch is already in progress",
         ))
     }
 }

@@ -1854,6 +1854,49 @@ async fn the_supervisor_shows_the_stored_mode_beside_the_configured_one() {
     assert_eq!(row["retrieval_mode"], "tool_invoked", "{row}");
 }
 
+/// The status filter picks the page: a paused session behind newer ones is
+/// still found, and the total counts what was asked for. Before, the newest
+/// page of all sessions was read first and thinned out afterwards.
+#[tokio::test]
+async fn the_status_filter_finds_a_session_behind_newer_ones() {
+    let fx = skip_if_no_db!(fixture().await);
+    let (_, paused) = fx.start("reversible").await;
+    let (_, revoked) = fx.start("reversible").await;
+    let (_, active) = fx.start("reversible").await;
+    for (session, times) in [
+        (paused, "paused_at = now()"),
+        // Paused before it was revoked: a revoke is for good and wins.
+        (revoked, "paused_at = now(), revoked_at = now()"),
+    ] {
+        sqlx::query(&format!(
+            "UPDATE agent_session SET started_at = now() - interval '1 hour', {times} WHERE id = $1"
+        ))
+        .bind(session)
+        .execute(fx.db())
+        .await
+        .expect("change the session");
+    }
+    let list = async |query: &str| -> Value {
+        let uri = format!("/api/v1/admin/agents/sessions?{query}");
+        let (code, body) = send(&fx.app, "GET", &uri, Some(&fx.owner_cookie), None).await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        body
+    };
+    let everything = list("page_size=1").await["total"].as_i64().unwrap();
+    for (status, session) in [("paused", paused), ("revoked", revoked), ("active", active)] {
+        let first = list(&format!("status={status}&page_size=1")).await;
+        assert_eq!(first["items"][0]["status"], status, "{first}");
+        assert!(first["total"].as_i64().unwrap() < everything, "{first}");
+        let page = list(&format!("status={status}&page_size=200")).await;
+        let items = page["items"].as_array().unwrap();
+        assert!(items.iter().all(|s| s["status"] == status), "{page}");
+        assert!(items.iter().any(|s| s["id"] == json!(session)), "{page}");
+    }
+    let uri = "/api/v1/admin/agents/sessions?status=asleep";
+    let (code, body) = send(&fx.app, "GET", uri, Some(&fx.owner_cookie), None).await;
+    assert!(code.is_client_error(), "{code} {body}");
+}
+
 // ---------------------------------------------------------------------------
 // C9 B1 — the widget session: a configured definition, clamped (D-558)
 // ---------------------------------------------------------------------------

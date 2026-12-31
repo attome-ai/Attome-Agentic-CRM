@@ -132,7 +132,7 @@ async fn create_space(
         .await
         .map_err(|e| {
             if is_unique_violation(&e) {
-                AppError::Conflict("a space with this name already exists")
+                AppError::Conflict("name_taken: a space with this name already exists")
             } else {
                 AppError::internal(e)
             }
@@ -200,7 +200,7 @@ async fn get_space(
     patch,
     path = "/api/v1/admin/content/spaces/{id}",
     tag = "admin-content",
-    params(("id" = Uuid, Path, description = "The space")),
+    params(("id" = Uuid, Path, description = "The space"), ("If-Match" = String, Header, description = "The space's row_version, quoted")),
     request_body = UpdateSpaceBody,
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Configuration, attome_audit::AuditOperation::Update)])))),
     responses(
@@ -306,9 +306,9 @@ async fn update_space(
                 .and_then(|d| d.constraint())
                 .is_some_and(|c| c == "content_space_domain_uq");
             if on_domain {
-                AppError::Conflict("another space is served on this domain")
+                AppError::Conflict("address_taken: another space is served on this domain")
             } else if is_unique_violation(&e) {
-                AppError::Conflict("a space with this name already exists")
+                AppError::Conflict("name_taken: a space with this name already exists")
             } else {
                 AppError::internal(e)
             }

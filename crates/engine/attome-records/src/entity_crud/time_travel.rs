@@ -568,7 +568,7 @@ pub(super) async fn get_time_travel(
     put,
     path = "/api/v1/admin/time-travel/{entity}",
     tag = "entity",
-    params(("entity" = String, Path, description = "The entity's logical name")),
+    params(("entity" = String, Path, description = "The entity's logical name"), ("If-Match" = String, Header, description = "The row_version the settings were read with, quoted; 0 the first time")),
     request_body = TimeTravelBody,
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Configuration, AuditOperation::Update)])))),
     responses(
@@ -672,7 +672,7 @@ pub(super) async fn put_time_travel(
     post,
     path = "/api/v1/{entity}/{id}/restore-version",
     tag = "entity",
-    params(("entity" = String, Path, description = "The entity's logical name"), ("id" = Uuid, Path, description = "The record")),
+    params(("entity" = String, Path, description = "The entity's logical name"), ("id" = Uuid, Path, description = "The record"), ("If-Match" = String, Header, description = "The record's row_version, quoted")),
     request_body = RestoreVersionBody,
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Entity, attome_audit::AuditOperation::Update)])))),
     responses(

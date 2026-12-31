@@ -410,42 +410,74 @@ pub fn schema_and_context_for_payload(
 
 /// Evaluates `condition` (an M45/attome-rules expression, `
 /// approval_policy.condition`) against `payload` — M45 Phase 3
-/// (REVIEW-2026-09-02 finding #8). `None` (no condition set) always
-/// permits, the same unconditional-match posture Phase 1/2 had for every
-/// policy. **Fails closed**: a condition that fails to compile or evaluate,
-/// or evaluates to anything other than a clean `Value::Bool`, is treated as
-/// satisfied (the stricter policy still applies, approval is still
-/// required) — a malformed or unresolvable condition must never be the
-/// reason a gated action skips its approval policy. Only a condition that
-/// compiles and evaluates cleanly to `Bool(false)` genuinely means "this
-/// policy does not apply to this payload".
+/// (REVIEW-2026-09-02 finding #8). No condition always permits, the same
+/// unconditional-match posture Phase 1/2 had for every policy. **Fails
+/// closed**: a condition that fails to compile or evaluate, or evaluates to
+/// anything other than a clean `Value::Bool`, is treated as satisfied (the
+/// stricter policy still applies, approval is still required) — a malformed
+/// or unresolvable condition must never be the reason a gated action skips
+/// its approval policy. Only a condition that compiles and evaluates cleanly
+/// to `Bool(false)` genuinely means "this policy does not apply to this
+/// payload".
+///
+/// An amount travels as text ("12500.00"), so that it keeps its cents: a
+/// condition such as `amount > 10000`, which cannot read it so, is worked
+/// out a second time with those texts read as the numbers they write.
 pub fn condition_permits(condition: Option<&str>, payload: &Value) -> bool {
-    let Some(expr) = condition else {
+    let Some(expr) = condition.map(str::trim).filter(|c| !c.is_empty()) else {
         return true;
     };
-    let (schema, ctx) = schema_and_context_for_payload(payload);
-    let compiled = match attome_rules::compile(expr, &schema) {
-        Ok(c) => c,
-        Err(e) => {
+    works_out(expr, payload)
+        .or_else(|error| works_out(expr, &amounts_as_numbers(payload)).map_err(|_| error))
+        .unwrap_or_else(|error| {
             tracing::warn!(
                 condition = expr,
-                error = %e,
-                "approval policy condition failed to compile; failing closed (approval still required)"
-            );
-            return true;
-        }
-    };
-    match compiled.eval(&ctx) {
-        Ok(attome_rules::Value::Bool(b)) => b,
-        other => {
-            tracing::warn!(
-                condition = expr,
-                result = ?other,
+                %error,
                 "approval policy condition did not evaluate to a plain bool; failing closed (approval still required)"
             );
             true
-        }
+        })
+}
+
+/// What `expr` says of `payload`, or why it says neither true nor false.
+fn works_out(expr: &str, payload: &Value) -> Result<bool, String> {
+    let (schema, ctx) = schema_and_context_for_payload(payload);
+    let compiled = attome_rules::compile(expr, &schema).map_err(|e| e.to_string())?;
+    match compiled.eval(&ctx) {
+        Ok(attome_rules::Value::Bool(answer)) => Ok(answer),
+        Ok(other) => Err(format!("it gives {other:?}")),
+        Err(e) => Err(e.to_string()),
     }
+}
+
+/// `payload` with every text that writes a plain decimal number read as that
+/// number.
+fn amounts_as_numbers(payload: &Value) -> Value {
+    let fields = payload.as_object().into_iter().flatten();
+    Value::Object(
+        fields
+            .map(|(name, value)| {
+                let number = value.as_str().and_then(plain_decimal);
+                let number = number.and_then(serde_json::Number::from_f64);
+                (
+                    name.clone(),
+                    number.map_or_else(|| value.clone(), Value::Number),
+                )
+            })
+            .collect(),
+    )
+}
+
+/// The number `text` writes: digits, at most one point between them, and a
+/// minus. No exponent and no grouping, so a code or a date is never one.
+fn plain_decimal(text: &str) -> Option<f64> {
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let plain = match unsigned.split_once('.') {
+        Some((whole, cents)) => digits(whole) && digits(cents),
+        None => digits(unsigned),
+    };
+    plain.then(|| text.parse().ok()).flatten()
 }
 
 /// The overall backstop TTL `gate`/the workflow approval node passes to
@@ -1375,6 +1407,39 @@ mod condition_permits_tests {
     fn a_false_condition_does_not_permit() {
         let payload = serde_json::json!({ "amount": 500.0 });
         assert!(!condition_permits(Some("amount > 10000"), &payload));
+    }
+
+    /// A write-off sends its amount as text; before, that condition could not
+    /// be worked out, so every amount asked for approval.
+    #[test]
+    fn an_amount_written_as_text_is_compared_as_a_number() {
+        let says = |amount: &str| {
+            condition_permits(
+                Some("amount > 10000 and kind == \"write_off\""),
+                &serde_json::json!({ "amount": amount, "kind": "write_off" }),
+            )
+        };
+        assert!(says("12500.00"));
+        assert!(!says("500.00"));
+        assert!(!says("-12500.00"));
+        // Not a plain number: nobody can say, so approval is still asked for.
+        for unclear in ["", "1e2", "1,250.00", "500 SAR", ".", "5.", "NaN"] {
+            assert!(says(unclear), "{unclear:?}");
+        }
+    }
+
+    /// A text that happens to be all digits stays a text where the condition
+    /// reads it as one.
+    #[test]
+    fn a_number_in_a_text_stays_a_text_when_the_condition_reads_it_so() {
+        let payload = serde_json::json!({ "branch": "0042" });
+        assert!(condition_permits(Some("branch == \"0042\""), &payload));
+        assert!(!condition_permits(Some("branch == \"0043\""), &payload));
+    }
+
+    #[test]
+    fn an_empty_condition_is_none() {
+        assert!(condition_permits(Some("  "), &serde_json::json!({})));
     }
 
     #[test]

@@ -1629,6 +1629,41 @@ fn update_role_access_level_endpoint_changes_enforcement_live() {
     })
 }
 
+/// A name another live team or position has is refused with a reason a person
+/// can act on, never with a masked 500.
+#[test]
+fn a_taken_team_or_position_name_is_a_conflict() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let db = system.state().base.db.clone();
+        let app = full_app(system);
+        let (_admin_id, admin_cookie) = seed_admin(&db).await;
+        let name = format!("taken-{}", Uuid::now_v7());
+        for path in [
+            "/api/v1/admin/security/teams",
+            "/api/v1/admin/security/positions",
+        ] {
+            for expected in [StatusCode::CREATED, StatusCode::CONFLICT] {
+                let request = Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header("cookie", &admin_cookie)
+                    .header("content-type", "application/json")
+                    .body(Body::from(format!(r#"{{"name":"{name}"}}"#)))
+                    .unwrap();
+                let answer = app.clone().oneshot(request).await.expect("create");
+                assert_eq!(answer.status(), expected, "{path}");
+                let answer = body_json(answer).await.to_string();
+                assert_eq!(
+                    answer.contains("name_taken"),
+                    expected == StatusCode::CONFLICT,
+                    "{path}: {answer}"
+                );
+            }
+        }
+    })
+}
+
 /// Team CRUD + membership + role-assignment, entirely through the admin API
 /// — create a team, add a member by email, assign a role to the whole team,
 /// prove a Team-tier member gains access via an entity-default share

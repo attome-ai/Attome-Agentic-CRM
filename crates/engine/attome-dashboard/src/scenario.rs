@@ -252,7 +252,7 @@ async fn evaluate_one_metric(
                 None,
                 None,
                 "not_computable",
-                "this metric is source_kind=formula but has no formula set",
+                "This metric is worked out by a formula, but none is set.",
                 evaluated_by,
             )
             .await;
@@ -274,7 +274,7 @@ async fn evaluate_one_metric(
                     Some(scenario_value),
                     Some(scenario_value - baseline),
                     "ok",
-                    "formula re-evaluated against this scenario's assumptions",
+                    "Worked out again with this scenario's assumptions.",
                     evaluated_by,
                 )
                 .await
@@ -314,29 +314,25 @@ async fn evaluate_one_metric(
                 baseline,
                 Some(0.0),
                 "baseline_only",
-                "query/manual metric — this scaffolding has no mechanism to vary it by scenario \
-                 assumptions yet (query-backed metrics are not overridable in v1, per the plan). \
-                 scenario_value echoes the latest computed snapshot for the metric's current \
-                 period unchanged; delta is 0 by construction, not a real what-if result.",
+                "Assumptions change only metrics worked out by a formula. This one keeps its latest \
+                 value for the current period.",
                 evaluated_by,
             )
             .await
         }
-        _ => {
-            insert_result(
-                &mut **tx,
-                scenario_id,
-                metric.id,
-                None,
-                None,
-                None,
-                "pending",
-                "no successful snapshot exists yet for this metric's current period — call \
-                 POST /api/v1/metrics/{id}/compute, then re-run evaluate.",
-                evaluated_by,
-            )
-            .await
-        }
+        _ => insert_result(
+            &mut **tx,
+            scenario_id,
+            metric.id,
+            None,
+            None,
+            None,
+            "pending",
+            "This metric has no value for the current period yet. Compute it, then evaluate the \
+                 scenario again.",
+            evaluated_by,
+        )
+        .await,
     }
 }
 
@@ -384,7 +380,7 @@ async fn lock_scenario_evaluate(
             .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another evaluate is already running for this scenario",
+            "busy_now: another evaluate is already running for this scenario",
         ));
     }
     Ok(())
@@ -690,9 +686,7 @@ pub async fn do_compare(
                     scenario_value: None,
                     delta: None,
                     status: "not_evaluated".to_string(),
-                    note: Some(format!(
-                        "POST /api/v1/scenarios/{scenario_id}/evaluate has not been run yet"
-                    )),
+                    note: Some("This scenario has not been evaluated yet.".to_owned()),
                 },
             };
             cells.push(cell);

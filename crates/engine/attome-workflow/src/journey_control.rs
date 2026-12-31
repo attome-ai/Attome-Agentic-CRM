@@ -72,7 +72,7 @@ pub async fn set_paused(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another pause or resume of this journey is in progress",
+            "busy_now: another pause or resume of this journey is in progress",
         ));
     }
     let definition: Option<Uuid> = sqlx::query_scalar(

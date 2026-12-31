@@ -165,7 +165,7 @@ pub async fn save_draft(
             .map_err(|error| {
                 if attome_db::is_unique_violation(&error) {
                     AppError::Conflict(
-                        "a metadata object of this kind with this name already exists",
+                        "name_taken: a metadata object of this kind with this name already exists",
                     )
                 } else {
                     AppError::internal(error)
@@ -322,7 +322,9 @@ pub async fn rename(tx: &mut Tx<'_>, kind: &str, id: Uuid, name: &str) -> Result
         .await
         .map_err(|error| {
             if attome_db::is_unique_violation(&error) {
-                AppError::Conflict("a metadata object of this kind with this name already exists")
+                AppError::Conflict(
+                    "name_taken: a metadata object of this kind with this name already exists",
+                )
             } else {
                 AppError::internal(error)
             }

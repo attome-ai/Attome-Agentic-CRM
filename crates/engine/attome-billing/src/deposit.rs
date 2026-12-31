@@ -221,7 +221,7 @@ pub(crate) async fn check_deposits(
             .map_err(AppError::internal)?;
         if !locked {
             return Err(AppError::Conflict(
-                "another invoice with this deposit is being issued; try again",
+                "busy_now: another invoice with this deposit is being issued; try again",
             ));
         }
         let used: bool = sqlx::query_scalar(

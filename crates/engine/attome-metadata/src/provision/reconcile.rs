@@ -545,7 +545,7 @@ pub async fn reconcile_entity_recorded(
                     .map_err(AppError::internal)?;
             if !locked {
                 return Err(AppError::Conflict(
-                    "entity provisioning already in progress",
+                    "busy_now: entity provisioning already in progress",
                 ));
             }
 
@@ -1763,7 +1763,7 @@ async fn write_attribute_row(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "attribute provisioning already in progress",
+            "busy_now: attribute provisioning already in progress",
         ));
     }
 

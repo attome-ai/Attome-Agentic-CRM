@@ -76,7 +76,7 @@ pub async fn rebuild(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "this golden record is being rebuilt; retry",
+            "busy_now: this golden record is being rebuilt; retry",
         ));
     }
 

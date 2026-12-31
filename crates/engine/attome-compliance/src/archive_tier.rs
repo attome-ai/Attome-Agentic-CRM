@@ -397,7 +397,7 @@ pub async fn restore(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another archive/restore operation for this record is already in progress",
+            "busy_now: another archive/restore operation for this record is already in progress",
         ));
     }
     if !attome_metadata::purge::restore_record(&mut tx, entity, &attrs, record_id, actor, &original)

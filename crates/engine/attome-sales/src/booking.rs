@@ -590,7 +590,7 @@ async fn claim(
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     if !lock(&mut tx, format!("attome-sales/booking-rr:{}", page.id)).await? {
         return Err(AppError::Conflict(
-            "another booking on this page is being made; try again",
+            "busy_now: another booking on this page is being made; try again",
         ));
     }
     let last: Option<Uuid> =
@@ -1231,7 +1231,7 @@ pub async fn reschedule(
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
     if !lock(&mut tx, format!("attome-sales/booking:{}", row.user_id)).await? {
         return Err(AppError::Conflict(
-            "another booking is being made; try again",
+            "busy_now: another booking is being made; try again",
         ));
     }
     if overlaps(&mut tx, row.user_id, start, end, Some(row.id)).await? {

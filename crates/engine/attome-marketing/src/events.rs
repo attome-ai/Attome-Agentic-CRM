@@ -64,7 +64,7 @@ async fn lock(tx: &mut attome_db::Tx<'_>, event: Uuid) -> Result<(), AppError> {
         Ok(())
     } else {
         Err(AppError::Conflict(
-            "this event's registrations are being changed; retry",
+            "busy_now: this event's registrations are being changed; retry",
         ))
     }
 }

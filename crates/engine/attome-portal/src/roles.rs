@@ -439,7 +439,7 @@ pub(crate) async fn lock(conn: &mut PgConnection, key: String) -> Result<(), App
         Ok(())
     } else {
         Err(AppError::Conflict(
-            "another request is changing this portal role; retry",
+            "busy_now: another request is changing this portal role; retry",
         ))
     }
 }
@@ -498,9 +498,21 @@ pub async fn create_role(
     .fetch_optional(&mut *conn)
     .await
     .map_err(AppError::internal)?;
-    let id = id.ok_or(AppError::Conflict(
-        "this portal already has a role with this name, or already has a visitor role",
-    ))?;
+    let Some(id) = id else {
+        let named: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM webportal_role WHERE webportal_id = $1 AND name = $2)",
+        )
+        .bind(portal_id)
+        .bind(name)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(AppError::internal)?;
+        return Err(AppError::Conflict(if named {
+            "name_taken: this portal already has a role with this name"
+        } else {
+            "visitor_role_exists: this portal already has a visitor role"
+        }));
+    };
     Ok(RoleDetail {
         id,
         webportal_id: portal_id,
@@ -1018,7 +1030,7 @@ pub async fn rename_role(
     .map_err(AppError::internal)?;
     if taken {
         return Err(AppError::Conflict(
-            "this portal already has a role with this name",
+            "name_taken: this portal already has a role with this name",
         ));
     }
     sqlx::query(

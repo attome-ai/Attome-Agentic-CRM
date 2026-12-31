@@ -200,7 +200,9 @@ async fn create_category(
     .fetch_optional(&mut *tx)
     .await
     .map_err(AppError::internal)?;
-    let created = created.ok_or(AppError::Conflict("a category of that name exists"))?;
+    let created = created.ok_or(AppError::Conflict(
+        "name_taken: a category of that name exists",
+    ))?;
     write_security_event(
         &mut tx,
         &attome_audit::audit_service(&state),
@@ -486,7 +488,9 @@ async fn decide_disposition(
         .await?
         .is_some()
     {
-        return Err(AppError::Conflict("the record is under a legal hold"));
+        return Err(AppError::Conflict(
+            "legal_hold: the record is under a legal hold",
+        ));
     }
     // Claimed before the purge: of two approvers at once, one disposes.
     let claimed = sqlx::query(

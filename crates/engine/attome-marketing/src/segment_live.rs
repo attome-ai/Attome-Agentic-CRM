@@ -300,7 +300,7 @@ async fn refresh_people(
         .await
         .map_err(AppError::internal)?;
     if !locked {
-        return Err(AppError::Conflict("this list is being refreshed"));
+        return Err(AppError::Conflict("busy_now: this list is being refreshed"));
     }
     let current: HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(
         "SELECT person_id FROM marketing_list_member WHERE list_id = $1 AND person_id = ANY($2)",

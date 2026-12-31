@@ -103,7 +103,7 @@ pub async fn redeem(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another change to these points is in progress",
+            "busy_now: another change to these points is in progress",
         ));
     }
     let current: i64 = sqlx::query_scalar(

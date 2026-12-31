@@ -122,7 +122,7 @@ pub async fn destroy_key(
         .is_some()
     {
         return Err(AppError::Conflict(
-            "record is under an active legal hold — erasure refused (P-data-protection-governance)",
+            "legal_hold: record is under an active legal hold — erasure refused",
         ));
     }
 

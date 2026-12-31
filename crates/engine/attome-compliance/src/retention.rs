@@ -507,8 +507,7 @@ async fn execute_partition_archive(
         );
         if decision == attome_core::TransferDecision::Blocked {
             return Err(AppError::Conflict(
-                "retention execute: archive destination region does not match the deployment's \
-                 declared data_region — refusing a cross-border transfer (P-data-protection-governance)",
+                "the archive is stored outside the region this data has to stay in",
             ));
         }
     }

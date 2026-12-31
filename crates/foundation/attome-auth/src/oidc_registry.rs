@@ -266,10 +266,7 @@ pub fn open_with(ring: &KeyRing) -> impl Fn(&ProviderRow) -> Result<Secret, AppE
 /// [`open_with`]. Refused when no ring is configured.
 pub fn seal_secret(ring: &KeyRing, id: Uuid, secret: &str) -> Result<String, AppError> {
     if ring.is_empty() {
-        return Err(AppError::Validation(
-            "oidc.client_secret_encryption_key is not configured, so a provider cannot be added on screen"
-                .into(),
-        ));
+        return Err(AppError::key_missing("oidc.client_secret_encryption_key"));
     }
     crate::envelope::encrypt_bound(
         CLIENT_SECRET_FIELD,

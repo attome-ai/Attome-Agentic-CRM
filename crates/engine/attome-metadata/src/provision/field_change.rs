@@ -203,7 +203,7 @@ pub async fn lock_provisioning_in_tx(tx: &mut Tx<'_>, row: &FieldRow) -> Result<
         Ok(())
     } else {
         Err(AppError::Conflict(
-            "attribute provisioning already in progress",
+            "busy_now: attribute provisioning already in progress",
         ))
     }
 }

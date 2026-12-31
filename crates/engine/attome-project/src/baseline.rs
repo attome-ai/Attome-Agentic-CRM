@@ -116,7 +116,7 @@ async fn lock_project_baseline(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another baseline capture is already in progress for this project",
+            "busy_now: another baseline capture is already in progress for this project",
         ));
     }
     Ok(())

@@ -490,7 +490,7 @@ pub async fn run(state: &EngineState, job: &BuildJob) -> Result<BuildResult, App
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "a schedule build for this group is running",
+            "busy_now: a schedule build for this group is running",
         ));
     }
     let existing: Option<Uuid> = sqlx::query_scalar(

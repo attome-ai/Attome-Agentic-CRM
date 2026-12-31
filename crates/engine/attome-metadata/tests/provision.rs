@@ -514,7 +514,7 @@ async fn index_sync_rejects_a_second_session_while_the_lock_is_held() {
         .expect_err("second session must not inspect or build without the lock");
     assert_eq!(
         err.to_string(),
-        "conflict: attribute index build already in progress"
+        "conflict: busy_now: attribute index build already in progress"
     );
     second.close().await.expect("close second session");
     first.close().await.expect("release first session lock");

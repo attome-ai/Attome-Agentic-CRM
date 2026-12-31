@@ -349,7 +349,7 @@ async fn lock(tx: &mut attome_db::Tx<'_>, subscription: Uuid) -> Result<(), AppE
         Ok(())
     } else {
         Err(AppError::Conflict(
-            "another change to this subscription is in progress",
+            "busy_now: another change to this subscription is in progress",
         ))
     }
 }

@@ -288,7 +288,7 @@ pub(super) struct UpdateRoleBody {
     patch,
     path = "/api/v1/admin/security/roles/{id}",
     tag = "admin-security",
-    params(("id" = Uuid, Path, description = "The role")),
+    params(("id" = Uuid, Path, description = "The role"), ("If-Match" = Option<String>, Header, description = "Optional: the role's row_version, quoted")),
     request_body = UpdateRoleBody,
     extensions(("x-audit" = json!(x_audit(&[(AuditCategory::Access, AuditOperation::Update)])))),
     responses(

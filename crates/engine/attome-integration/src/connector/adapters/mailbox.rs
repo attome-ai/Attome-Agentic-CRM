@@ -19,8 +19,7 @@ type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send 
 
 fn not_implemented(system: &IntegrationSystem) -> AppError {
     AppError::Validation(format!(
-        "'{}' connector adapter (kind = {}) is not implemented in M59 Phase 1 — \
-         only kind = 'rest' has a working adapter",
+        "'{}' cannot be reached: connections of kind '{}' are not implemented yet",
         system.name, system.kind
     ))
 }

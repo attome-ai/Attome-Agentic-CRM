@@ -1142,7 +1142,9 @@ pub async fn undo_merge(
     .await
     .map_err(AppError::internal)?;
     if !locked {
-        return Err(AppError::Conflict("this merge is being undone already"));
+        return Err(AppError::Conflict(
+            "busy_now: this merge is being undone already",
+        ));
     }
     let still_open: bool = sqlx::query_scalar(attome_db::tagged_sql!(
         "entity.merge",

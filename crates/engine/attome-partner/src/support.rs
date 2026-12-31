@@ -45,7 +45,7 @@ pub(crate) async fn lock(tx: &mut attome_db::Tx<'_>, key: String) -> Result<(), 
         Ok(())
     } else {
         Err(AppError::Conflict(
-            "another decision on this is in progress; retry",
+            "busy_now: another decision on this is in progress; retry",
         ))
     }
 }

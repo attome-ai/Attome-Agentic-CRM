@@ -492,7 +492,7 @@ pub async fn cancel_or_release(
         }
         ApprovalStatus::Approved | ApprovalStatus::Executing => {
             return Err(AppError::Conflict(
-                "the transition approval has been granted and is being carried out",
+                "busy_now: the transition approval has been granted and is being carried out",
             ));
         }
         ApprovalStatus::Executed => {

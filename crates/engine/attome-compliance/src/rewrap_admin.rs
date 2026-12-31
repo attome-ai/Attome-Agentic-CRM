@@ -73,7 +73,7 @@ pub async fn do_trigger_rewrap(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "a rewrap for this domain is already in progress",
+            "busy_now: a rewrap for this domain is already in progress",
         ));
     }
     // This transaction lock is an early conflict response for an already

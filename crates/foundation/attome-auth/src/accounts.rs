@@ -128,7 +128,9 @@ pub async fn register_in_tx(
     // D-113's own check-then-insert, which a plain SELECT inside a
     // READ COMMITTED transaction does not serialize on its own).
     if !crate::email_identity::try_lock_email(tx, &email).await? {
-        return Err(AppError::Conflict("email already registered"));
+        return Err(AppError::Conflict(
+            "account_exists: email already registered",
+        ));
     }
 
     let disabled: bool = sqlx::query_scalar(
@@ -139,7 +141,9 @@ pub async fn register_in_tx(
     .await
     .map_err(AppError::internal)?;
     if disabled {
-        return Err(AppError::Conflict("email already registered"));
+        return Err(AppError::Conflict(
+            "account_exists: email already registered",
+        ));
     }
 
     if let Some(token) = invitation_token {
@@ -160,7 +164,7 @@ pub async fn register_in_tx(
         sqlx::Error::Database(ref db)
             if db.constraint() == Some("user_account_email_active_unique") =>
         {
-            AppError::Conflict("email already registered")
+            AppError::Conflict("account_exists: email already registered")
         }
         other => AppError::internal(other),
     })?;

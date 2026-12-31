@@ -96,7 +96,7 @@ async fn lock_payment(tx: &mut attome_db::Tx<'_>, payment: Uuid) -> Result<(), A
         Ok(())
     } else {
         Err(AppError::Conflict(
-            "another refund of this payment is being recorded; try again",
+            "busy_now: another refund of this payment is being recorded; try again",
         ))
     }
 }

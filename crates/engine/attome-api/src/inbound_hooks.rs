@@ -454,7 +454,9 @@ async fn create_hook(
     .fetch_optional(&mut *tx)
     .await
     .map_err(AppError::internal)?
-    .ok_or(AppError::Conflict("an inbound hook of this name exists"))?;
+    .ok_or(AppError::Conflict(
+        "name_taken: an inbound hook of this name exists",
+    ))?;
     audit(
         &mut tx,
         &state,
@@ -542,7 +544,7 @@ async fn update_hook(
     .await
     .map_err(|e| match e {
         sqlx::Error::Database(db) if db.is_unique_violation() => {
-            AppError::Conflict("an inbound hook of this name exists")
+            AppError::Conflict("name_taken: an inbound hook of this name exists")
         }
         other => AppError::internal(other),
     })?;

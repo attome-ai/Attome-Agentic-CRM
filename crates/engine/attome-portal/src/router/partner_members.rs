@@ -223,7 +223,7 @@ async fn invite_member(
     .map_err(AppError::internal)?;
     if taken {
         return Err(AppError::Conflict(
-            "the contact already has an account on this portal",
+            "account_exists: the contact already has an account on this portal",
         ));
     }
     let role: Uuid =

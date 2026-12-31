@@ -445,7 +445,7 @@ pub async fn declare_business_key_recorded(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "entity provisioning already in progress",
+            "busy_now: entity provisioning already in progress",
         ));
     }
     // Compare-and-set on the values read above: a concurrent declaration
@@ -652,7 +652,7 @@ pub async fn sync_business_key_index_on_connection(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "business key index build already in progress",
+            "busy_now: business key index build already in progress",
         ));
     }
 
@@ -690,7 +690,7 @@ pub async fn sync_business_key_index_on_connection(
         .map_err(AppError::internal)?;
         if building {
             return Err(AppError::Conflict(
-                "business key index build already in progress",
+                "busy_now: business key index build already in progress",
             ));
         }
     }

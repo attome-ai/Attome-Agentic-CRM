@@ -225,7 +225,7 @@ pub(crate) async fn lock(conn: &mut PgConnection, key: String) -> Result<(), App
         Ok(())
     } else {
         Err(AppError::Conflict(
-            "another request is changing this web portal; retry",
+            "busy_now: another request is changing this web portal; retry",
         ))
     }
 }
@@ -376,9 +376,9 @@ fn credential_conflict(e: sqlx::Error) -> AppError {
     }
     let constraint = e.as_database_error().and_then(|d| d.constraint());
     if constraint == Some("webportal_credential_login_username_uq") {
-        AppError::Conflict("this web portal already has a user with this username")
+        AppError::Conflict("account_exists: this web portal already has a user with this username")
     } else {
-        AppError::Conflict("this web portal already has a user with this email")
+        AppError::Conflict("account_exists: this web portal already has a user with this email")
     }
 }
 
@@ -416,7 +416,9 @@ async fn ensure_keyword_free(
     .await
     .map_err(AppError::internal)?;
     if taken {
-        Err(AppError::Conflict("a web portal already uses this keyword"))
+        Err(AppError::Conflict(
+            "address_taken: a web portal already uses this keyword",
+        ))
     } else {
         Ok(())
     }

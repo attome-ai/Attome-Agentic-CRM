@@ -99,9 +99,7 @@ pub fn validate_fields(
     for f in fields {
         if f.comparator == Comparator::Embedding {
             return Err(AppError::Validation(format!(
-                "field '{}': comparator 'embedding' is schema-accepted but not implemented yet \
-                 — there is no per-field embedding source (attome-search's embeddings cover its own \
-                 title/body search corpus, not arbitrary attribute values); use 'exact', \
+                "field '{}': values cannot be compared by meaning ('embedding') yet; use 'exact', \
                  'normalized', 'trigram', 'phone', 'email', 'id', 'name' or 'phonetic'",
                 f.field
             )));

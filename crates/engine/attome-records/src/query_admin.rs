@@ -166,7 +166,7 @@ pub fn reconcile_step(
 /// 23505 message stays exactly as it was.
 pub fn map_unique_violation(error: sqlx::Error) -> AppError {
     if attome_db::is_unique_violation(&error) {
-        AppError::Conflict("an active object with this name already exists")
+        AppError::Conflict("name_taken: an active object with this name already exists")
     } else {
         attome_db::classify(error)
     }
@@ -1775,7 +1775,7 @@ async fn get_query(
     patch,
     path = "/api/v1/admin/queries/{id}",
     tag = "admin",
-    params(("id" = Uuid, Path, description = "The stored query")),
+    params(("id" = Uuid, Path, description = "The stored query"), ("If-Match" = Option<String>, Header, description = "Optional: the stored query's row_version, quoted")),
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Configuration, attome_audit::AuditOperation::Update)])))),
     responses(
         (status = 200, description = "Success"),
@@ -1864,7 +1864,7 @@ impl std::fmt::Debug for EditQuerySpecBody {
     path = "/api/v1/admin/queries/{id}/spec",
     tag = "admin",
     operation_id = "edit_query_spec",
-    params(("id" = Uuid, Path, description = "The stored query")),
+    params(("id" = Uuid, Path, description = "The stored query"), ("If-Match" = Option<String>, Header, description = "Optional: the stored query's row_version, quoted")),
     request_body = EditQuerySpecBody,
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Configuration, attome_audit::AuditOperation::Update)])))),
     responses(

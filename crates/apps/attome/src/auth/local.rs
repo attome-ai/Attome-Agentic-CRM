@@ -247,7 +247,9 @@ pub(super) async fn register(
     // that used to follow is gone with seat enforcement, D-778.)
     let normalized_email = attome_auth::email_identity::normalize_email(&body.email);
     if !attome_auth::email_identity::try_lock_email(&mut tx, &normalized_email).await? {
-        return Err(AppError::Conflict("email already registered"));
+        return Err(AppError::Conflict(
+            "account_exists: email already registered",
+        ));
     }
 
     let user_id = accounts::register_in_tx(

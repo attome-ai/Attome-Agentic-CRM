@@ -129,7 +129,7 @@ async fn create_template(
         .await
         .map_err(|e| {
             if is_unique_violation(&e) {
-                AppError::Conflict("a template with this name already exists")
+                AppError::Conflict("name_taken: a template with this name already exists")
             } else {
                 AppError::internal(e)
             }
@@ -194,7 +194,7 @@ async fn get_template(
     patch,
     path = "/api/v1/admin/content/templates/{id}",
     tag = "admin-content",
-    params(("id" = Uuid, Path, description = "The template")),
+    params(("id" = Uuid, Path, description = "The template"), ("If-Match" = String, Header, description = "The template's row_version, quoted")),
     request_body = UpdateTemplateBody,
     extensions(("x-audit" = json!(attome_audit::security::x_audit(&[(attome_audit::AuditCategory::Configuration, attome_audit::AuditOperation::Update)])))),
     responses(
@@ -256,7 +256,7 @@ async fn update_template(
         .await
         .map_err(|e| {
             if is_unique_violation(&e) {
-                AppError::Conflict("a template with this name already exists")
+                AppError::Conflict("name_taken: a template with this name already exists")
             } else {
                 AppError::internal(e)
             }

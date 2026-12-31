@@ -126,7 +126,7 @@ async fn lock_account(tx: &mut attome_db::Tx<'_>, account: Uuid) -> Result<(), A
         Ok(())
     } else {
         Err(AppError::Conflict(
-            "another payment for this account is being recorded; try again",
+            "busy_now: another payment for this account is being recorded; try again",
         ))
     }
 }

@@ -437,7 +437,7 @@ pub(crate) async fn create_entity_core(
     .map_err(AppError::internal)?;
     if exists {
         return Err(AppError::Conflict(
-            "an entity with this logicalname already exists",
+            "name_taken: an entity with this logicalname already exists",
         ));
     }
     // Y11-T10: a platform name or a reserved prefix stays the platform's.

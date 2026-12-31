@@ -256,7 +256,9 @@ pub async fn create_device(
     .map_err(AppError::internal)?
     .rows_affected();
     if inserted == 0 {
-        return Err(AppError::Conflict("a device with this name exists"));
+        return Err(AppError::Conflict(
+            "name_taken: a device with this name exists",
+        ));
     }
     write_security_event(
         &mut tx,

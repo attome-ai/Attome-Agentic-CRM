@@ -467,7 +467,7 @@ pub(crate) async fn set_ssp(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another SSP for this product is being written",
+            "busy_now: another SSP for this product is being written",
         ));
     }
     let version: i64 = sqlx::query_scalar(

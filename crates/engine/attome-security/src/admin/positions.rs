@@ -125,6 +125,7 @@ async fn position_exists(db: &attome_db::DbPool, position_id: Uuid) -> Result<bo
         (status = 201, description = "Success", body = PositionItem),
         (status = 401, description = "Missing or invalid credentials", body = ErrorResponse),
         (status = 403, description = "Caller lacks the required privilege", body = ErrorResponse),
+        (status = 409, description = "A position with this name exists", body = ErrorResponse),
         (status = 422, description = "Request failed validation", body = ErrorResponse),
     ),
     security(("session_cookie" = []), ("api_key" = [])),
@@ -169,7 +170,7 @@ pub(super) async fn create_position(
     .bind(body.parent_position_id)
     .execute(&mut *tx)
     .await
-    .map_err(AppError::internal)?;
+    .map_err(super::shared::map_unique_violation)?;
     tx.commit().await?;
 
     Ok((

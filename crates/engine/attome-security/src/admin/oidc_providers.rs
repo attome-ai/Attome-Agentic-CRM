@@ -153,12 +153,18 @@ pub struct CreateOidcProviderBody {
     pub enabled: Option<bool>,
 }
 
+/// A field a change can empty: absent leaves it as it is, `null` empties it.
+fn given<'de, D: serde::Deserializer<'de>>(body: D) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(body).map(Some)
+}
+
 /// A change to a provider; absent fields keep their value. A
 /// `client_secret` replaces the secret.
 #[derive(Debug, Default, Deserialize, ToSchema)]
 pub struct UpdateOidcProviderBody {
     #[serde(default)]
     pub display_name: Option<String>,
+    /// An empty one takes the Arabic name away.
     #[serde(default)]
     pub display_name_ar: Option<String>,
     #[serde(default)]
@@ -174,8 +180,10 @@ pub struct UpdateOidcProviderBody {
     pub claim_map: Option<Value>,
     #[serde(default)]
     pub link_mode: Option<String>,
-    #[serde(default)]
-    pub default_role_ref: Option<Uuid>,
+    /// `null` takes the role away.
+    #[serde(default, deserialize_with = "given")]
+    #[schema(value_type = Option<Uuid>)]
+    pub default_role_ref: Option<Option<Uuid>>,
     #[serde(default)]
     pub trusted_for_mfa: Option<bool>,
     #[serde(default)]
@@ -536,7 +544,12 @@ pub(super) async fn create_provider(
     .bind(id)
     .bind(&body.key)
     .bind(body.display_name.trim())
-    .bind(body.display_name_ar.as_deref().map(str::trim))
+    .bind(
+        body.display_name_ar
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty()),
+    )
     .bind(&body.preset)
     .bind(&body.issuer)
     .bind(body.client_id.trim())
@@ -552,7 +565,7 @@ pub(super) async fn create_provider(
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| match attome_db::classify(e) {
-        AppError::Conflict(_) => AppError::Conflict("a provider with this key exists"),
+        AppError::Conflict(_) => AppError::Conflict("name_taken: a provider with this key exists"),
         other => other,
     })?;
     tx.commit().await?;
@@ -625,7 +638,7 @@ pub(super) async fn update_provider(
     if let Some(mode) = &body.link_mode {
         check_link_mode(mode)?;
     }
-    check_default_role(&state.base.db, body.default_role_ref).await?;
+    check_default_role(&state.base.db, body.default_role_ref.flatten()).await?;
     let sealed = body
         .client_secret
         .as_deref()
@@ -658,7 +671,7 @@ pub(super) async fn update_provider(
     let row: Row = sqlx::query_as(&format!(
         "UPDATE oidc_provider SET \
              display_name = COALESCE($2, display_name), \
-             display_name_ar = COALESCE($3, display_name_ar), \
+             display_name_ar = CASE WHEN $3::text IS NULL THEN display_name_ar ELSE NULLIF($3, '') END, \
              issuer = COALESCE($4, issuer), \
              client_id = COALESCE($5, client_id), \
              client_secret_enc = COALESCE($6, client_secret_enc), \
@@ -667,7 +680,7 @@ pub(super) async fn update_provider(
              scopes = COALESCE($8, scopes), \
              claim_map = COALESCE($9, claim_map), \
              link_mode = COALESCE($10, link_mode), \
-             default_role_ref = COALESCE($11, default_role_ref), \
+             default_role_ref = CASE WHEN $15 THEN $11 ELSE default_role_ref END, \
              trusted_for_mfa = COALESCE($12, trusted_for_mfa), \
              tenant_allowlist = COALESCE($13, tenant_allowlist), \
              enabled = COALESCE($14, enabled), \
@@ -685,10 +698,11 @@ pub(super) async fn update_provider(
     .bind(&body.scopes)
     .bind(&body.claim_map)
     .bind(&body.link_mode)
-    .bind(body.default_role_ref)
+    .bind(body.default_role_ref.flatten())
     .bind(body.trusted_for_mfa)
     .bind(&body.tenant_allowlist)
     .bind(body.enabled)
+    .bind(body.default_role_ref.is_some())
     .fetch_one(&mut *tx)
     .await
     .map_err(AppError::internal)?;

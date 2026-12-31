@@ -515,7 +515,7 @@ async fn create_client(
 
     if !locked {
         return Err(AppError::Conflict(
-            "another request is creating a client with this client_id",
+            "busy_now: another request is creating a client with this client_id",
         ));
     }
 
@@ -554,7 +554,7 @@ async fn create_client(
     .await
     .map_err(|e| {
         if e.to_string().contains("unique") || e.to_string().contains("duplicate") {
-            AppError::Conflict("a client with this client_id already exists")
+            AppError::Conflict("name_taken: a client with this client_id already exists")
         } else {
             AppError::internal(e)
         }
@@ -1009,9 +1009,7 @@ async fn generate_key(
     // `Copy`, so the guard itself must not be held across an `.await`.
     let master_ring = state.base.secrets.load().s2s_key_encryption_key.clone();
     if master_ring.is_empty() {
-        return Err(AppError::internal(
-            "s2s.key_encryption_key has no active key configured",
-        ));
+        return Err(AppError::key_missing("s2s.key_encryption_key"));
     }
 
     // The slot must be free (checked below), so this is always a new key:

@@ -36,8 +36,8 @@ pub async fn store(
     plaintext: &str,
 ) -> Result<Uuid, AppError> {
     if ring.is_empty() {
-        return Err(AppError::internal(
-            "integration.credential_encryption_key has no active key configured",
+        return Err(AppError::key_missing(
+            "integration.credential_encryption_key",
         ));
     }
     // Q18-T2: the id is chosen first so the ciphertext can be bound to it.

@@ -440,7 +440,7 @@ async fn email_add_verify(
             // The link is spent either way.
             tx.commit().await.map_err(sqlx_err)?;
             Err(AppError::Conflict(
-                "this address is already used by another account",
+                "account_exists: this address is already used by another account",
             ))
         }
         EmailConfirm::Invalid => {

@@ -292,7 +292,7 @@ pub async fn share_for_review(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another review round of this contract is being opened",
+            "busy_now: another review round of this contract is being opened",
         ));
     }
     sqlx::query(

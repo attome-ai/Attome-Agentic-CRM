@@ -152,7 +152,7 @@ async fn set_credential(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another credential rotation for this provider is already in progress",
+            "busy_now: another credential rotation for this provider is already in progress",
         ));
     }
 

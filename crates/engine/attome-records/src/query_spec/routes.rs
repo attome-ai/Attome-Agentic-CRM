@@ -254,7 +254,7 @@ async fn enqueue_export(
     .map_err(AppError::internal)?;
     if running >= MAX_CONCURRENT_QUERY_EXPORTS {
         return Err(AppError::Conflict(
-            "too many exports already in progress for this account — wait for one to finish",
+            "exports_running: too many exports already in progress for this account — wait for one to finish",
         ));
     }
 

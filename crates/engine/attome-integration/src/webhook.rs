@@ -320,7 +320,7 @@ async fn handle_webhook(
     }
     if row.auth_type != "hmac" {
         return Err(AppError::Validation(format!(
-            "system auth_type {:?} does not support inbound webhooks in M59 Phase 1 (only \"hmac\")",
+            "a connection that signs in with {:?} cannot receive webhooks; \"hmac\" can",
             row.auth_type
         )));
     }

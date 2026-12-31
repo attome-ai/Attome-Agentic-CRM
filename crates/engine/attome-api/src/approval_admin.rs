@@ -2831,7 +2831,7 @@ async fn retry_execution(
             };
             if !claim.stale {
                 return Err(AppError::Conflict(
-                    "this request is being executed by another call; retry after its execution \
+                    "busy_now: this request is being executed by another call; retry after its execution \
                      claim lease has passed",
                 ));
             }

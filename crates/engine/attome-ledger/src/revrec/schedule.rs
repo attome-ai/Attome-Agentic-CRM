@@ -120,7 +120,7 @@ pub async fn build_schedule_for_invoice_line(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "this invoice line's schedule is being built",
+            "busy_now: this invoice line's schedule is being built",
         ));
     }
     let row: Option<LineRow> = sqlx::query_as(

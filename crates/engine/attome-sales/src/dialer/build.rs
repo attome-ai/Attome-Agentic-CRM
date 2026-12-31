@@ -251,7 +251,7 @@ pub async fn build_list(
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "this list is being filled by another request",
+            "busy_now: this list is being filled by another request",
         ));
     }
     let existing: Vec<(Option<String>, Option<String>)> = sqlx::query_as(

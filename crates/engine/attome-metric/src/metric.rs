@@ -1417,7 +1417,7 @@ pub async fn compute_and_record(
         "formula" => {
             let Some(formula) = metric.formula.clone() else {
                 return Err(AppError::Validation(
-                    "this metric is source_kind=formula but has no formula set".into(),
+                    "this metric is worked out by a formula, but none is set".into(),
                 ));
             };
             match evaluate_formula_metric(db, &formula, period_start, None).await {

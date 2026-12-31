@@ -219,7 +219,7 @@ pub async fn post_journal(
             .await
             .map_err(AppError::internal)?;
         if !locked {
-            return Err(AppError::Conflict("this source is being posted"));
+            return Err(AppError::Conflict("busy_now: this source is being posted"));
         }
         let earlier: Option<(Uuid, Option<Uuid>, Option<String>)> = sqlx::query_as(
             "SELECT id, period_ref, total::text FROM gl_entry \

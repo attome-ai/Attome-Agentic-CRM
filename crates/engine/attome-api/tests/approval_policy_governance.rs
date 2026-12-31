@@ -636,6 +636,43 @@ fn policy_crud_round_trips() {
             .unwrap();
         assert_eq!(resp.status(), StatusCode::CONFLICT);
 
+        // Switched on beside another active policy for its action: refused
+        // with the reason, not a masked 500.
+        let plan = serde_json::json!({ "steps": [{
+            "mode": "any",
+            "approvers": [format!("user:{admin_id}")],
+            "sla_minutes": 60,
+            "on_timeout": "escalate",
+        }] });
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "POST",
+                "/api/v1/admin/approval-policies".to_string(),
+                &admin_cookie,
+                serde_json::json!({
+                    "name": format!("policy-test-second-{admin_id}"),
+                    "action_type": "security.role_grant",
+                    "plan": plan,
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "PUT",
+                format!("/api/v1/admin/approval-policies/{policy_id}"),
+                &admin_cookie,
+                serde_json::json!({ "is_active": true, "row_version": 1 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        let body = body_json(resp).await.to_string();
+        assert!(body.contains("policy_exists"), "{body}");
+
         let resp = app
             .clone()
             .oneshot(plain_request(
@@ -657,6 +694,7 @@ fn policy_crud_round_trips() {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        cleanup_role_grant_policy(&db).await;
     })
 }
 
@@ -720,6 +758,48 @@ fn policy_update_writes_new_version() {
         .unwrap();
         assert_eq!(current, 2);
         assert_eq!(condition.as_deref(), Some("true"));
+
+        // A condition nobody can read is refused, on the policy and on a step.
+        let step = |skip_unless: &str| {
+            serde_json::json!({ "steps": [{
+                "mode": "any",
+                "approvers": [format!("user:{admin_id}")],
+                "on_timeout": "auto_reject",
+                "skip_unless": skip_unless,
+            }] })
+        };
+        for refused in [
+            serde_json::json!({ "condition": "amount >>> 1", "row_version": 2 }),
+            serde_json::json!({ "plan": step("amount >"), "row_version": 2 }),
+        ] {
+            let resp = app
+                .clone()
+                .oneshot(json_request(
+                    "PUT",
+                    format!("/api/v1/admin/approval-policies/{policy_id}"),
+                    &admin_cookie,
+                    refused.clone(),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        }
+        assert_eq!(versions(db.clone()).await, vec![1, 2]);
+
+        // An empty condition takes the old one away; before, it stayed.
+        let resp = app
+            .clone()
+            .oneshot(json_request(
+                "PUT",
+                format!("/api/v1/admin/approval-policies/{policy_id}"),
+                &admin_cookie,
+                serde_json::json!({ "condition": " ", "row_version": 2 }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(body_json(resp).await["condition"], Value::Null);
+        assert_eq!(versions(db.clone()).await, vec![1, 2, 3]);
         cleanup_role_grant_policy(&db).await;
     })
 }

@@ -233,7 +233,7 @@ pub fn validate_recipients(
             Ok((Vec::new(), recipient_user_ids.to_vec()))
         }
         other => Err(AppError::Validation(format!(
-            "unsupported channel: {other} (M52 Phase 1 supports email and internal only)"
+            "unsupported channel: {other}; use email or internal"
         ))),
     }
 }

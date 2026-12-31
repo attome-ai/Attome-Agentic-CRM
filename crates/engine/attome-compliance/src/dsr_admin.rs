@@ -1227,9 +1227,8 @@ pub async fn do_fulfill_erasure(
             batch_id: None,
             event_name: Some("dsr_erasure".to_string()),
             event_comment: Some(format!(
-                "record emptied and crypto-shredding key destroyed for \
-                 {entity_logicalname}/{record_id} via DSR request {id} \
-                 (D-107/P-data-protection-governance)"
+                "record emptied and its encryption key destroyed: {entity_logicalname}/{record_id}, \
+                 data request {id}"
             )),
             changed_fields: vec![],
             snapshot_json: None,
@@ -1392,9 +1391,8 @@ fn check_export_transfer(
         admin_override,
     ) {
         TransferDecision::Blocked => Err(AppError::Conflict(
-            "export destination region does not match the deployment's declared \
-             data_region for restricted data — set admin_override to proceed \
-             (P-data-protection-governance)",
+            "the files are stored outside the region this data has to stay in; \
+             set admin_override to go on",
         )),
         TransferDecision::AllowedWithOverride => {
             tracing::warn!(

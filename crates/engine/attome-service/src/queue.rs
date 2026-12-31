@@ -185,7 +185,7 @@ async fn lock_queue(tx: &mut Transaction<'_, Postgres>, queue_id: Uuid) -> Resul
         .map_err(AppError::internal)?;
     if !locked {
         return Err(AppError::Conflict(
-            "another claim/assign request for this queue is already in progress",
+            "busy_now: another claim/assign request for this queue is already in progress",
         ));
     }
     Ok(())

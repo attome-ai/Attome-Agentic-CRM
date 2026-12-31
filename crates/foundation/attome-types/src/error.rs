@@ -409,6 +409,16 @@ impl AppError {
         }
     }
 
+    /// Nothing can be kept secret here: the server was given no key for it. Names the configuration `setting` to fill in.
+    pub fn key_missing(setting: &str) -> Self {
+        Self::in_words(
+            format!(
+                "This server has no key to encrypt secrets with. Set {setting} in its configuration first."
+            ),
+            format!("لا يملك هذا الخادم مفتاحًا لتشفير الأسرار. اضبط {setting} في إعداداته أولًا."),
+        )
+    }
+
     /// The HTTP status and wire `code` this error answers with: what
     /// [`IntoResponse`] sends, for a caller that reports an error inside a
     /// larger body (a composite request's failed operation).

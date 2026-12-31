@@ -94,7 +94,7 @@ pub(super) async fn resolve_entity_ref_and_name(
 /// gives the generic CRUD path.
 pub(super) fn map_unique_violation(error: sqlx::Error) -> AppError {
     if attome_db::is_unique_violation(&error) {
-        AppError::Conflict("an active object with this name already exists")
+        AppError::Conflict("name_taken: an active object with this name already exists")
     } else {
         AppError::internal(error)
     }

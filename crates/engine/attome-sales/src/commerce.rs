@@ -573,7 +573,9 @@ pub async fn checkout(
     .await
     .map_err(AppError::internal)?;
     if claimed.rows_affected() != 1 {
-        return Err(AppError::Conflict("the cart is being checked out already"));
+        return Err(AppError::Conflict(
+            "busy_now: the cart is being checked out already",
+        ));
     }
     let head = json!({
         "name": format!("Portal order {}", now.format("%Y-%m-%d")),
