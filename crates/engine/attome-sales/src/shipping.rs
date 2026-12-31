@@ -19,6 +19,7 @@
 
 use std::str::FromStr;
 
+use attome_billing::tax::{minor_units, round};
 use attome_core::EngineState;
 use attome_types::AppError;
 use rust_decimal::Decimal;
@@ -114,17 +115,19 @@ pub fn rate_amount(rate: &Rate, weight: Decimal, total: Decimal, cod: bool) -> O
     Some(if cod { base + rate.cod_fee } else { base })
 }
 
-/// `total` with `rate`'s delivery and the VAT on both, as checkout adds them up; `None` when the rate
-/// does not ship this cart. Pure.
+/// `total` with `rate`'s delivery and the VAT on both, to the currency's `places` decimals, as
+/// checkout adds them up; `None` when the rate does not ship this cart. Pure.
 pub fn shipped_total(
     rate: &Rate,
     weight: Decimal,
     total: Decimal,
     cod: bool,
     vat_rate: Decimal,
+    places: u32,
 ) -> Option<ShippedTotal> {
-    let shipping = rate_amount(rate, weight, total, cod)?;
-    let (vat, sum) = crate::guest_checkout::totals(total, Decimal::ZERO, shipping, vat_rate);
+    let shipping = round(rate_amount(rate, weight, total, cod)?, places);
+    let (vat, sum) =
+        crate::guest_checkout::totals(total, Decimal::ZERO, shipping, vat_rate, places);
     Some(ShippedTotal {
         shipping: shipping.to_string(),
         vat: vat.to_string(),
@@ -188,17 +191,18 @@ pub async fn quote_shipping(
     total: Decimal,
 ) -> Result<Vec<ShippingOption>, AppError> {
     let vat = crate::guest_checkout::vat_rate(state);
+    let places = minor_units(&crate::commerce::currency(state));
     let mut options: Vec<(Decimal, ShippingOption)> = rates_for(state, to)
         .await?
         .into_iter()
         .filter_map(|rate| {
-            let amount = rate_amount(&rate, weight, total, false)?;
+            let amount = round(rate_amount(&rate, weight, total, false)?, places);
             Some((
                 amount,
                 ShippingOption {
                     rate_id: rate.id,
-                    paid_online: shipped_total(&rate, weight, total, false, vat)?,
-                    paid_on_delivery: shipped_total(&rate, weight, total, true, vat)?,
+                    paid_online: shipped_total(&rate, weight, total, false, vat, places)?,
+                    paid_on_delivery: shipped_total(&rate, weight, total, true, vat, places)?,
                     zone: rate.zone,
                     method: rate.method,
                     amount: amount.to_string(),
@@ -269,7 +273,7 @@ mod tests {
     fn an_order_is_added_up_as_checkout_does() {
         let mut r = rate("free_over");
         r.free_over = Some(d("200"));
-        let online = shipped_total(&r, d("0"), d("100"), false, d("0.15")).unwrap();
+        let online = shipped_total(&r, d("0"), d("100"), false, d("0.15"), 2).unwrap();
         assert_eq!(
             online,
             ShippedTotal {
@@ -278,12 +282,24 @@ mod tests {
                 total: "143.75".into(),
             }
         );
-        let cash = shipped_total(&r, d("0"), d("200"), true, d("0.15")).unwrap();
+        let cash = shipped_total(&r, d("0"), d("200"), true, d("0.15"), 2).unwrap();
         assert_eq!(
             (cash.shipping.as_str(), cash.total.as_str()),
             ("10", "241.50")
         );
-        assert!(shipped_total(&rate("carrier_live"), d("0"), d("1"), false, d("0")).is_none());
+        // A dinar has three decimals.
+        let mut dinar = rate("flat");
+        dinar.amount = d("1.2345");
+        let online = shipped_total(&dinar, d("0"), d("10"), false, d("0.15"), 3).unwrap();
+        assert_eq!(
+            (
+                online.shipping.as_str(),
+                online.vat.as_str(),
+                online.total.as_str()
+            ),
+            ("1.235", "1.685", "12.920")
+        );
+        assert!(shipped_total(&rate("carrier_live"), d("0"), d("1"), false, d("0"), 2).is_none());
     }
 
     #[test]

@@ -65,6 +65,10 @@ pub struct NumberOptions {
     pub min: Option<f64>,
     /// Inclusive upper bound. `None` means no upper bound.
     pub max: Option<f64>,
+    /// How many decimals a money amount keeps where its currency has fewer
+    /// (`attome_core::money::DECIMALS_OPTION`): the price of one piece.
+    /// `None` rounds it to what the currency has. Money fields only.
+    pub decimals: Option<u32>,
 }
 
 /// AG1-T7 — how a `Date` field is shown: `gregorian`, `hijri` or `both`.
@@ -780,6 +784,14 @@ pub fn validate_options(field_type: &FieldType, options: &Value) -> Result<(), A
             {
                 return Err(AppError::Validation(format!(
                     "number options min ({min}) must not exceed max ({max})"
+                )));
+            }
+            let most = attome_core::money::MOST_DECIMALS;
+            if let Some(decimals) = opts.decimals
+                && (*field_type != FieldType::Currency || decimals > most)
+            {
+                return Err(AppError::Validation(format!(
+                    "decimals: 0 to {most}, on a money field"
                 )));
             }
         }
@@ -1567,6 +1579,18 @@ mod tests {
     fn validate_options_accepts_well_formed_currency_bounds() {
         assert!(validate_options(&FieldType::Currency, &json!({ "min": 0 })).is_ok());
         assert!(validate_options(&FieldType::Currency, &json!({})).is_ok());
+    }
+
+    #[test]
+    fn validate_options_takes_decimals_on_a_money_field_only() {
+        assert!(validate_options(&FieldType::Currency, &json!({ "decimals": 6 })).is_ok());
+        for bad in [json!({ "decimals": 7 }), json!({ "decimals": -1 })] {
+            assert!(
+                validate_options(&FieldType::Currency, &bad).is_err(),
+                "{bad}"
+            );
+        }
+        assert!(validate_options(&FieldType::Number, &json!({ "decimals": 3 })).is_err());
     }
 
     #[test]

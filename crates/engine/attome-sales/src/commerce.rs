@@ -32,6 +32,7 @@ use std::str::FromStr;
 
 use attome_billing::tax::{minor_units, round};
 use attome_core::EngineState;
+use attome_core::money::piece_price;
 use attome_records::document_totals::follow;
 use attome_records::money::number_of;
 use attome_server::security::SecurityContext;
@@ -60,6 +61,22 @@ pub const LOW_STOCK_SETTING: &str = "commerce.low_stock";
 const MAX_PRODUCTS: i64 = 200;
 /// Lines a cart holds at most.
 pub const MAX_LINES: i64 = 100;
+
+/// What a buyer reads when something in the basket is not sold any more.
+pub(crate) fn off_sale() -> AppError {
+    AppError::in_words(
+        "Something in your basket is no longer on sale. Take it out first.",
+        "في سلتك منتج لم يعد معروضًا للبيع. أزله أولًا.",
+    )
+}
+
+/// What a buyer reads when a discount code takes nothing off this basket.
+pub(crate) fn no_discount() -> AppError {
+    AppError::in_words(
+        "This discount code does not work for what is in your basket.",
+        "لا يسري رمز الخصم هذا على ما في سلتك.",
+    )
+}
 
 pub(crate) fn setting(state: &EngineState, key: &str) -> serde_json::Value {
     attome_core::setting_registry()
@@ -148,9 +165,10 @@ pub fn stock_badge(free: Decimal, low: Decimal) -> StockBadge {
     }
 }
 
-/// The VAT on `price` at `rate` and the price with it, to the cent. Pure.
-pub fn with_vat(price: Decimal, rate: Decimal) -> (Decimal, Decimal) {
-    let vat = (price * rate).round_dp(2);
+/// The VAT on `price` at `rate`, to the currency's `places` decimals, and the
+/// price with it. Pure.
+pub fn with_vat(price: Decimal, rate: Decimal, places: u32) -> (Decimal, Decimal) {
+    let vat = round(price * rate, places);
     (vat, price + vat)
 }
 
@@ -285,7 +303,7 @@ pub async fn catalogue(
     let mut out = Vec::new();
     for (id, name, name_ar, sku) in products {
         if let Some(p) = price(state, Some(account), id, &currency, Decimal::ONE).await? {
-            let (vat, gross) = with_vat(p, rate);
+            let (vat, gross) = with_vat(p, rate, minor_units(&currency));
             let (variant_of, variant_label) = variants
                 .iter()
                 .find(|v| v.0 == id)
@@ -350,8 +368,8 @@ pub async fn cart(state: &EngineState, portal_user: Uuid, account: Uuid) -> Resu
             Some(_) => price(state, Some(account), product, &currency, qty).await?,
             None => None,
         };
-        // As the order will have them: a price is what the currency can pay.
-        let unit = unit.map(|u| round(u, places));
+        // As the order will have them.
+        let unit = unit.map(piece_price);
         let line = unit.map(|u| round(qty * u, places));
         match line {
             Some(l) => total += l,
@@ -376,7 +394,8 @@ pub async fn cart(state: &EngineState, portal_user: Uuid, account: Uuid) -> Resu
 }
 
 /// Sets `product`'s quantity in the portal user's open cart (0 removes it),
-/// opening the cart when there is none. Only a product on sale to `account`.
+/// opening the cart when there is none. Only a product on sale to `account`,
+/// and no more than [`MAX_LINES`] different ones.
 pub async fn set_line(
     state: &EngineState,
     portal_user: Uuid,
@@ -426,7 +445,7 @@ pub async fn set_line(
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(AppError::internal)?;
-        sqlx::query(
+        let written = sqlx::query(
             "INSERT INTO commerce_cart_line (cart_id, product_id, quantity) \
              SELECT $1, $2, $3::numeric \
               WHERE $4 < $5 OR EXISTS (SELECT 1 FROM commerce_cart_line \
@@ -441,6 +460,16 @@ pub async fn set_line(
         .execute(&mut *tx)
         .await
         .map_err(AppError::internal)?;
+        if written.rows_affected() == 0 {
+            return Err(AppError::in_words(
+                format!(
+                    "A basket holds up to {MAX_LINES} different products. Order what is in it first, or take something out."
+                ),
+                format!(
+                    "تتسع السلة إلى {MAX_LINES} منتج مختلف على الأكثر. اطلب ما فيها أولًا أو أزل منها شيئًا."
+                ),
+            ));
+        }
     }
     attome_db::tx::commit(tx).await?;
     cart(state, portal_user, account).await
@@ -531,12 +560,10 @@ pub async fn checkout(
     let coupon = coupon.map(str::trim).filter(|c| !c.is_empty());
     let priced = cart(state, portal_user, account).await?;
     let Some(cart_id) = priced.cart_id else {
-        return Err(AppError::Validation("the cart is empty".into()));
+        return Err(AppError::in_words("Your basket is empty.", "سلتك فارغة."));
     };
     if !priced.can_check_out {
-        return Err(AppError::Validation(
-            "a product in the cart is no longer on sale; remove it first".into(),
-        ));
+        return Err(off_sale());
     }
     let subtotal = dec(Some(priced.total.clone()));
     let priced_lines: Vec<crate::promotion::PricedLine> = priced
@@ -546,6 +573,7 @@ pub async fn checkout(
             product: line.product_id,
             quantity: dec(Some(line.quantity.clone())),
             unit_price: dec(line.unit_price.clone()),
+            amount: dec(line.line_total.clone()),
         })
         .collect();
     let now = Utc::now();
@@ -557,11 +585,11 @@ pub async fn checkout(
     });
     let offers = crate::promotion::applicable_promotions(state, &rule_view, now, coupon).await?;
     if coupon.is_some() && !offers.iter().any(|o| o.coupon) {
-        return Err(AppError::Validation(
-            "the coupon does not apply to this cart".into(),
-        ));
+        return Err(no_discount());
     }
-    let discounts = crate::promotion::price_offers(&offers, &priced_lines, Decimal::ZERO, now);
+    let places = attome_billing::tax::minor_units(&priced.currency);
+    let discounts =
+        crate::promotion::price_offers(&offers, &priced_lines, Decimal::ZERO, places, now);
     let discount_total: Decimal = discounts.iter().map(|d| d.amount).sum();
     // Claim the cart first, so two checkouts cannot both order it.
     let claimed = sqlx::query(
@@ -702,14 +730,16 @@ mod tests {
     }
 
     #[test]
-    fn vat_is_added_to_the_cent() {
-        let (vat, gross) = with_vat(
-            Decimal::from_str("99.99").unwrap_or_default(),
-            Decimal::from_str("0.15").unwrap_or_default(),
-        );
+    fn vat_is_added_in_the_decimals_of_the_currency() {
+        let number = |text: &str| Decimal::from_str(text).unwrap_or_default();
+        let (vat, gross) = with_vat(number("99.99"), number("0.15"), 2);
         assert_eq!(vat.to_string(), "15.00");
         assert_eq!(gross.to_string(), "114.99");
-        let (vat, gross) = with_vat(Decimal::from(100), Decimal::ZERO);
+        let (vat, gross) = with_vat(Decimal::from(100), Decimal::ZERO, 2);
         assert_eq!((vat, gross), (Decimal::ZERO, Decimal::from(100)));
+        // A Kuwaiti dinar has thousandths; a half goes up, as on the invoice.
+        let (vat, gross) = with_vat(number("1.5"), number("0.05"), minor_units("KWD"));
+        assert_eq!((vat, gross), (number("0.075"), number("1.575")));
+        assert_eq!(with_vat(number("2.5"), number("0.05"), 2).0, number("0.13"));
     }
 }

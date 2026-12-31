@@ -216,15 +216,25 @@ pub async fn do_issue(
 ) -> Result<IssueOutcome, AppError> {
     check_issuable(state, invoice_id).await?;
     let totals = crate::invoice::recompute_draft(state, ctx, invoice_id).await?;
+    // Emptying the bin takes a line before its invoice, the other way round
+    // from here. The database ends one of the two then, and this one goes again.
+    attome_db::tx::retry_conflicts("invoice_issue", attome_db::tx::RetryPolicy::SHORT, || {
+        issue_recomputed(state, ctx, invoice_id, &totals)
+    })
+    .await
+}
+
+/// [`do_issue`] in one transaction, once the draft's amounts are `totals`.
+async fn issue_recomputed(
+    state: &EngineState,
+    ctx: &SecurityContext,
+    invoice_id: Uuid,
+    totals: &crate::invoice::InvoiceTotals,
+) -> Result<IssueOutcome, AppError> {
     let today: NaiveDate = Utc::now().date_naive();
     let mut tx = attome_db::tx::begin(&state.base.db).await?;
-    // Saving a line takes the line, then its invoice. The same order here, so
-    // the two never wait for each other.
-    sqlx::query("SELECT id FROM invoice_line WHERE invoice_ref = $1 ORDER BY id FOR UPDATE")
-        .bind(invoice_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(AppError::internal)?;
+    // The invoice, then its lines: the order in which a line is saved, so the
+    // two never wait for each other.
     let row: Option<LockedRow> = sqlx::query_as(
         "SELECT status, kind, series_key, payment_terms_days::int, currency, \
                 fx_rate::text \
@@ -240,6 +250,11 @@ pub async fn do_issue(
     if status.as_deref().unwrap_or("draft") != "draft" {
         return Err(AppError::Conflict("only a draft invoice is issued"));
     }
+    sqlx::query("SELECT id FROM invoice_line WHERE invoice_ref = $1 ORDER BY id FOR UPDATE")
+        .bind(invoice_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
     // What is posted is what the lines add up to, now that none can change.
     let (lines, sum): (i64, Option<String>) = sqlx::query_as(
         "SELECT count(*), sum(line_total)::text FROM invoice_line \

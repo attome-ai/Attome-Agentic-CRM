@@ -172,6 +172,19 @@ pub trait RecordHook: Send + Sync + 'static {
     fn order(&self) -> i32 {
         0
     }
+    /// Does for `record` of `entity`, inside the transaction that wrote what
+    /// it depends on, what the hook would do a moment after the commit. For a
+    /// hook that keeps a record in step with others; the rest do nothing.
+    fn settle<'a, 't: 'a>(
+        &'a self,
+        _tx: &'a mut attome_db::Tx<'t>,
+        _state: &'a EngineState,
+        _entity: &'a str,
+        _record: Uuid,
+        _actor: Option<Uuid>,
+    ) -> BatchFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
     fn run<'a>(&'a self, state: &'a EngineState, event: HookEvent<'a>) -> HookFuture<'a>;
     /// Y10-T4: an after-commit hook's call for a batch of committed writes
     /// of one entity (up to [`BATCH_SIZE`]). By default, [`Self::run`] for

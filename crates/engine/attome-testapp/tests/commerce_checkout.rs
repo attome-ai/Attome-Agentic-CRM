@@ -167,6 +167,47 @@ fn only_products_on_sale_reach_the_cart() {
 }
 
 // feature: F7
+// regression: the 101st product was left out of the basket without a word.
+#[test]
+fn a_full_basket_says_so() {
+    attome_testkit::run_shared(async {
+        let Some(app) = TestApp::start().await else {
+            return;
+        };
+        install(&app).await;
+        set(&app, "commerce.enabled", json!(true)).await;
+        let (account, held, _) = shop(&app).await;
+        let (_, another, _) = shop(&app).await;
+        let shopper = Uuid::now_v7();
+        let basket = set_line(&app.state, shopper, account, held, Decimal::ONE)
+            .await
+            .unwrap()
+            .cart_id;
+        sqlx::query(
+            "INSERT INTO commerce_cart_line (cart_id, product_id, quantity) \
+             SELECT $1, gen_random_uuid(), 1 FROM generate_series(2, $2)",
+        )
+        .bind(basket)
+        .bind(attome_sales::commerce::MAX_LINES)
+        .execute(app.db())
+        .await
+        .unwrap();
+
+        let refused = set_line(&app.state, shopper, account, another, Decimal::ONE).await;
+        assert!(
+            matches!(refused, Err(AppError::Translated { .. })),
+            "{refused:?}"
+        );
+        // What it holds already can still change.
+        let changed = set_line(&app.state, shopper, account, held, Decimal::from(4))
+            .await
+            .unwrap();
+        let line = changed.lines.iter().find(|l| l.product_id == held);
+        assert_eq!(line.map(|l| l.quantity.as_str()), Some("4"));
+    });
+}
+
+// feature: F7
 #[test]
 fn checkout_makes_a_draft_order_and_asks_approval_above_the_limit() {
     attome_testkit::run_shared(async {
@@ -241,7 +282,10 @@ fn checkout_makes_a_draft_order_and_asks_approval_above_the_limit() {
             None,
         )
         .await;
-        assert!(matches!(again, Err(AppError::Validation(_))), "{again:?}");
+        assert!(
+            matches!(again, Err(AppError::Translated { .. })),
+            "{again:?}"
+        );
         assert!(
             cart(&app.state, portal_user, account)
                 .await

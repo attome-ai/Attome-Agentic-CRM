@@ -13,14 +13,16 @@
 //!   debit notes.
 //!
 //! Left alone: an invoice mirrored from another system (`external_mirror`)
-//! and what an import loads, which have the amounts they had there.
+//! and what an import loads, which have the amounts they had there; an invoice
+//! without lines, whose amount was typed in; and every invoice where the
+//! finance pack is installed without this one ([`is_installed`]).
 
 use attome_core::EngineState;
 use attome_core::record_check::{
     RecordCheck, RecordCheckFuture, RecordDelete, RecordDeleteFuture, RecordSave, is_history,
 };
 use attome_records::document_totals::{
-    FollowFuture, LinedDocument, Totals, TotalsFuture, differing,
+    FollowFuture, LinedDocument, Totals, TotalsFuture, differing, follow,
 };
 use attome_records::money::{decimal_of, fill_amount, number_of};
 use attome_server::security::SecurityContext;
@@ -56,6 +58,12 @@ const FIXED_ONCE_ISSUED: [&str; 14] = [
     // A deleted line coming back.
     "is_active",
 ];
+
+/// Whether invoices have lines here. The finance pack keeps invoices on its
+/// own, without the columns this module reads.
+fn is_installed(state: &EngineState) -> bool {
+    state.entities.load().get("invoice_line").is_some()
+}
 
 fn stored(text: Option<String>) -> Decimal {
     text.and_then(|t| Decimal::from_str(t.trim()).ok())
@@ -333,11 +341,11 @@ impl RecordCheck for IssuedStays {
     fn check_delete<'a>(
         &'a self,
         conn: &'a mut PgConnection,
-        _state: &'a EngineState,
+        state: &'a EngineState,
         delete: RecordDelete<'a>,
     ) -> RecordDeleteFuture<'a> {
         Box::pin(async move {
-            if delete.undoes_load {
+            if delete.undoes_load || !is_installed(state) {
                 return Ok(());
             }
             match head(conn, delete.record_id).await? {
@@ -355,6 +363,24 @@ impl RecordCheck for IssuedStays {
 /// An invoice and its lines, for the shared totals hook.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Invoice;
+
+/// Whether the lines of an invoice decide what it comes to: it has some, and
+/// it is not another system's.
+async fn follows_its_lines(state: &EngineState, invoice: Uuid) -> Result<bool, AppError> {
+    if !is_installed(state) {
+        return Ok(false);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM invoice i JOIN invoice_line l ON l.invoice_ref = i.id \
+                         WHERE i.id = $1 AND i.source IS DISTINCT FROM $2 \
+                           AND (l.is_active IS NULL OR l.is_active = true))",
+    )
+    .bind(invoice)
+    .bind(MIRRORED)
+    .fetch_one(&state.base.db)
+    .await
+    .map_err(AppError::internal)
+}
 
 /// The version, the source and the stored [`totals_of`] fields.
 type TotalsRow = (
@@ -407,10 +433,13 @@ impl LinedDocument for Invoice {
     fn totals<'a>(
         &'a self,
         conn: &'a mut PgConnection,
-        _state: &'a EngineState,
+        state: &'a EngineState,
         id: Uuid,
     ) -> TotalsFuture<'a> {
         Box::pin(async move {
+            if !is_installed(state) {
+                return Ok(None);
+            }
             let row: Option<TotalsRow> = sqlx::query_as(
                 "SELECT row_version, source, discount_total::text, net_total::text, \
                         vat_total::text, grand_total::text, open_total::text, amount::text \
@@ -469,15 +498,21 @@ impl LinedDocument for Invoice {
         actor: Option<Uuid>,
     ) -> FollowFuture<'a> {
         Box::pin(async move {
+            if !follows_its_lines(state, id).await? {
+                return Ok(());
+            }
             let system =
                 SecurityContext::system_synthetic(actor.unwrap_or(Uuid::nil()), "document totals");
             match crate::invoice::recompute_draft(state, &system, id).await {
-                // Issued, deleted or without a VAT rate meanwhile: issuing is
-                // what insists on a rate, and it says so to a person.
+                // Issued or deleted meanwhile.
                 Ok(_)
                 | Err(AppError::Conflict(_) | AppError::NotFound | AppError::Validation(_)) => {
                     Ok(())
                 }
+                // No VAT rate for the new day. Issuing is what insists on one,
+                // and it says so to a person; until then the invoice comes to
+                // what its lines say.
+                Err(AppError::Translated { .. }) => follow(state, self, id, actor).await.map(drop),
                 Err(error) => Err(error),
             }
         })

@@ -31,7 +31,8 @@ split amounts are recalculated.
   never from the caller.
 - `GET /api/v1/sales/price-lists/{id}/products?q=&sku=&product=&on=` is the product picker: the products
   a line may use on a date, with their list price and quantity breaks, filtered by the caller's product
-  record rules. `q` is a part of the name or the SKU, `sku` a whole SKU, and `product` asks for one.
+  record rules. `q` is a part of the name or the SKU, `sku` a whole SKU, and `product` asks for up to 200
+  products by their ids, separated by commas.
 - `PUT /api/v1/sales/opportunities/{id}/lines` writes all lines at once, in the order they are sent, with
   the deal's price list (`price_list_ref`; without it the deal keeps its own) and the discount on the whole
   deal (`deal_discount_percent`): a line without an `id` is new, one that is not sent is removed, and what

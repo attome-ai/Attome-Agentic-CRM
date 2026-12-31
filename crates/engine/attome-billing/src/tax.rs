@@ -6,13 +6,15 @@
 //! category on the invoice date; a cross-border sale to a VAT-registered
 //! business is reverse charge at 0; zero-rated, exempt and out-of-scope lines
 //! carry 0 and their reason. Each line rounds once, half away from zero, to
-//! the currency's minor units (3 for KWD, BHD, OMR and JOD, else 2), and the
-//! invoice totals are sums of rounded lines, so a printed invoice adds up.
+//! the currency's minor units ([`minor_units`]), and the invoice totals are
+//! sums of rounded lines, so a printed invoice adds up. A unit price may be
+//! finer than the currency ([`piece_price`]).
 
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use attome_core::money::{MOST_DECIMALS, piece_price};
 use chrono::NaiveDate;
 use rust_decimal::{Decimal, RoundingStrategy};
 
@@ -130,11 +132,11 @@ pub fn determine(ctx: &TaxContext, rates: &[TaxRateRow]) -> Result<TaxDecision, 
     })
 }
 
-/// The minor units of an ISO 4217 currency.
+/// The minor units of an ISO 4217 currency, as the `currency` table has them.
 pub fn minor_units(currency: &str) -> u32 {
     match currency.to_ascii_uppercase().as_str() {
         "KWD" | "BHD" | "OMR" | "JOD" | "IQD" | "LYD" | "TND" => 3,
-        "JPY" | "KRW" => 0,
+        "JPY" | "KRW" | "VND" | "CLP" | "ISK" | "UGX" => 0,
         _ => 2,
     }
 }
@@ -153,7 +155,10 @@ pub fn round(value: Decimal, minor_units: u32) -> Decimal {
 }
 
 /// A price and a discount that come to exactly `net` for `quantity`: the
-/// given price when it is high enough, else the next one that is. Pure.
+/// given price when it is high enough, and what is over comes off as the
+/// discount. Else the price with the fewest decimals that comes to it (three
+/// for 100 are 33.333 each); for a quantity so large that none does, the next
+/// price up, less the rest. Pure.
 pub fn priced_to(
     quantity: Decimal,
     unit_price: Decimal,
@@ -161,13 +166,19 @@ pub fn priced_to(
     minor_units: u32,
 ) -> (Decimal, Decimal) {
     let gross = |price: Decimal| round(quantity * price, minor_units);
-    let price = round(unit_price, minor_units);
-    if quantity.is_zero() || gross(price) >= net {
-        return (price, (gross(price) - net).max(Decimal::ZERO));
+    let given = piece_price(unit_price);
+    if quantity.is_zero() || gross(given) >= net {
+        return (given, (gross(given) - net).max(Decimal::ZERO));
     }
-    let price =
-        (net / quantity).round_dp_with_strategy(minor_units, RoundingStrategy::AwayFromZero);
-    (price, gross(price) - net)
+    let each = net / quantity;
+    if let Some(price) = (minor_units..=MOST_DECIMALS)
+        .map(|places| round(each, places))
+        .find(|price| gross(*price) == net)
+    {
+        return (price, Decimal::ZERO);
+    }
+    let next = each.round_dp_with_strategy(MOST_DECIMALS, RoundingStrategy::AwayFromZero);
+    (next, gross(next) - net)
 }
 
 /// Net, VAT and total of a line, each rounded once.
@@ -316,10 +327,23 @@ mod tests {
             priced_to(dec("3"), dec("40"), dec("90"), 2),
             (dec("40"), dec("30"))
         );
-        // 33.33 three times is a cent short of 100: the next price up, less two.
+        // 33.33 three times is a cent short of 100.
+        for given in ["33.33", "33.333"] {
+            assert_eq!(
+                priced_to(dec("3"), dec(given), dec("100"), 2),
+                (dec("33.333"), dec("0"))
+            );
+        }
+        // regression: a price finer than the currency was rounded before it
+        // was multiplied, so 100,000 at 0.045 came to 5,000.
         assert_eq!(
-            priced_to(dec("3"), dec("33.333"), dec("100"), 2),
-            (dec("33.34"), dec("0.02"))
+            priced_to(dec("100000"), dec("0.045"), dec("4500"), 2),
+            (dec("0.045"), dec("0"))
+        );
+        // Six decimals are not enough here, so the rest comes off.
+        assert_eq!(
+            priced_to(dec("1440000"), dec("0.694444"), dec("1000000"), 2),
+            (dec("0.694445"), dec("0.80"))
         );
         assert_eq!(
             priced_to(dec("0"), dec("5"), dec("0"), 2),
@@ -367,6 +391,7 @@ mod tests {
         assert_eq!(l.net, dec("4.001"));
         assert_eq!(l.vat, dec("0.200"));
         assert_eq!(minor_units("sar"), 2);
+        assert_eq!(minor_units("VND"), 0);
     }
 
     #[test]

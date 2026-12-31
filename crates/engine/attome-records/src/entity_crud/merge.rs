@@ -105,22 +105,26 @@ impl MergeResponse {
     }
 }
 
-// â”€â”€ POST /api/v1/{entity}/{id}/merge â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── POST /api/v1/{entity}/{id}/merge ──────────────────────────────────────────
 
 /// Merge a duplicate into a record
 ///
-/// F028 â€” merges `duplicate_id`'s record into the canonical record at `id`:
+/// F028 — merges `duplicate_id`'s record into the canonical record at `id`:
 /// unions data (the canonical record's own value always wins on conflict; a
 /// null/absent canonical field is filled from the duplicate's value),
 /// redirects every other entity's lookup field that pointed at the
-/// duplicate to the canonical id instead (reusing `dependents_of` â€” the
+/// duplicate to the canonical id instead (reusing `dependents_of` — the
 /// same "who points at this entity" registry lookup `on_target_delete`,
 /// P-data-lifecycle, already built), then soft-deletes the duplicate.
 /// Redirect touches dependent rows regardless of their own `is_active`
 /// (F026 restore can bring a dependent back later; it must not wake up
-/// still pointing at a retired id). All three steps commit atomically â€”
+/// still pointing at a retired id). All three steps commit atomically —
 /// a partially-redirected merge would be worse than the duplicate data it's
 /// meant to fix.
+///
+/// The lines of a quote, an order or an invoice move only between two drafts
+/// in the same currency; the record that stays adds up its amounts again.
+/// Anything else is refused (422).
 #[utoipa::path(
     post,
     path = "/api/v1/{entity}/{id}/merge",
@@ -293,13 +297,13 @@ pub async fn do_merge_core_with_version(
     let table = quote_ident(&entity_name);
     let dependents = state.entities.load().dependents_of(entity_id);
     // D-133 follow-up: merge redirects dependent records across other
-    // entities the caller may hold no privilege on at all â€” Action access
+    // entities the caller may hold no privilege on at all — Action access
     // on the two merged records themselves says nothing about that. Fail
     // closed on the whole merge before any redirect runs, rather than
     // partially applying it.
     //
     // P-field-write-security (D-141): the redirect below is itself a write
-    // to `dep_field` on every dependent row â€” if that field is `is_sensitive`,
+    // to `dep_field` on every dependent row — if that field is `is_sensitive`,
     // entity-level `update` privilege is necessary but not sufficient, same
     // reasoning `validate_field_write_grants` applies to an ordinary
     // create/update payload. Checked here, alongside the entity-level check
@@ -403,27 +407,29 @@ pub async fn do_merge_core_with_version(
     }
 
     // Explicit projection, not `SELECT *`/`RETURNING *` (external review,
-    // 2026-07-21) â€” always the full column set (`include_sensitive = true`):
+    // 2026-07-21) — always the full column set (`include_sensitive = true`):
     // the union-fill logic below reads every attribute off both rows
     // regardless of the caller's own field visibility, same reason
     // create/update always fetch everything for their audit diff.
     let merge_cols = attome_core::select_columns(&attrs, true);
-    let canonical_row: Option<Value> = sqlx::query_scalar(&attome_db::tag_dynamic("entity.merge", &format!(
-        "SELECT row_to_json(t) FROM (SELECT {merge_cols} FROM {table} WHERE id = $1 AND is_active = true) t"
-    )))
-    .bind(canonical_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(AppError::internal)?;
+    let read_live = attome_db::tag_dynamic(
+        "entity.merge",
+        &format!(
+            "SELECT row_to_json(t) FROM (SELECT {merge_cols} FROM {table} WHERE id = $1 AND is_active = true) t"
+        ),
+    );
+    let canonical_row: Option<Value> = sqlx::query_scalar(&read_live)
+        .bind(canonical_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
     let canonical_row = canonical_row.ok_or(AppError::NotFound)?;
 
-    let duplicate_row: Option<Value> = sqlx::query_scalar(&attome_db::tag_dynamic("entity.merge", &format!(
-        "SELECT row_to_json(t) FROM (SELECT {merge_cols} FROM {table} WHERE id = $1 AND is_active = true) t"
-    )))
-    .bind(duplicate_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(AppError::internal)?;
+    let duplicate_row: Option<Value> = sqlx::query_scalar(&read_live)
+        .bind(duplicate_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::internal)?;
     let duplicate_row = duplicate_row.ok_or_else(|| {
         AppError::Validation("duplicate_id does not exist or is already inactive".into())
     })?;
@@ -518,19 +524,19 @@ pub async fn do_merge_core_with_version(
     }
 
     // Redirect every dependent lookup field from the duplicate to the
-    // canonical id â€” no `is_active` filter, deliberately (see doc comment).
+    // canonical id — no `is_active` filter, deliberately (see doc comment).
     //
     // D-133 follow-up / merge-dependent-authz: the entity-level `ctx.require`
     // check above is necessary but not sufficient under a narrowed
-    // access_level â€” a caller can hold coarse "update" privilege on
+    // access_level — a caller can hold coarse "update" privilege on
     // `dep_entity` in general while specific rows fall outside their
     // record-level (RLS) scope. RLS-filtering the redirect `UPDATE` (the
     // previous approach) would silently leave those rows still pointing at
-    // the (about-to-be-retired) duplicate â€” an inconsistent merge, not a
+    // the (about-to-be-retired) duplicate — an inconsistent merge, not a
     // smaller one. Instead: for every dependent entity, enumerate every row
     // currently pointing at the duplicate, lock it, and count how many fall
     // inside the caller's authorized scope. If the authorized count is less
-    // than the total, the caller cannot legally redirect all of them â€”
+    // than the total, the caller cannot legally redirect all of them —
     // reject the whole merge before mutating anything. Only once every
     // dependent row across every dependent entity is confirmed authorized
     // and locked do the redirects below run, all inside the same
@@ -538,6 +544,7 @@ pub async fn do_merge_core_with_version(
     let mut redirect_summary: Vec<String> = Vec::new();
     // A15-T5: every row moved off the duplicate, for the merge log (undo).
     let mut moved: Vec<Value> = Vec::new();
+    let mut lines_moved = false;
     for ((dep_entity, dep_field, _mode), (access_level, dep_owner_visible)) in
         dependents.iter().zip(dep_access.iter())
     {
@@ -570,13 +577,13 @@ pub async fn do_merge_core_with_version(
         let predicate = rls.as_ref().map_or("", |p| p.sql.as_str());
 
         // Lock every dependent row referencing the duplicate FIRST, with no
-        // RLS filter â€” this is the total set, and once locked it cannot
+        // RLS filter — this is the total set, and once locked it cannot
         // change out from under this transaction. Then, against that exact
         // frozen id list (not a second independent query against live
         // table state, which could see a different snapshot than the count
         // above and race), determine the authorized subset. Comparing
         // lengths this way has no TOCTOU window between "how many total" and
-        // "how many authorized" â€” both answers come from the same locked set.
+        // "how many authorized" — both answers come from the same locked set.
         let lock_sql =
             format!("SELECT id FROM {dep_table} WHERE {dep_field_ident} = $1 FOR UPDATE");
         let lock_sql = attome_db::tag_dynamic("entity.merge", &lock_sql);
@@ -607,7 +614,7 @@ pub async fn do_merge_core_with_version(
         if authorized_ids.len() != all_ids.len() {
             // At least one dependent row referencing the duplicate falls
             // outside the caller's record-level access on `dep_entity`.
-            // Reject the entire merge â€” do not redirect only the rows the
+            // Reject the entire merge — do not redirect only the rows the
             // caller happens to be authorized on.
             return Err(AppError::Forbidden);
         }
@@ -615,7 +622,7 @@ pub async fn do_merge_core_with_version(
         // P-hierarchy-mutation-locking / F028: when the field being
         // redirected is this entity's own self-referencing hierarchy field
         // (dep_entity == entity_name), the redirect below is a batch UPDATE
-        // that can rewrite many rows' parent pointer at once â€” no
+        // that can rewrite many rows' parent pointer at once — no
         // single-record guard covers that. Reuse the authorized/locked id
         // set above (it's exactly the rows the redirect is about to touch)
         // and reject the whole merge if repointing any of them at
@@ -632,6 +639,49 @@ pub async fn do_merge_core_with_version(
             .await?;
         }
 
+        // The lines of a document move as lines do that somebody moves one by
+        // one: only drafts take or give them, and each is priced again.
+        let mut redirected_ids: Vec<Uuid> = Vec::new();
+        if let Some(meta) = dep_meta.as_ref()
+            && !authorized_ids.is_empty()
+            && is_own_line(state, &entity_name, meta, dep_field)
+        {
+            let of = |currency: Option<&Value>| {
+                currency
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|code| !code.is_empty())
+                    .map(str::to_ascii_uppercase)
+            };
+            if let (Some(kept), Some(given)) = (
+                of(merged_row.get("currency")),
+                of(duplicate_obj.get("currency")),
+            ) && kept != given
+            {
+                return Err(AppError::in_words(
+                    "These two are in different currencies, so the lines of one cannot move to \
+                     the other. Give both the same currency first.",
+                    "العملتان مختلفتان، فلا يمكن نقل بنود أحدهما إلى الآخر. اجعل العملة واحدة أولًا.",
+                ));
+            }
+            redirected_ids = move_lines(
+                &mut tx,
+                state,
+                ctx,
+                meta,
+                dep_field,
+                &authorized_ids,
+                canonical_id,
+                actor_user_id,
+            )
+            .await?;
+            lines_moved |= !redirected_ids.is_empty();
+        }
+        let authorized_ids: Vec<Uuid> = authorized_ids
+            .into_iter()
+            .filter(|id| !redirected_ids.contains(id))
+            .collect();
+
         // `RETURNING id` (not a bare row count) — C-07: each redirected row
         // needs its own change-feed row, same reasoning
         // `apply_dependents_on_delete`'s own cascade step already applies to
@@ -642,25 +692,28 @@ pub async fn do_merge_core_with_version(
                     modified_at = NOW(), modified_by = $3 WHERE id = ANY($2) RETURNING id"
         );
         let redirect_sql = attome_db::tag_dynamic("entity.merge", &redirect_sql);
-        let redirected_ids: Vec<Uuid> = sqlx::query_scalar(&redirect_sql)
+        let others: Vec<Uuid> = sqlx::query_scalar(&redirect_sql)
             .bind(canonical_id)
             .bind(&authorized_ids)
             .bind(actor_user_id)
             .fetch_all(&mut *tx)
             .await
             .map_err(AppError::internal)?;
-        let affected = redirected_ids.len();
-        if affected > 0 {
+        if !others.is_empty() {
             // C-07 — a consumer holding a derived copy of `dep_entity`
             // (search index, cache, another node's read replica) must see
             // this FK move off the retired duplicate.
             attome_core::change_feed::emit_many(
                 &mut tx,
                 dep_entity,
-                &redirected_ids,
+                &others,
                 attome_core::ChangeOperation::Update,
             )
             .await?;
+        }
+        redirected_ids.extend(others);
+        let affected = redirected_ids.len();
+        if affected > 0 {
             redirect_summary.push(format!("{dep_entity}.{dep_field}: {affected}"));
             moved.push(serde_json::json!({
                 "entity": dep_entity,
@@ -668,6 +721,26 @@ pub async fn do_merge_core_with_version(
                 "ids": redirected_ids,
             }));
         }
+    }
+
+    // The survivor adds its new lines up here and not a moment later: undo
+    // compares the version the merge leaves it at.
+    if lines_moved {
+        for hook in state.record_hooks.iter() {
+            hook.settle(
+                &mut tx,
+                state,
+                &entity_name,
+                canonical_id,
+                Some(actor_user_id),
+            )
+            .await?;
+        }
+        merged_row = sqlx::query_scalar(&read_live)
+            .bind(canonical_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(AppError::internal)?;
     }
 
     // C-07 — retire the duplicate through the same primitive an ordinary
@@ -940,6 +1013,65 @@ pub async fn do_merge_core_with_version(
         survivorship_conflicts,
         merge_log_id,
     })
+}
+
+/// Whether `line` holds the lines of `document` and `link` is what ties them
+/// to it (`quote_line.quote_ref` to `quote`).
+fn is_own_line(
+    state: &EngineState,
+    document: &str,
+    line: &attome_core::EntityMeta,
+    link: &str,
+) -> bool {
+    crate::money::document_of(state, &line.logicalname, &line.attrs)
+        .is_some_and(|(owner, tie)| owner == document && tie == link)
+}
+
+/// Moves the live ones of `lines` to the document `to`, each as a save of its
+/// own, and answers which they were. What judges a line then judges this too
+/// (a document that went out neither takes nor gives one), and the totals of
+/// both documents follow.
+#[allow(clippy::too_many_arguments)]
+async fn move_lines(
+    tx: &mut attome_db::Tx<'_>,
+    state: &EngineState,
+    ctx: &SecurityContext,
+    line: &attome_core::EntityMeta,
+    link: &str,
+    lines: &[Uuid],
+    to: Uuid,
+    actor: Uuid,
+) -> Result<Vec<Uuid>, AppError> {
+    let live: Vec<(Uuid, i64)> = sqlx::query_as(&attome_db::tag_dynamic(
+        "entity.merge",
+        &format!(
+            "SELECT id, row_version FROM {} WHERE id = ANY($1) AND is_active = true ORDER BY id",
+            quote_ident(&line.logicalname)
+        ),
+    ))
+    .bind(lines)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::internal)?;
+    let tie = serde_json::Map::from_iter([(link.to_owned(), Value::String(to.to_string()))]);
+    for (id, version) in &live {
+        update_one(
+            tx,
+            state,
+            ctx,
+            &line.logicalname,
+            line.entity_id,
+            *id,
+            &line.attrs,
+            &tie,
+            actor,
+            *version,
+            // As the fill above: no upload of the caller's own to check.
+            MutationMode::BundleRecordSet(None),
+        )
+        .await?;
+    }
+    Ok(live.into_iter().map(|(id, _)| id).collect())
 }
 
 // ── A15-T5: preview and undo ─────────────────────────────────────────────────
@@ -1256,6 +1388,36 @@ pub async fn undo_merge(
     };
     for (dep_entity, dep_field, ids) in &moves {
         let (dep_entity, dep_field) = (dep_entity.as_str(), dep_field.as_str());
+        // A document's lines go back the way they came, so that the totals of
+        // both documents follow.
+        let own = state.entities.load().get(dep_entity).cloned();
+        if let Some(meta) = own.filter(|m| is_own_line(state, &entity_name, m, dep_field)) {
+            let still_there: Vec<Uuid> = sqlx::query_scalar(&attome_db::tag_dynamic(
+                "entity.merge",
+                &format!(
+                    "SELECT id FROM {} WHERE id = ANY($1) AND {} = $2",
+                    quote_ident(dep_entity),
+                    quote_ident(dep_field)
+                ),
+            ))
+            .bind(ids)
+            .bind(survivor_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(AppError::internal)?;
+            let back = move_lines(
+                &mut tx,
+                state,
+                ctx,
+                &meta,
+                dep_field,
+                &still_there,
+                back_to,
+                actor_user_id,
+            )
+            .await?;
+            rows_moved_back += back.len() as i64;
+        }
         let back: Vec<Uuid> = sqlx::query_scalar(&attome_db::tag_dynamic(
             "entity.merge",
             &format!(

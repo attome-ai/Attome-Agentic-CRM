@@ -30,9 +30,12 @@
 
 use std::str::FromStr;
 
+use attome_billing::tax::{minor_units, round};
 use attome_core::EngineState;
+use attome_core::money::piece_price;
 use attome_integration::connector::adapters::shop_sync::normalise_phone;
 use attome_records::entity_mutation::{DeleteKind, DeleteOrigin};
+use attome_records::money::number_of;
 use attome_security::SecurityContextExt;
 use attome_server::security::SecurityContext;
 use attome_types::AppError;
@@ -152,6 +155,9 @@ fn same(a: &str, b: &str) -> bool {
             == 0
 }
 
+/// The web has words for the code in front.
+const CODE_USED: &str = "code_used: the code was used already";
+
 fn new_code() -> String {
     let n = u32::from_le_bytes(Uuid::new_v4().as_bytes()[..4].try_into().unwrap_or([0; 4]));
     format!("{:06}", n % 1_000_000)
@@ -160,7 +166,11 @@ fn new_code() -> String {
 fn parse_lines(lines: &[GuestLine]) -> Result<Vec<(Uuid, Decimal)>, AppError> {
     if lines.is_empty() || lines.len() > usize::try_from(crate::commerce::MAX_LINES).unwrap_or(100)
     {
-        return Err(AppError::Validation("an order has 1 to 100 lines".into()));
+        let most = crate::commerce::MAX_LINES;
+        return Err(AppError::in_words(
+            format!("An order has 1 to {most} different products."),
+            format!("يضم الطلب من منتج واحد إلى {most} منتج مختلف."),
+        ));
     }
     lines
         .iter()
@@ -168,24 +178,45 @@ fn parse_lines(lines: &[GuestLine]) -> Result<Vec<(Uuid, Decimal)>, AppError> {
             let q = Decimal::from_str(l.quantity.trim())
                 .ok()
                 .filter(|q| *q > Decimal::ZERO && *q <= Decimal::from(10_000))
-                .ok_or_else(|| AppError::Validation("a quantity is 0 to 10000".into()))?;
+                .ok_or_else(|| {
+                    AppError::in_words(
+                        "You can order up to 10,000 of one product.",
+                        "يمكنك طلب 10,000 من المنتج الواحد على الأكثر.",
+                    )
+                })?;
             Ok((l.product_id, q))
         })
         .collect()
 }
 
-/// Starts a guest checkout on `portal` for `phone` and texts its code.
+/// The text the phone gets. Pure.
+fn code_text(code: &str, arabic: bool) -> String {
+    if arabic {
+        format!("{code} هو رمز طلبك، ويبقى صالحًا {CODE_TTL_MINUTES} دقائق.")
+    } else {
+        format!("{code} is your order code. It works for {CODE_TTL_MINUTES} minutes.")
+    }
+}
+
+/// Starts a guest checkout on `portal` for `phone` and texts its code, in the
+/// buyer's `locale`, else in the deployment's.
 pub async fn start(
     state: &EngineState,
     portal: Uuid,
     phone: &str,
     lines: &[GuestLine],
+    locale: Option<&str>,
 ) -> Result<Started, AppError> {
     if !enabled(state) {
         return Err(AppError::NotFound);
     }
     let phone = normalise_phone(phone, DEFAULT_COUNTRY)
-        .ok_or_else(|| AppError::Validation("not a phone number".into()))?;
+        .ok_or_else(|| {
+            AppError::in_words(
+                "This is not a mobile number. Write it with its country code, for example +966501234567.",
+                "هذا ليس رقم جوال. اكتبه مع رمز الدولة، مثل \u{2066}+966501234567\u{2069}.",
+            )
+        })?;
     let lines = parse_lines(lines)?;
     let ids: Vec<Uuid> = lines.iter().map(|(p, _)| *p).collect();
     let on_sale = crate::commerce::visible_products(state, None, Some(&ids)).await?;
@@ -193,7 +224,7 @@ pub async fn start(
         .iter()
         .any(|(p, _)| !on_sale.iter().any(|row| row.0 == *p))
     {
-        return Err(AppError::Validation("a product is not on sale".into()));
+        return Err(crate::commerce::off_sale());
     }
     let recent: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM commerce_guest_checkout \
@@ -228,14 +259,19 @@ pub async fn start(
     .execute(&state.base.db)
     .await
     .map_err(AppError::internal)?;
-    let text = format!("{code} is your order code. It works for {CODE_TTL_MINUTES} minutes.");
+    let arabic = locale.map_or_else(
+        || state.deployment_locale().starts_with("ar"),
+        |wanted| wanted.starts_with("ar"),
+    );
+    let text = code_text(&code, arabic);
     match attome_integration::sms::send(state, &phone, &text, None).await? {
         attome_integration::sms::Sent::Accepted(_) => Ok(Started {
             checkout_id: id,
             expires_at,
         }),
-        attome_integration::sms::Sent::Skipped => Err(AppError::Validation(
-            "the shop cannot send a code to this number".into(),
+        attome_integration::sms::Sent::Skipped => Err(AppError::in_words(
+            "The shop cannot send a code to this number.",
+            "لا يستطيع المتجر إرسال رمز إلى هذا الرقم.",
         )),
     }
 }
@@ -300,7 +336,7 @@ pub async fn confirm(
         return Err(AppError::Unauthorized);
     };
     if used_at.is_some() {
-        return Err(AppError::Conflict("the code was used already"));
+        return Err(AppError::Conflict(CODE_USED));
     }
     if attempts >= MAX_ATTEMPTS || expires_at <= Utc::now() {
         return Err(AppError::Unauthorized);
@@ -323,7 +359,7 @@ pub async fn confirm(
     .await;
     match claimed {
         Ok(done) if done.rows_affected() == 1 => {}
-        Ok(_) => return Err(AppError::Conflict("the code was used already")),
+        Ok(_) => return Err(AppError::Conflict(CODE_USED)),
         Err(error) if attome_db::is_unique_violation(&error) => {
             return Err(AppError::Conflict(
                 "the checkout key was used for another order",
@@ -397,19 +433,17 @@ async fn summary(
     })
 }
 
-fn number(value: Decimal) -> Value {
-    crate::order::number(&value.round_dp(2).to_string()).unwrap_or(Value::Null)
-}
-
-/// The totals of a guest order. Pure.
+/// The VAT and the total of a guest order, to the currency's `places`
+/// decimals. Pure.
 pub fn totals(
     subtotal: Decimal,
     discount: Decimal,
     shipping: Decimal,
     vat_rate: Decimal,
+    places: u32,
 ) -> (Decimal, Decimal) {
     let taxable = (subtotal - discount).max(Decimal::ZERO) + shipping;
-    let vat = (taxable * vat_rate).round_dp(2);
+    let vat = round(taxable * vat_rate, places);
     (vat, taxable + vat)
 }
 
@@ -422,6 +456,8 @@ async fn place(
 ) -> Result<(Uuid, Option<String>), AppError> {
     let account = guest_account(state).ok_or(AppError::NotFound)?;
     let currency = crate::commerce::currency(state);
+    let places = minor_units(&currency);
+    let number = move |value: Decimal| number_of(round(value, places));
     let mut lines = Vec::new();
     for line in stored.as_array().into_iter().flatten() {
         let product = line["product_id"]
@@ -434,14 +470,16 @@ async fn place(
             .unwrap_or(Decimal::ZERO);
         let unit = crate::commerce::price(state, None, product, &currency, quantity)
             .await?
-            .ok_or_else(|| AppError::Validation("a product is no longer on sale".into()))?;
+            .ok_or_else(crate::commerce::off_sale)?;
+        let unit_price = piece_price(unit);
         lines.push(crate::promotion::PricedLine {
             product,
             quantity,
-            unit_price: unit,
+            unit_price,
+            amount: round(quantity * unit_price, places),
         });
     }
-    let subtotal: Decimal = lines.iter().map(|l| l.quantity * l.unit_price).sum();
+    let subtotal: Decimal = lines.iter().map(|l| l.amount).sum();
     let to = ShipTo {
         country: req.country.trim().to_ascii_uppercase(),
         city: req.city.clone(),
@@ -452,9 +490,19 @@ async fn place(
         .await?
         .into_iter()
         .find(|r| r.id == req.shipping_rate_id)
-        .ok_or_else(|| AppError::Validation("that shipping does not reach the address".into()))?;
-    let shipping = rate_amount(&rate, Decimal::ZERO, subtotal, req.cash_on_delivery)
-        .ok_or_else(|| AppError::Validation("that shipping does not take this order".into()))?;
+        .ok_or_else(|| {
+            AppError::in_words(
+                "This way of delivery does not reach the address. Choose another one.",
+                "طريقة التوصيل هذه لا تصل إلى العنوان. اختر طريقة أخرى.",
+            )
+        })?;
+    let shipping =
+        rate_amount(&rate, Decimal::ZERO, subtotal, req.cash_on_delivery).ok_or_else(|| {
+            AppError::in_words(
+                "This way of delivery does not take this order. Choose another one.",
+                "طريقة التوصيل هذه لا تشمل هذا الطلب. اختر طريقة أخرى.",
+            )
+        })?;
     let now = Utc::now();
     let coupon = req
         .coupon
@@ -469,11 +517,9 @@ async fn place(
     });
     let offers = crate::promotion::applicable_promotions(state, &view, now, coupon).await?;
     if coupon.is_some() && !offers.iter().any(|o| o.coupon) {
-        return Err(AppError::Validation(
-            "the coupon does not apply to this order".into(),
-        ));
+        return Err(crate::commerce::no_discount());
     }
-    let discounts = crate::promotion::price_offers(&offers, &lines, shipping, now);
+    let discounts = crate::promotion::price_offers(&offers, &lines, shipping, places, now);
     let line_discount: Decimal = discounts
         .iter()
         .filter(|d| !d.free_shipping)
@@ -485,7 +531,8 @@ async fn place(
         .map(|d| d.amount)
         .sum();
     let shipping = (shipping - shipping_off).max(Decimal::ZERO);
-    let (vat, total) = totals(subtotal, line_discount, shipping, vat_rate(state));
+    let shipping = round(shipping, places);
+    let (vat, total) = totals(subtotal, line_discount, shipping, vat_rate(state), places);
 
     // The buyer: a contact with this phone, else a new one.
     let known: Option<Uuid> = sqlx::query_scalar(
@@ -549,14 +596,14 @@ async fn place(
                 .iter()
                 .find(|d| d.product == Some(line.product))
                 .map(|d| d.promotion);
-            let net = (line.quantity * line.unit_price - off).max(Decimal::ZERO);
+            let net = (line.amount - off).max(Decimal::ZERO);
             let mut body = json!({
                 "order_ref": order,
                 "product_ref": line.product,
-                "quantity": number(line.quantity),
-                "unit_price": number(line.unit_price),
+                "quantity": number_of(line.quantity),
+                "unit_price": number_of(line.unit_price),
                 "line_total": number(net),
-                "tax_amount": number((net * vat_rate(state)).round_dp(2)),
+                "tax_amount": number(net * vat_rate(state)),
             });
             if !off.is_zero() {
                 body["discount_amount"] = number(off);
@@ -631,6 +678,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_code_is_texted_in_the_buyers_language() {
+        assert_eq!(
+            code_text("123456", false),
+            "123456 is your order code. It works for 10 minutes."
+        );
+        assert_eq!(
+            code_text("123456", true),
+            "123456 هو رمز طلبك، ويبقى صالحًا 10 دقائق."
+        );
+    }
+
+    #[test]
     fn guest_code_digest_is_per_checkout_and_compared_whole() {
         let a = Uuid::from_u128(1);
         let b = Uuid::from_u128(2);
@@ -647,12 +706,17 @@ mod tests {
     fn guest_totals_tax_the_discounted_lines_and_shipping() {
         let d = |s: &str| Decimal::from_str(s).unwrap();
         assert_eq!(
-            totals(d("100"), d("10"), d("25"), d("0.15")),
+            totals(d("100"), d("10"), d("25"), d("0.15"), 2),
             (d("17.25"), d("132.25"))
         );
         assert_eq!(
-            totals(d("50"), d("80"), d("0"), d("0.15")),
+            totals(d("50"), d("80"), d("0"), d("0.15"), 2),
             (d("0"), d("0"))
+        );
+        // regression: a dinar has three decimals, and a half rounds up.
+        assert_eq!(
+            totals(d("1.250"), d("0"), d("0"), d("0.05"), 3),
+            (d("0.063"), d("1.313"))
         );
     }
 }

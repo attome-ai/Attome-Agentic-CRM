@@ -3,7 +3,8 @@
 //! - **Price.** A line saved without a unit price gets the account's price for
 //!   the product, else the active price list's (D8, [`crate::quote::unit_price`]);
 //!   without one the save asks for it. A line that changes its product is
-//!   priced again unless the price is sent with it.
+//!   priced again unless the price is sent with it. It may be finer than the
+//!   currency ([`piece_price`]); only what the line comes to is rounded.
 //! - **VAT.** By the line's category, else its product's, else standard; the
 //!   rate is the regions pack's, else the shop's own (`commerce.vat_rate`).
 //!   While neither gives one, the VAT that was sent stays.
@@ -16,12 +17,14 @@
 //! outside shop's), which are as the customer placed them, and what an import
 //! loads.
 
-use attome_billing::tax::round;
 use attome_core::EngineState;
+use attome_core::money::piece_price;
 use attome_core::record_check::{
     RecordCheck, RecordCheckFuture, RecordDelete, RecordDeleteFuture, RecordSave, is_history,
 };
 use attome_records::money::{decimal_of, fill_amount, number_of};
+use attome_security::SecurityContextExt;
+use attome_server::security::SecurityContext;
 use attome_types::AppError;
 use attome_types::types::FieldError;
 use chrono::Utc;
@@ -253,7 +256,7 @@ async fn work_out(
     };
     let line = SoldLine {
         quantity,
-        unit_price: round(price, places),
+        unit_price: piece_price(price),
         discount: sent("discount_amount", discount),
         vat_rate: vat_percent(conn, state, &category).await?,
         tax: sent("tax_amount", tax),
@@ -334,7 +337,8 @@ pub struct ProductPrice {
     pub currency: String,
     /// The quantity it is for: a price list may have steps.
     pub quantity: String,
-    /// For one, a decimal in text; absent when no price list has it.
+    /// For one, a decimal in text; absent when no price list has it. It may
+    /// have more decimals than the currency, six at most.
     pub unit_price: Option<String>,
     /// Where it comes from: `account`, `contract` or `price_list`.
     pub source: Option<String>,
@@ -364,11 +368,24 @@ impl attome_server::authz::PrivilegeKey for ProductRead {
     const KEY: &'static str = "product.read";
 }
 
+/// Whether the caller may see prices: whoever writes the lines of quotes,
+/// orders or invoices needs them there; anyone else needs the right to read
+/// the price lists, and a customer's own prices when one is named.
+fn may_see_prices(ctx: &SecurityContext, for_customer: bool) -> bool {
+    let writes_lines = ["quote_line", "order_line", "invoice_line"]
+        .iter()
+        .any(|line| ctx.allows(line, "create") || ctx.allows(line, "update"));
+    writes_lines
+        || (ctx.allows("price_list_item", "read")
+            && (!for_customer || ctx.allows("account_price", "read")))
+}
+
 /// Price a product for a customer
 ///
 /// The unit price a quote or order line for this product would get today: the customer's own price,
 /// else the active price list's in the currency, with its quantity steps; and the VAT it is sold under.
-/// Needs to read products, and the account when one is named.
+/// Needs to read products, and the account when one is named; and to write the lines of quotes, orders or
+/// invoices, or else to read price list items and, for an account, its prices.
 #[utoipa::path(
     get,
     path = "/api/v1/sales/products/{id}/price",
@@ -378,7 +395,7 @@ impl attome_server::authz::PrivilegeKey for ProductRead {
     responses(
         (status = 200, description = "The price, or none on any list", body = ProductPrice),
         (status = 401, description = "Missing or invalid credentials", body = attome_types::ErrorResponse),
-        (status = 403, description = "Caller may not read products", body = attome_types::ErrorResponse),
+        (status = 403, description = "Caller may not read products or see prices", body = attome_types::ErrorResponse),
         (status = 404, description = "No such product or account the caller may read", body = attome_types::ErrorResponse),
         (status = 422, description = "The currency or the quantity is not readable", body = attome_types::ErrorResponse),
     ),
@@ -390,6 +407,9 @@ pub(crate) async fn get_sales_product_price(
     axum::extract::Path(product): axum::extract::Path<Uuid>,
     axum::extract::Query(query): axum::extract::Query<PriceQuery>,
 ) -> Result<axum::Json<ProductPrice>, AppError> {
+    if !may_see_prices(&ctx, query.account.is_some()) {
+        return Err(AppError::Forbidden);
+    }
     let currency = query.currency.trim().to_ascii_uppercase();
     if !attome_core::money::is_code(&currency) {
         return Err(AppError::Validation(
@@ -431,15 +451,12 @@ pub(crate) async fn get_sales_product_price(
         .await?
         .unwrap_or_else(|| "standard".to_owned());
     let vat_rate = vat_percent(&mut conn, &state, &vat_category).await?;
-    let places = attome_billing::tax::minor_units(&currency);
     use crate::price_resolution::PriceSource;
     Ok(axum::Json(ProductPrice {
         product_id: product,
         currency,
         quantity: quantity.normalize().to_string(),
-        unit_price: found
-            .as_ref()
-            .map(|p| round(p.price, places).normalize().to_string()),
+        unit_price: found.as_ref().map(|p| piece_price(p.price).to_string()),
         source: found.map(|p| {
             match p.source {
                 PriceSource::AccountPrice { .. } => "account",
@@ -469,6 +486,22 @@ mod tests {
         assert!(touches(&body("is_active")), "a line that comes back");
         assert!(!touches(&body("is_locked")), "confirming locks the lines");
         assert!(!touches(&body("warehouse_note")));
+    }
+
+    // regression: whoever could read products and accounts could ask what a
+    // customer pays.
+    #[test]
+    fn prices_are_for_whoever_sells_or_reads_the_price_lists() {
+        let may = |privileges: &[&str], for_customer: bool| {
+            let held = privileges.iter().map(|one| (*one).to_owned()).collect();
+            may_see_prices(&SecurityContext::human(Uuid::now_v7(), held), for_customer)
+        };
+        assert!(!may(&["product.read", "account.read"], false));
+        assert!(may(&["quote_line.create"], true));
+        assert!(may(&["invoice_line.update"], true));
+        assert!(may(&["price_list_item.read"], false));
+        assert!(!may(&["price_list_item.read"], true), "their own prices");
+        assert!(may(&["price_list_item.read", "account_price.read"], true));
     }
 
     #[test]

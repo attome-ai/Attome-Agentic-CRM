@@ -35,11 +35,13 @@
 //! No shop API is called here: adapters fetch first, then call this.
 
 use attome_core::EngineState;
+use attome_core::money::piece_price;
 use attome_integration::connector::adapters::shop_sync::{
     ShopCustomer, ShopOrder, ShopOrderLine, ShopProduct, normalise_email, normalise_phone,
     split_vat_inclusive,
 };
 use attome_records::entity_mutation::{DeleteKind, DeleteOrigin};
+use attome_records::money::number_of;
 use attome_security::SecurityContextExt;
 use attome_server::security::SecurityContext;
 use attome_types::AppError;
@@ -646,11 +648,11 @@ async fn sync_order(
                     "order_ref": order_id,
                     "product_ref": product,
                     "description": line.name.trim(),
-                    "quantity": money(line.quantity),
-                    "unit_price": money(if line.quantity.is_zero() {
+                    "quantity": number_of(line.quantity),
+                    "unit_price": number_of(if line.quantity.is_zero() {
                         Decimal::ZERO
                     } else {
-                        *net / line.quantity
+                        piece_price(*net / line.quantity)
                     }),
                     "tax_amount": money(*vat),
                     "line_total": money(*net),

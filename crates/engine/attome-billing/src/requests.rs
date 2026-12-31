@@ -640,8 +640,8 @@ mod tests {
     fn a_line_comes_to_what_was_sold() {
         let d = |text: &str| Decimal::from_str(text).unwrap();
         let line = RequestLine::coming_to("Item", d("3"), d("33.33"), d("100"), 2);
-        assert_eq!(line.unit_price.as_f64(), Some(33.34));
-        assert_eq!(line.discount.and_then(|n| n.as_f64()), Some(0.02));
+        assert_eq!(line.unit_price.as_f64(), Some(33.333));
+        assert!(line.discount.is_none(), "nobody gave one");
         let line = RequestLine::coming_to("Item", d("2"), d("7.25"), d("14.5"), 2);
         assert_eq!(line.unit_price.as_f64(), Some(7.25));
         assert!(line.discount.is_none(), "no discount, none said");

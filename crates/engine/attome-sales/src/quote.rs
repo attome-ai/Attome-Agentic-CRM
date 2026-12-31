@@ -26,6 +26,7 @@ use std::str::FromStr;
 
 use attome_billing::tax::round;
 use attome_core::EngineState;
+use attome_core::money::piece_price;
 use attome_records::document_totals::settle;
 use attome_records::entity_mutation::{MutationMode, Principal, update_one_as};
 use attome_records::money::number_of;
@@ -367,7 +368,6 @@ pub async fn reprice(
     let data = read.data();
     let currency = data_text(data, "currency")
         .ok_or_else(|| AppError::Validation("the quote has no currency".into()))?;
-    let places = attome_billing::tax::minor_units(&currency);
     let account = data_uuid(data, "account_ref");
 
     let (line_entity, _, line_attrs, _) =
@@ -407,7 +407,7 @@ pub async fn reprice(
             }
             None => None,
         };
-        let Some(price) = price.map(|p| round(p.price, places)) else {
+        let Some(price) = price.map(|p| piece_price(p.price)) else {
             unpriced.push(name.clone().unwrap_or_else(|| "?".to_owned()));
             continue;
         };

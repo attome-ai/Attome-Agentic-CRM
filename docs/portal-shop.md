@@ -13,8 +13,8 @@ else its price list, else the active list, with quantity breaks. A member never 
 
 ## Cart and checkout
 
-Each portal user has one open cart. It holds products and quantities only; prices are worked out each time
-the cart is read and again at checkout. Checkout:
+Each portal user has one open cart. It holds products and quantities only, up to 100 different products (one
+more is a 422); prices are worked out each time the cart is read and again at checkout. Checkout:
 
 1. re-prices every line for the account today, and refuses while a product is no longer on sale;
 2. writes a **draft** order for the account with one line per product, all of it or none, through the record
@@ -54,9 +54,10 @@ the rate's `cod_fee`. `GET /{keyword}/api/v1/shop/shipping?country=SA&city=&tota
 A buyer without a portal account can check out once `commerce.guest_account` names the account guest
 orders go under (and `commerce.vat_rate`, 0 by default, is the VAT rate on them):
 
-1. `POST /{keyword}/api/v1/shop/guest/start` `{phone, lines: [{product_id, quantity}]}` keeps the lines and
-   texts a 6-digit code (through the SMS provider; only its SHA-256 is stored), valid 10 minutes; at most
-   3 codes per phone in 15 minutes and 10 tries per address and minute.
+1. `POST /{keyword}/api/v1/shop/guest/start` `{phone, lines: [{product_id, quantity}], locale}` keeps the lines
+   and texts a 6-digit code (through the SMS provider; only its SHA-256 is stored), valid 10 minutes, in Arabic
+   or English after `locale`, else in the language of the deployment; at most 3 codes per phone in 15 minutes and
+   10 tries per address and minute.
 2. `POST /{keyword}/api/v1/shop/guest/confirm` with an `Idempotency-Key` header and `{checkout_id, code,
    name, address, country, city, shipping_rate_id, cash_on_delivery, coupon}` places the order: prices,
    offers, shipping and VAT are worked out again here. A wrong code is 401 (5 tries); the same key again

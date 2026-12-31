@@ -32,8 +32,8 @@ pub struct ProductPickerQuery {
     pub q: Option<String>,
     /// An exact SKU or barcode.
     pub sku: Option<String>,
-    /// Only this product: what it costs on the price list.
-    pub product: Option<Uuid>,
+    /// Only these products: their ids, separated by commas, at most 200.
+    pub product: Option<String>,
     /// The date the line is for; today when absent.
     pub on: Option<NaiveDate>,
     /// One-based: page 1 is the first page.
@@ -71,6 +71,27 @@ pub fn like_pattern(q: &str) -> String {
     format!("%{escaped}%")
 }
 
+/// The most products one call may name: as many as a page holds.
+const MOST_PRODUCTS: usize = 200;
+
+/// The ids in a list separated by commas; `None` without one.
+fn products_in(list: Option<&str>) -> Result<Option<Vec<Uuid>>, AppError> {
+    let ids = list
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(Uuid::parse_str)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| AppError::Validation("product: not a list of ids".into()))?;
+    if ids.len() > MOST_PRODUCTS {
+        return Err(AppError::Validation(format!(
+            "product: at most {MOST_PRODUCTS} at once"
+        )));
+    }
+    Ok((!ids.is_empty()).then_some(ids))
+}
+
 /// Pick products from a price list
 ///
 /// The products on the price list a line can use on a date, with list price and quantity breaks,
@@ -95,6 +116,7 @@ pub(crate) async fn get_sales_price_list_products(
     Query(q): Query<ProductPickerQuery>,
 ) -> Result<Json<PaginatedResponse<SalesProductPrice>>, AppError> {
     let on = q.on.unwrap_or_else(|| Utc::now().date_naive());
+    let products = products_in(q.product.as_deref())?;
     let page = q.page.unwrap_or(1).max(1);
     let page_size = q.page_size.unwrap_or(50).clamp(1, 200);
     let exists: bool = sqlx::query_scalar(
@@ -122,7 +144,7 @@ pub(crate) async fn get_sales_price_list_products(
         RecordAction::Read,
     )
     .await?;
-    // $1 list, $2 date, $3 what its name or SKU has in it, $4 sku, $5 product; record rules from $6.
+    // $1 list, $2 date, $3 what its name or SKU has in it, $4 sku, $5 products; record rules from $6.
     // D-369/D-371: the read scope a record read takes.
     let scope_attrs = state
         .entities
@@ -155,7 +177,7 @@ pub(crate) async fn get_sales_price_list_products(
            AND (l.valid_to IS NULL OR l.valid_to::date >= $2) \
            AND ($3::text IS NULL OR p.name ILIKE $3 OR p.name_ar ILIKE $3 OR p.sku ILIKE $3) \
            AND ($4::text IS NULL OR p.sku = $4) \
-           AND ($5::uuid IS NULL OR p.id = $5) {rls}"
+           AND ($5::uuid[] IS NULL OR p.id = ANY($5)) {rls}"
     );
     let pattern =
         q.q.as_deref()
@@ -173,7 +195,7 @@ pub(crate) async fn get_sales_price_list_products(
         .bind(on)
         .bind(&pattern)
         .bind(&sku)
-        .bind(q.product);
+        .bind(&products);
     let sql = format!(
         "SELECT row_to_json(r) FROM (SELECT p.id AS product_id, p.name, p.name_ar, p.sku, \
                 COALESCE(i.unit_ref, p.default_unit_ref) AS unit_ref, \
@@ -183,7 +205,7 @@ pub(crate) async fn get_sales_price_list_products(
                     'discount_percent', b.discount_percent::text) ORDER BY b.min_quantity) \
                   FROM price_break b WHERE b.price_list_item_ref = i.id \
                     AND (b.is_active IS NULL OR b.is_active = true)), '[]'::json) AS breaks \
-         {from} ORDER BY p.name, p.id LIMIT ${next} OFFSET ${}) r",
+         {from} ORDER BY p.name, p.id, i.id LIMIT ${next} OFFSET ${}) r",
         next + 1
     );
     let mut rows = sqlx::query_scalar::<_, serde_json::Value>(&sql)
@@ -191,7 +213,7 @@ pub(crate) async fn get_sales_price_list_products(
         .bind(on)
         .bind(&pattern)
         .bind(&sku)
-        .bind(q.product);
+        .bind(&products);
     if let Some(p) = &predicate {
         count = attome_security::bind_read_scope(count, p);
         rows = attome_security::bind_read_scope(rows, p);
@@ -249,5 +271,18 @@ mod tests {
         assert_eq!(like_pattern(" cable "), "%cable%");
         assert_eq!(like_pattern("50%_off"), "%50\\%\\_off%");
         assert_eq!(like_pattern("a\\b"), "%a\\\\b%");
+    }
+
+    #[test]
+    fn products_are_named_by_their_ids() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let found = |list: &str| products_in(Some(list)).unwrap();
+        assert_eq!(found(&format!("{a}, {b},")), Some(vec![a, b]));
+        assert_eq!(found(" "), None);
+        assert_eq!(products_in(None).unwrap(), None);
+        assert!(products_in(Some("cable")).is_err());
+        let most = vec![a.to_string(); MOST_PRODUCTS];
+        assert_eq!(found(&most.join(",")).unwrap().len(), MOST_PRODUCTS);
+        assert!(products_in(Some(&format!("{},{b}", most.join(",")))).is_err());
     }
 }

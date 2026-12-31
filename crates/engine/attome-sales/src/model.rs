@@ -133,7 +133,9 @@ impl EngineModel for SalesModel {
     }
 
     /// [`crate::line_prices`] works a line out, [`crate::line_totals`] adds the
-    /// document up.
+    /// document up. Where an order came from is the shop's to say, and an order
+    /// with a source keeps the amounts it had there: typed in, it would stop
+    /// the order's own sums.
     fn derived_fields(&self) -> &'static [(&'static str, &'static str)] {
         &[
             ("quote_line", "vat_rate"),
@@ -150,6 +152,10 @@ impl EngineModel for SalesModel {
             ("order", "discount_total"),
             ("order", "tax_total"),
             ("order", "grand_total"),
+            ("order", "source"),
+            ("order", "source_order_number"),
+            ("forecast_cell", "pipeline_amount"),
+            ("forecast_cell", "quota"),
         ]
     }
 

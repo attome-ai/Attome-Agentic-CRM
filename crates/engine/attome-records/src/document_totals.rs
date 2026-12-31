@@ -8,7 +8,7 @@
 //! Only amounts that differ are written, so the document's version moves only
 //! when one does, and a document whose totals are settled answers `None`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::str::FromStr;
@@ -208,21 +208,64 @@ fn touched<D: LinedDocument>(document: &D, event: &HookEvent<'_>) -> Vec<Touched
         .collect()
 }
 
+/// What a batch of writes leaves to do on one document.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Work {
+    /// A line of it was written, deleted or restored.
+    lines: bool,
+    /// Its deciding fields that moved.
+    moved: BTreeSet<&'static str>,
+    /// Who wrote it last: its new totals are recorded as theirs.
+    actor: Option<Uuid>,
+}
+
+/// The work of a batch, once for each document. Pure.
+fn work_of<D: LinedDocument>(document: &D, events: &[HookEvent<'_>]) -> BTreeMap<Uuid, Work> {
+    let mut work: BTreeMap<Uuid, Work> = BTreeMap::new();
+    for event in events {
+        for (id, moved) in touched(document, event) {
+            let todo = work.entry(id).or_default();
+            todo.lines |= moved.is_empty();
+            todo.moved.extend(moved);
+            todo.actor = event.actor.or(todo.actor);
+        }
+    }
+    work
+}
+
 impl<D: LinedDocument> TotalsFollowLines<D> {
+    async fn follow_one(&self, state: &EngineState, id: Uuid, todo: Work) -> Result<(), AppError> {
+        if !todo.moved.is_empty() {
+            let moved: Vec<&'static str> = todo.moved.into_iter().collect();
+            self.0.decided(state, id, &moved, todo.actor).await?;
+        }
+        if todo.lines {
+            follow(state, &self.0, id, todo.actor).await?;
+        }
+        Ok(())
+    }
+
+    /// Every document gets its turn: one that fails is logged, and answered
+    /// after the others.
     async fn follow_all(
         &self,
         state: &EngineState,
-        documents: BTreeSet<Touched>,
-        actor: Option<Uuid>,
+        work: BTreeMap<Uuid, Work>,
     ) -> Result<(), AppError> {
-        for (id, moved) in documents {
-            if moved.is_empty() {
-                follow(state, &self.0, id, actor).await?;
-            } else {
-                self.0.decided(state, id, &moved, actor).await?;
+        let mut failed = None;
+        for (id, todo) in work {
+            if let Err(error) = self.follow_one(state, id, todo).await {
+                tracing::error!(
+                    hook = self.0.hook_name(),
+                    entity = self.0.document(),
+                    %id,
+                    %error,
+                    "a document's totals do not match its lines"
+                );
+                failed = Some(error);
             }
         }
-        Ok(())
+        failed.map_or(Ok(()), Err)
     }
 }
 
@@ -247,10 +290,26 @@ impl<D: LinedDocument> RecordHook for TotalsFollowLines<D> {
         true
     }
 
+    fn settle<'a, 't: 'a>(
+        &'a self,
+        tx: &'a mut attome_db::Tx<'t>,
+        state: &'a EngineState,
+        entity: &'a str,
+        record: Uuid,
+        actor: Option<Uuid>,
+    ) -> BatchFuture<'a> {
+        Box::pin(async move {
+            if entity == self.0.document() {
+                settle(tx, state, &self.0, record, actor).await?;
+            }
+            Ok(())
+        })
+    }
+
     fn run<'a>(&'a self, state: &'a EngineState, event: HookEvent<'a>) -> HookFuture<'a> {
         Box::pin(async move {
-            let documents = touched(&self.0, &event).into_iter().collect();
-            self.follow_all(state, documents, event.actor).await?;
+            let work = work_of(&self.0, std::slice::from_ref(&event));
+            self.follow_all(state, work).await?;
             Ok(HookOutcome::Continue)
         })
     }
@@ -261,14 +320,7 @@ impl<D: LinedDocument> RecordHook for TotalsFollowLines<D> {
         state: &'a EngineState,
         events: &'a [HookEvent<'a>],
     ) -> BatchFuture<'a> {
-        Box::pin(async move {
-            let documents = events
-                .iter()
-                .flat_map(|event| touched(&self.0, event))
-                .collect();
-            let actor = events.first().and_then(|event| event.actor);
-            self.follow_all(state, documents, actor).await
-        })
+        Box::pin(async move { self.follow_all(state, work_of(&self.0, events)).await })
     }
 }
 
@@ -323,6 +375,40 @@ mod tests {
             previous,
             actor: None,
         }
+    }
+
+    // regression: the totals of a whole batch were recorded as its first
+    // writer's.
+    #[test]
+    fn a_batch_is_worked_through_once_for_each_document() {
+        let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+        let (one, other) = (Uuid::now_v7(), Uuid::now_v7());
+        let line_of = |bill: Uuid| row(json!({ "bill_ref": bill }));
+        let (of_first, of_second) = (line_of(first), line_of(second));
+        let (was, now) = (
+            row(json!({ "currency": "SAR" })),
+            row(json!({ "currency": "KWD" })),
+        );
+        let written = |values, actor| HookEvent {
+            actor: Some(actor),
+            ..event("bill_line", Uuid::now_v7(), values, None)
+        };
+        let events = [
+            written(&of_first, one),
+            written(&of_second, other),
+            written(&of_first, one),
+            HookEvent {
+                actor: Some(other),
+                ..event("bill", first, &now, Some(&was))
+            },
+        ];
+        let work = work_of(&Bill, &events);
+        assert_eq!(work.len(), 2, "{work:?}");
+        assert!(work[&first].lines);
+        assert_eq!(work[&first].moved, BTreeSet::from(["currency"]));
+        assert_eq!(work[&first].actor, Some(other), "the last writer");
+        assert_eq!(work[&second].actor, Some(other));
+        assert!(work[&second].lines && work[&second].moved.is_empty());
     }
 
     #[test]

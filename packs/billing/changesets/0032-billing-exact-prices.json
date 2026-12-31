@@ -1,0 +1,226 @@
+{
+  "author": "packs",
+  "checksum": "sha256:d60b387caa706089242fb2e980f20de1b223253a59ab445e1f27ed05b2a616de",
+  "closed_at": "2026-12-31T00:00:00Z",
+  "description": "The price of one on an invoice line and a subscription may be finer than its currency, up to six decimals; only what a line comes to is rounded. Where an issued invoice came from is locked with the rest of it, because an invoice of another system is left alone.",
+  "format": "attome-changeset/v1",
+  "id": "01a2cbf8-a620-728d-9771-29e4bcdbdeb9",
+  "layer": "product",
+  "name": "billing-exact-prices",
+  "opened_at": "2026-12-31T00:00:00Z",
+  "operations": [
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "Unit Price",
+          "field_type": "currency",
+          "is_customized": true,
+          "is_filterable": false,
+          "is_required": true,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "unit_price",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": {
+            "decimals": 6
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 1,
+      "target": {
+        "entity": "invoice_line",
+        "field": "unit_price"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "Unit Price",
+          "field_type": "currency",
+          "is_customized": true,
+          "is_filterable": false,
+          "is_required": true,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "unit_price",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": {
+            "decimals": 6
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 2,
+      "target": {
+        "entity": "subscription_line",
+        "field": "unit_price"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "data_classification": "general",
+          "display_name": "Unit Price",
+          "field_type": "currency",
+          "is_customized": true,
+          "is_filterable": false,
+          "is_required": true,
+          "is_sensitive": false,
+          "is_sortable": false,
+          "logicalname": "unit_price",
+          "lookup_entity": null,
+          "max_length": null,
+          "on_target_delete": "orphan",
+          "options": {
+            "decimals": 6
+          }
+        }
+      },
+      "op": "update_field",
+      "phase": "expand",
+      "seq": 3,
+      "target": {
+        "entity": "subscription_segment",
+        "field": "unit_price"
+      }
+    },
+    {
+      "args": {
+        "definition": {
+          "applies_to": "all",
+          "condition": {
+            "all": [
+              {
+                "field": "status",
+                "op": "is_not_empty"
+              },
+              {
+                "field": "status",
+                "op": "ne",
+                "value": "draft"
+              }
+            ]
+          },
+          "description": "Once an invoice is issued its buyer, dates, number and amounts never change; corrections are credit and debit notes. Payment fields stay open for receipts.",
+          "display_name": "Issued invoices are locked",
+          "display_order": 0,
+          "entity_logicalname": "invoice",
+          "is_active": true,
+          "kind": "business",
+          "message": null,
+          "name": "invoice_locked_after_issue",
+          "policies": [
+            {
+              "field": "kind",
+              "type": "disabled"
+            },
+            {
+              "field": "source",
+              "type": "disabled"
+            },
+            {
+              "field": "invoice_number",
+              "type": "disabled"
+            },
+            {
+              "field": "account_ref",
+              "type": "disabled"
+            },
+            {
+              "field": "contact_ref",
+              "type": "disabled"
+            },
+            {
+              "field": "billing_address",
+              "type": "disabled"
+            },
+            {
+              "field": "buyer_vat_number",
+              "type": "disabled"
+            },
+            {
+              "field": "currency",
+              "type": "disabled"
+            },
+            {
+              "field": "fx_rate",
+              "type": "disabled"
+            },
+            {
+              "field": "payment_terms_days",
+              "type": "disabled"
+            },
+            {
+              "field": "issued_date",
+              "type": "disabled"
+            },
+            {
+              "field": "due_date",
+              "type": "disabled"
+            },
+            {
+              "field": "supply_date",
+              "type": "disabled"
+            },
+            {
+              "field": "series_key",
+              "type": "disabled"
+            },
+            {
+              "field": "original_invoice_ref",
+              "type": "disabled"
+            },
+            {
+              "field": "net_total",
+              "type": "disabled"
+            },
+            {
+              "field": "discount_total",
+              "type": "disabled"
+            },
+            {
+              "field": "vat_total",
+              "type": "disabled"
+            },
+            {
+              "field": "grand_total",
+              "type": "disabled"
+            },
+            {
+              "field": "language",
+              "type": "disabled"
+            }
+          ],
+          "severity": "error",
+          "target_field": null
+        }
+      },
+      "op": "upsert_rule",
+      "phase": "expand",
+      "seq": 4,
+      "target": {
+        "entity": "invoice",
+        "rule": "invoice_locked_after_issue"
+      }
+    }
+  ],
+  "requires": {
+    "modules": [
+      "core",
+      "view"
+    ],
+    "platform": ">=0.1.0"
+  },
+  "scope": "billing",
+  "seq": 32,
+  "title": "Pack: an invoice bills the price that was agreed"
+}

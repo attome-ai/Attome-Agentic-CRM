@@ -21,13 +21,33 @@ A money field (field type `currency`) stores an amount together with the currenc
 
 On a create or update that sets an amount:
 
-1. The currency is the one the request sends in `<field>_currency`; on an update that sends none,
-   the record's stored currency; otherwise the base currency. It is written with the amount.
+1. The currency is the one the request sends in `<field>_currency`; else the one the document names
+   for all its amounts in its field `currency` (a line takes that of its quote, order or invoice);
+   else, on an update, the record's stored currency; otherwise the base currency. It is written with
+   the amount.
 2. The amount is rounded half away from zero to the currency's decimals: KWD, BHD, OMR, JOD,
-   IQD, LYD and TND to 3, JPY, KRW, VND, CLP, ISK and UGX to 0, the others to 2.
+   IQD, LYD and TND to 3, JPY, KRW, VND, CLP, ISK and UGX to 0, the others to 2. A field with the
+   option `decimals` keeps that many where the currency has fewer.
 3. A currency the `currency` table does not hold is refused with a 422 naming `<field>_currency`.
 
-Changing only the currency of a stored amount does not round the amount again.
+Changing only the `<field>_currency` of a stored amount does not round the amount again. Changing the
+`currency` of a document moves the amounts it already has to that currency, those of its lines
+included: the same numbers, rounded to what the new currency has or the field keeps.
+
+## Prices finer than the currency
+
+The price of one piece can be finer than anything the currency can pay: a message at SAR 0.045, a
+screw at SAR 0.0125. The money field that holds it says so with an option, from 0 to 6:
+
+```json
+{"decimals": 6}
+```
+
+The Sales and Billing packs set it on the unit prices of their lines and on the prices, costs and
+price breaks of price lists. Only the price keeps the finer decimals. What a line comes to is worked
+out with the exact price and then rounded to the currency: 100,000 messages at SAR 0.045 come to
+SAR 4,500.00. Lists, forms, printed invoices and the portal show a price with all its decimals and a
+total with those of its currency.
 
 ## The currency table
 

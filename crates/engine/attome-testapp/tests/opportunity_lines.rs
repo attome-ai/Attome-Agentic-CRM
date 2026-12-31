@@ -567,6 +567,29 @@ fn picker_filters_by_price_list_and_date() {
             assert_eq!(num(&page["items"][0]["list_price"]), 100.0, "{page}");
         }
 
+        // regression: whoever needed the prices of a bundle read the first 200
+        // of the list, and the total left out what came after them.
+        let only = |which: &str| {
+            format!(
+                "/api/v1/sales/price-lists/{}/products?product={which}",
+                f.price_list
+            )
+        };
+        let both = format!("{}, {}", f.product, f.other_product);
+        let (status, page) = app
+            .request(Method::GET, &only(&both.replace(' ', "%20")), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let mut found = ids(&page);
+        found.sort();
+        let mut wanted = vec![f.product.to_string(), f.other_product.to_string()];
+        wanted.sort();
+        assert_eq!(found, wanted, "{page}");
+        let (status, page) = app
+            .request(Method::GET, &only(&format!("{},x", f.product)), None)
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{page}");
+
         // A list that ended yesterday offers its products only on a day it
         // was valid.
         let ended = price_list(&app, &format!("Old {}", f.deal), Some("yesterday")).await;

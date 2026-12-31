@@ -4,7 +4,8 @@
 //! cart prices it) and before VAT, the live promotions are applied in a fixed
 //! order: percent, amount, buy X get Y, free shipping, bundle. Each offer
 //! takes from what earlier offers left of a line, so offers stack without
-//! taking a line below zero. A promotion (sales pack changesets 0030, 0032)
+//! taking a line below zero, and takes what the currency can pay. A
+//! promotion (sales pack changesets 0030, 0032)
 //! is live while `is_enabled`, inside its `starts_on`..`ends_on` window, at
 //! or above its `min_subtotal`, and when its `eligibility_rule` (Z11,
 //! `attome-rules`) holds for the cart; a promotion with coupons applies only
@@ -22,6 +23,7 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
+use attome_billing::tax::round;
 use attome_core::EngineState;
 use attome_types::AppError;
 use chrono::{DateTime, Utc};
@@ -80,6 +82,8 @@ pub struct PricedLine {
     pub product: Uuid,
     pub quantity: Decimal,
     pub unit_price: Decimal,
+    /// What it comes to, as the currency can pay it.
+    pub amount: Decimal,
 }
 
 /// What one offer takes off.
@@ -111,8 +115,9 @@ fn take(
     left: &mut [Decimal],
     i: usize,
     amount: Decimal,
+    places: u32,
 ) -> Option<Discount> {
-    let amount = amount.round_dp(2).min(left[i]).max(Decimal::ZERO);
+    let amount = round(amount, places).min(left[i]).max(Decimal::ZERO);
     if amount.is_zero() {
         return None;
     }
@@ -126,13 +131,15 @@ fn take(
 }
 
 /// `amount` spread over the lines `idx` in proportion to what is left of
-/// them, the last taking the rounding remainder.
+/// them. Each takes its share of the running total, so that together they
+/// take exactly the amount.
 fn spread(
     offer: &Offer,
     lines: &[PricedLine],
     left: &mut [Decimal],
     idx: &[usize],
     amount: Decimal,
+    places: u32,
 ) -> Vec<Discount> {
     let base: Decimal = idx.iter().map(|&i| left[i]).sum();
     if base <= Decimal::ZERO {
@@ -140,37 +147,44 @@ fn spread(
     }
     let amount = amount.min(base);
     let mut out = Vec::new();
-    let mut given = Decimal::ZERO;
-    for (n, &i) in idx.iter().enumerate() {
-        let share = if n + 1 == idx.len() {
-            amount - given
-        } else {
-            (amount * left[i] / base).round_dp(2)
-        };
+    let (mut running, mut given) = (Decimal::ZERO, Decimal::ZERO);
+    for &i in idx {
+        running += left[i];
+        let share = round(amount * running / base, places) - given;
         given += share;
-        out.extend(take(offer, lines, left, i, share));
+        out.extend(take(offer, lines, left, i, share, places));
     }
     out
 }
 
 /// Percent off each matching line. Pure.
-pub fn apply_percent(offer: &Offer, lines: &[PricedLine], left: &mut [Decimal]) -> Vec<Discount> {
+pub fn apply_percent(
+    offer: &Offer,
+    lines: &[PricedLine],
+    left: &mut [Decimal],
+    places: u32,
+) -> Vec<Discount> {
     let rate = offer.value / Decimal::ONE_HUNDRED;
     (0..lines.len())
         .filter(|&i| matches(offer, &lines[i]))
         .filter_map(|i| {
             let amount = left[i] * rate;
-            take(offer, lines, left, i, amount)
+            take(offer, lines, left, i, amount, places)
         })
         .collect()
 }
 
 /// An amount off the matching lines together. Pure.
-pub fn apply_amount(offer: &Offer, lines: &[PricedLine], left: &mut [Decimal]) -> Vec<Discount> {
+pub fn apply_amount(
+    offer: &Offer,
+    lines: &[PricedLine],
+    left: &mut [Decimal],
+    places: u32,
+) -> Vec<Discount> {
     let idx: Vec<usize> = (0..lines.len())
         .filter(|&i| matches(offer, &lines[i]))
         .collect();
-    spread(offer, lines, left, &idx, offer.value)
+    spread(offer, lines, left, &idx, offer.value, places)
 }
 
 /// Buy X get Y free of a matching line: of every X + Y bought, Y are free.
@@ -179,6 +193,7 @@ pub fn apply_buy_x_get_y(
     offer: &Offer,
     lines: &[PricedLine],
     left: &mut [Decimal],
+    places: u32,
 ) -> Vec<Discount> {
     let group = offer.buy + offer.get;
     if offer.buy <= Decimal::ZERO || offer.get <= Decimal::ZERO {
@@ -188,7 +203,7 @@ pub fn apply_buy_x_get_y(
         .filter(|&i| matches(offer, &lines[i]))
         .filter_map(|i| {
             let free = (lines[i].quantity / group).floor() * offer.get;
-            take(offer, lines, left, i, free * lines[i].unit_price)
+            take(offer, lines, left, i, free * lines[i].unit_price, places)
         })
         .collect()
 }
@@ -207,7 +222,12 @@ pub fn apply_free_shipping(offer: &Offer, shipping: Decimal) -> Vec<Discount> {
 }
 
 /// The offer's value off each complete set of the bundle's products. Pure.
-pub fn apply_bundle(offer: &Offer, lines: &[PricedLine], left: &mut [Decimal]) -> Vec<Discount> {
+pub fn apply_bundle(
+    offer: &Offer,
+    lines: &[PricedLine],
+    left: &mut [Decimal],
+    places: u32,
+) -> Vec<Discount> {
     if offer.bundle.is_empty() {
         return Vec::new();
     }
@@ -228,19 +248,20 @@ pub fn apply_bundle(offer: &Offer, lines: &[PricedLine], left: &mut [Decimal]) -
     let idx: Vec<usize> = (0..lines.len())
         .filter(|&i| offer.bundle.contains(&lines[i].product))
         .collect();
-    spread(offer, lines, left, &idx, offer.value * sets)
+    spread(offer, lines, left, &idx, offer.value * sets, places)
 }
 
 /// Every live offer applied to `lines` and `shipping`, in the pricing
-/// order. Pure.
+/// order, each amount with the currency's `places` decimals. Pure.
 pub fn price_offers(
     offers: &[Offer],
     lines: &[PricedLine],
     shipping: Decimal,
+    places: u32,
     now: DateTime<Utc>,
 ) -> Vec<Discount> {
-    let subtotal: Decimal = lines.iter().map(|l| l.quantity * l.unit_price).sum();
-    let mut left: Vec<Decimal> = lines.iter().map(|l| l.quantity * l.unit_price).collect();
+    let subtotal: Decimal = lines.iter().map(|l| l.amount).sum();
+    let mut left: Vec<Decimal> = lines.iter().map(|l| l.amount).collect();
     let mut live: Vec<&Offer> = offers
         .iter()
         .filter(|o| in_window(o.starts_on, o.ends_on, now) && subtotal >= o.min_subtotal)
@@ -250,15 +271,15 @@ pub fn price_offers(
     let mut out = Vec::new();
     for offer in live {
         let found = match offer.kind {
-            OfferKind::Percent => apply_percent(offer, lines, &mut left),
-            OfferKind::Amount => apply_amount(offer, lines, &mut left),
-            OfferKind::BuyXGetY => apply_buy_x_get_y(offer, lines, &mut left),
+            OfferKind::Percent => apply_percent(offer, lines, &mut left, places),
+            OfferKind::Amount => apply_amount(offer, lines, &mut left, places),
+            OfferKind::BuyXGetY => apply_buy_x_get_y(offer, lines, &mut left, places),
             OfferKind::FreeShipping => {
                 let d = apply_free_shipping(offer, shipping_left);
                 shipping_left = Decimal::ZERO;
                 d
             }
-            OfferKind::Bundle => apply_bundle(offer, lines, &mut left),
+            OfferKind::Bundle => apply_bundle(offer, lines, &mut left, places),
         };
         out.extend(found);
     }
@@ -403,7 +424,10 @@ pub async fn redeem_coupon(
     .await
     .map_err(AppError::internal)?;
     let Some((coupon, used, max, per_customer)) = coupon else {
-        return Err(AppError::Validation("no such coupon".into()));
+        return Err(AppError::in_words(
+            "There is no such discount code.",
+            "لا يوجد رمز خصم كهذا.",
+        ));
     };
     let earlier: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM coupon_redemption WHERE coupon_ref = $1 AND order_ref = $2 \
@@ -423,7 +447,9 @@ pub async fn redeem_coupon(
         dec(per_customer.as_deref()),
     );
     if max > Decimal::ZERO && used >= max {
-        return Err(AppError::Conflict("the coupon is used up"));
+        return Err(AppError::Conflict(
+            "coupon_used_up: the coupon has no use left",
+        ));
     }
     if let (Some(contact), true) = (contact, per_customer > Decimal::ZERO) {
         let theirs: i64 = sqlx::query_scalar(
@@ -438,7 +464,7 @@ pub async fn redeem_coupon(
         .map_err(AppError::internal)?;
         if Decimal::from(theirs) >= per_customer {
             return Err(AppError::Conflict(
-                "the coupon is used up for this customer",
+                "coupon_used_by_you: the customer used the coupon as often as they may",
             ));
         }
     }
@@ -496,6 +522,7 @@ mod tests {
             product: Uuid::from_u128(product),
             quantity: d(quantity),
             unit_price: d(price),
+            amount: d(quantity) * d(price),
         }
     }
 
@@ -510,12 +537,13 @@ mod tests {
             &[offer(OfferKind::Percent, "10")],
             &lines,
             Decimal::ZERO,
+            2,
             Utc::now(),
         );
         assert_eq!(total(&got), d("13"));
         let mut only = offer(OfferKind::Percent, "10");
         only.product = Some(Uuid::from_u128(11));
-        let got = price_offers(&[only], &lines, Decimal::ZERO, Utc::now());
+        let got = price_offers(&[only], &lines, Decimal::ZERO, 2, Utc::now());
         assert_eq!(total(&got), d("3"));
         // Offers stack in the pricing order, not the listed one: 10% of
         // 100 first, then 20 off the 90 left.
@@ -523,7 +551,13 @@ mod tests {
             offer(OfferKind::Amount, "20"),
             offer(OfferKind::Percent, "10"),
         ];
-        let got = price_offers(&offers, &[line(10, "1", "100")], Decimal::ZERO, Utc::now());
+        let got = price_offers(
+            &offers,
+            &[line(10, "1", "100")],
+            Decimal::ZERO,
+            2,
+            Utc::now(),
+        );
         assert_eq!(got[0].amount, d("10"));
         assert_eq!(total(&got), d("30"));
     }
@@ -535,6 +569,7 @@ mod tests {
             &[offer(OfferKind::Amount, "25")],
             &lines,
             Decimal::ZERO,
+            2,
             Utc::now(),
         );
         assert_eq!(total(&got), d("25"));
@@ -543,9 +578,49 @@ mod tests {
             &[offer(OfferKind::Amount, "500")],
             &lines,
             Decimal::ZERO,
+            2,
             Utc::now(),
         );
         assert_eq!(total(&got), d("100"), "never below zero");
+    }
+
+    // regression: a discount was worked out to two decimals in every currency.
+    #[test]
+    fn a_discount_is_an_amount_the_currency_can_pay() {
+        let third = [offer(OfferKind::Percent, "33.3333")];
+        let off = |places: u32| {
+            price_offers(
+                &third,
+                &[line(10, "1", "100")],
+                Decimal::ZERO,
+                places,
+                Utc::now(),
+            )[0]
+            .amount
+        };
+        assert_eq!(off(0), d("33"), "yen have no decimals");
+        assert_eq!(off(2), d("33.33"));
+        assert_eq!(off(3), d("33.333"), "dinars have three");
+        // Spread over three equal lines, nothing gets lost.
+        let lines = [
+            line(10, "1", "10"),
+            line(11, "1", "10"),
+            line(12, "1", "10"),
+        ];
+        let got = price_offers(
+            &[offer(OfferKind::Amount, "10")],
+            &lines,
+            Decimal::ZERO,
+            0,
+            Utc::now(),
+        );
+        let parts: Vec<Decimal> = got.iter().map(|x| x.amount).collect();
+        assert_eq!(parts, [d("3"), d("4"), d("3")]);
+        // Nor is more taken off than was offered: half a yen each, four times.
+        let lines = [10, 11, 12, 13].map(|product| line(product, "1", "10"));
+        let two = [offer(OfferKind::Amount, "2")];
+        let got = price_offers(&two, &lines, Decimal::ZERO, 0, Utc::now());
+        assert_eq!(total(&got), d("2"));
     }
 
     #[test]
@@ -557,10 +632,11 @@ mod tests {
             &[o.clone()],
             &[line(10, "7", "10")],
             Decimal::ZERO,
+            2,
             Utc::now(),
         );
         assert_eq!(total(&got), d("20"), "two groups of three: two free");
-        let got = price_offers(&[o], &[line(10, "2", "10")], Decimal::ZERO, Utc::now());
+        let got = price_offers(&[o], &[line(10, "2", "10")], Decimal::ZERO, 2, Utc::now());
         assert!(got.is_empty());
     }
 
@@ -570,6 +646,7 @@ mod tests {
             &[offer(OfferKind::FreeShipping, "0")],
             &[line(10, "1", "10")],
             d("25"),
+            2,
             Utc::now(),
         );
         assert_eq!(got.len(), 1);
@@ -577,7 +654,7 @@ mod tests {
         assert_eq!(got[0].amount, d("25"));
         let mut gated = offer(OfferKind::FreeShipping, "0");
         gated.min_subtotal = d("200");
-        assert!(price_offers(&[gated], &[line(10, "1", "10")], d("25"), Utc::now()).is_empty());
+        assert!(price_offers(&[gated], &[line(10, "1", "10")], d("25"), 2, Utc::now()).is_empty());
     }
 
     #[test]
@@ -585,9 +662,9 @@ mod tests {
         let mut o = offer(OfferKind::Bundle, "15");
         o.bundle = vec![Uuid::from_u128(10), Uuid::from_u128(11)];
         let lines = [line(10, "2", "50"), line(11, "3", "20")];
-        let got = price_offers(&[o.clone()], &lines, Decimal::ZERO, Utc::now());
+        let got = price_offers(&[o.clone()], &lines, Decimal::ZERO, 2, Utc::now());
         assert_eq!(total(&got), d("30"), "two complete sets");
-        let got = price_offers(&[o], &[line(10, "2", "50")], Decimal::ZERO, Utc::now());
+        let got = price_offers(&[o], &[line(10, "2", "50")], Decimal::ZERO, 2, Utc::now());
         assert!(got.is_empty(), "no set without every product");
     }
 
@@ -596,9 +673,11 @@ mod tests {
         let now = Utc::now();
         let mut o = offer(OfferKind::Percent, "10");
         o.ends_on = Some(now - Duration::days(1));
-        assert!(price_offers(&[o.clone()], &[line(10, "1", "100")], Decimal::ZERO, now).is_empty());
+        assert!(
+            price_offers(&[o.clone()], &[line(10, "1", "100")], Decimal::ZERO, 2, now).is_empty()
+        );
         o.ends_on = None;
         o.starts_on = Some(now + Duration::days(1));
-        assert!(price_offers(&[o], &[line(10, "1", "100")], Decimal::ZERO, now).is_empty());
+        assert!(price_offers(&[o], &[line(10, "1", "100")], Decimal::ZERO, 2, now).is_empty());
     }
 }

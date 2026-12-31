@@ -3786,6 +3786,72 @@ fn restore_undeletes_a_soft_deleted_record() {
     })
 }
 
+/// A field that every record must have asks it of the records in use only: one
+/// in the recycle bin does not stand in the way, and says why it cannot come
+/// back. Records that are never changed can have such a field too.
+// op: POST /api/v1/admin/entities/{entity_id}/fields, POST /api/v1/{entity}, DELETE /api/v1/{entity}/{id}, POST /api/v1/{entity}/{id}/restore
+#[test]
+fn a_strictly_required_field_asks_nothing_of_deleted_records() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let cookie = seed_admin(&system).await;
+        let db = system.state().base.db.clone();
+        let app = full_app(system);
+        let strict = r#"{"logicalname":"region","name":"Region","field_type":"text",
+            "is_required":true,"options":{"strict":true}}"#;
+
+        let (entity, entity_id) = create_entity(&app, &cookie, "strictbin").await;
+        let title = r#"{"logicalname":"title","name":"Title","field_type":"text"}"#;
+        create_field(&app, &cookie, &entity_id, title).await;
+        let new = Some(r#"{"title":"old"}"#.to_owned());
+        let uri = format!("/api/v1/{entity}");
+        let (status, record) = call(&app, "POST", &uri, &cookie, None, new).await;
+        assert_eq!(status, StatusCode::CREATED, "{record:?}");
+        let id = record["id"].as_str().expect("record id");
+        let deleted = Request::builder()
+            .method("DELETE")
+            .uri(format!("{uri}/{id}"))
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(deleted).await.expect("delete");
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+
+        create_field(&app, &cookie, &entity_id, strict).await;
+        let back = format!("{uri}/{id}/restore");
+        let (status, body) = call(&app, "POST", &back, &cookie, None, None).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body:?}");
+        let said = body["message"].as_str().unwrap_or_default();
+        assert!(said.contains("every record needs now"), "{body:?}");
+        assert!(body["translations"]["ar"].is_string(), "{body:?}");
+
+        // regression: their table has no `is_active`, and this was a 500.
+        let log = format!("strictlog_{}", &Uuid::now_v7().simple().to_string()[..12]);
+        let (status, created) = call(
+            &app,
+            "POST",
+            "/api/v1/admin/entities",
+            &cookie,
+            None,
+            Some(format!(
+                r#"{{"logicalname":"{log}","name":"Log","is_append_only":true}}"#
+            )),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{created:?}");
+        create_field(&app, &cookie, created["id"].as_str().unwrap(), strict).await;
+        let rule: String = sqlx::query_scalar(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint \
+              WHERE conrelid = to_regclass($1) AND contype = 'c'",
+        )
+        .bind(&log)
+        .fetch_one(&db)
+        .await
+        .expect("the rule");
+        assert_eq!(rule, "CHECK ((region IS NOT NULL))");
+    })
+}
+
 /// `restore_one`'s `RETURNING` row is decoded through `row_to_json`, the same
 /// shape `create_one`/`update_one` use — decoding a multi-column `RETURNING`
 /// straight into one JSON value failed sqlx's type check on the leading `id`
@@ -11542,6 +11608,72 @@ fn cascade_depth_three_levels_delete_and_restore() {
                 "{entity} must come back with the restore"
             );
         }
+    })
+}
+
+// op: POST /api/v1/{entity}, DELETE /api/v1/{entity}/{id}, GET /api/v1/{entity}/{id}
+#[test]
+fn a_held_record_is_not_deleted_along_with_another() {
+    attome_testkit::run_shared(async {
+        let system = skip_if_no_db!(test_system().await);
+        let cookie = seed_admin(&system).await;
+        let state = system.state().clone();
+        let app = full_app(system);
+        let [top, mid, leaf] = cascade_chain(&app, &cookie, &state, "cascade-deactivate").await;
+        let t = cascade_record(&app, &cookie, &top, r#"{"title":"t"}"#.into()).await;
+        let m = cascade_record(&app, &cookie, &mid, format!(r#"{{"top_ref":"{t}"}}"#)).await;
+        let l = cascade_record(&app, &cookie, &leaf, format!(r#"{{"mid_ref":"{m}"}}"#)).await;
+        let hold: Uuid = sqlx::query_scalar(
+            "INSERT INTO legal_hold (entity_logicalname, record_id, matter_reference, placed_by) \
+             VALUES ($1, $2, 'Case 42', $3) RETURNING id",
+        )
+        .bind(&leaf)
+        .bind(l.parse::<Uuid>().expect("id"))
+        .bind(Uuid::now_v7())
+        .fetch_one(&state.base.db)
+        .await
+        .expect("place a hold");
+
+        // Two levels down, the hold refuses the whole delete.
+        let (status, body) =
+            cascade_call(&app, &cookie, "DELETE", format!("/api/v1/{top}/{t}"), None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body:?}");
+        assert!(
+            body["message"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with("legal_hold_below:"),
+            "{body:?}"
+        );
+        for (entity, id) in [(&top, &t), (&mid, &m), (&leaf, &l)] {
+            let (status, _) =
+                cascade_call(&app, &cookie, "GET", format!("/api/v1/{entity}/{id}"), None).await;
+            assert_eq!(status, StatusCode::OK, "{entity} must still be live");
+        }
+
+        // A job that is already under way leaves the held record alone too.
+        attome_records::entity_mutation::run_cascade_deactivate_job(
+            &state.base.db,
+            &mid,
+            m.parse().expect("id"),
+            &leaf,
+            "mid_ref",
+            Uuid::now_v7(),
+        )
+        .await
+        .expect("the job ends");
+        let (status, _) =
+            cascade_call(&app, &cookie, "GET", format!("/api/v1/{leaf}/{l}"), None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        sqlx::query("UPDATE legal_hold SET released_at = now() WHERE id = $1")
+            .bind(hold)
+            .execute(&state.base.db)
+            .await
+            .expect("release the hold");
+        let (status, body) =
+            cascade_call(&app, &cookie, "DELETE", format!("/api/v1/{top}/{t}"), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body:?}");
     })
 }
 

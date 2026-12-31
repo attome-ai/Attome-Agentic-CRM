@@ -378,13 +378,14 @@ fn a_line_adds_up_in_a_currency_without_decimals() {
         w.change("quote", quote, json!({ "currency": "JPY" }))
             .await
             .expect("another currency");
+        // The price of one stays as it was agreed; what is paid is rounded.
         assert_eq!(
             w.amounts("quote_line", line, &of_line).await,
-            ["33", "99", "15"]
+            ["33.35", "100", "15"]
         );
         assert_eq!(
             w.amounts("quote", quote, &QUOTE_TOTALS).await,
-            ["99", "0", "15", "114"]
+            ["100", "0", "15", "115"]
         );
     });
 }
@@ -587,6 +588,296 @@ fn a_deal_comes_to_the_same_as_quote_order_and_invoice() {
                 .await,
             ["375.49", "44.5", "15.82", "391.31"]
         );
+    });
+}
+
+// feature: D8
+// regression: 100,000 messages at 0.045 riyals were 4,500 on the quote and
+// 5,000 on the order and the invoice, which kept the price to two decimals.
+#[test]
+fn a_price_finer_than_the_currency_stays_what_it_is() {
+    attome_testkit::run_shared(async {
+        let Some(w) = World::start().await else {
+            return;
+        };
+        let message = w.product(Some("0.045"), None).await;
+        let quote = w.quote(json!({})).await;
+        let line = json!({ "quote_ref": quote, "product_ref": message, "quantity": 100_000 });
+        w.create("quote_line", line).await.expect("a quote line");
+        let agreed = ["4500", "0", "675", "5175"];
+        assert_eq!(w.amounts("quote", quote, &QUOTE_TOTALS).await, agreed);
+        assert_eq!(w.submit(quote).await.expect("sent"), "sent");
+        w.change("quote", quote, json!({ "status": "accepted" }))
+            .await
+            .expect("accepted");
+
+        let made = w
+            .asked(Method::POST, &format!("/api/v1/sales/quotes/{quote}/order"))
+            .await;
+        let order = id_in(&made, "order_id");
+        assert_eq!(w.amounts("order", order, &ORDER_TOTALS).await, agreed);
+        let confirmed = w
+            .asked(
+                Method::POST,
+                &format!("/api/v1/sales/orders/{order}/confirm"),
+            )
+            .await;
+        attome_billing::requests::process_pending(&w.app.state)
+            .await
+            .expect("the billing sweep");
+        let invoice: Option<Uuid> =
+            sqlx::query_scalar("SELECT invoice_ref FROM billing_invoice_request WHERE id = $1")
+                .bind(id_in(&confirmed, "invoice_request_id"))
+                .fetch_one(w.app.db())
+                .await
+                .expect("the order's request");
+        let invoice = invoice.expect("its invoice");
+        assert_eq!(w.amounts("invoice", invoice, &INVOICE_TOTALS).await, agreed);
+        for (line, link, document) in [
+            ("order_line", "order_ref", order),
+            ("invoice_line", "invoice_ref", invoice),
+        ] {
+            let prices: Vec<String> = sqlx::query_scalar(&format!(
+                "SELECT trim_scale(unit_price)::text FROM \"{line}\" WHERE \"{link}\" = $1"
+            ))
+            .bind(document)
+            .fetch_all(w.app.db())
+            .await
+            .expect("its prices");
+            assert_eq!(prices, ["0.045"], "{line}");
+        }
+    });
+}
+
+// feature: F4
+// regression: another currency or another day set the amount of an invoice
+// without lines to nothing, and worked out one that another system had made.
+#[test]
+fn an_invoice_keeps_the_amount_nobody_worked_out_here() {
+    attome_testkit::run_shared(async {
+        let Some(w) = World::start().await else {
+            return;
+        };
+        let changes = [
+            json!({ "currency": "USD" }),
+            json!({ "issued_date": "2026-12-01" }),
+        ];
+        let typed = json!({
+            "kind": "invoice", "status": "draft", "currency": "SAR",
+            "account_ref": w.account, "amount": 500,
+        });
+        let typed = w.create("invoice", typed).await.expect("an invoice");
+        let mirrored = json!({
+            "kind": "invoice", "status": "draft", "currency": "SAR", "source": "external_mirror",
+            "account_ref": w.account, "amount": 114,
+        });
+        let mirrored = w.create("invoice", mirrored).await.expect("a mirrored one");
+        let line = json!({
+            "invoice_ref": mirrored, "description": "As billed there", "quantity": 1,
+            "unit_price": 100, "vat_rate": 15, "vat_amount": 14, "line_total": 114,
+        });
+        let line = w.create("invoice_line", line).await.expect("its line");
+        for change in changes {
+            for (invoice, amount) in [(typed, "500"), (mirrored, "114")] {
+                w.change("invoice", invoice, change.clone())
+                    .await
+                    .expect("a change");
+                assert_eq!(
+                    w.amounts("invoice", invoice, &["amount"]).await,
+                    [amount],
+                    "{change}"
+                );
+            }
+            assert_eq!(
+                w.amounts("invoice_line", line, &["vat_amount", "line_total"])
+                    .await,
+                ["14", "114"],
+                "{change}"
+            );
+        }
+    });
+}
+
+// feature: F4
+// regression: on a day without a VAT rate the lines went with the invoice's
+// new currency, and its totals stayed in the old one.
+#[test]
+fn a_draft_invoice_comes_to_what_its_lines_say_on_any_day() {
+    attome_testkit::run_shared(async {
+        let Some(w) = World::start().await else {
+            return;
+        };
+        let draft = json!({
+            "kind": "invoice", "status": "draft", "currency": "SAR", "account_ref": w.account,
+        });
+        let invoice = w.create("invoice", draft).await.expect("a draft");
+        let line = json!({
+            "invoice_ref": invoice, "description": "Work", "quantity": 3, "unit_price": 33.35,
+        });
+        let line = w.create("invoice_line", line).await.expect("a line");
+        assert_eq!(
+            w.amounts("invoice", invoice, &["grand_total"]).await,
+            ["115.06"]
+        );
+        let elsewhere = json!({ "currency": "JPY", "issued_date": "2015-01-01" });
+        w.change("invoice", invoice, elsewhere)
+            .await
+            .expect("another currency on a day before VAT");
+        assert_eq!(
+            w.amounts("invoice_line", line, &["line_total"]).await,
+            ["115"]
+        );
+        assert_eq!(
+            w.amounts("invoice", invoice, &["grand_total"]).await,
+            ["115"]
+        );
+    });
+}
+
+// feature: F4
+// regression: issuing an invoice while somebody saved one of its lines could
+// end in a deadlock, because each began with what the other needed next.
+#[test]
+fn issuing_waits_for_a_line_that_is_being_saved() {
+    attome_testkit::run_shared(async {
+        let Some(w) = World::start().await else {
+            return;
+        };
+        let draft = json!({
+            "kind": "invoice", "status": "draft", "currency": "SAR", "account_ref": w.account,
+            "payment_terms_days": 30, "series_key": "LK",
+        });
+        let invoice = w.create("invoice", draft).await.expect("a draft");
+        let line = json!({
+            "invoice_ref": invoice, "description": "Work", "quantity": 1, "unit_price": 100,
+        });
+        let line = w.create("invoice_line", line).await.expect("a line");
+
+        // A save looks at the invoice first, so that nobody issues it now.
+        let mut saving = attome_db::tx::begin(w.app.db()).await.expect("a save");
+        sqlx::query("SELECT id FROM invoice WHERE id = $1 FOR SHARE")
+            .bind(invoice)
+            .execute(&mut *saving)
+            .await
+            .expect("the invoice is looked at");
+        let issuing = attome_billing::issue::do_issue(&w.state, &w.ctx, invoice);
+        let finishing = async {
+            // Until the other one waits; five seconds at most.
+            for _ in 0..100 {
+                let waits: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity \
+                      WHERE datname = current_database() AND wait_event_type = 'Lock')",
+                )
+                .fetch_one(w.app.db())
+                .await
+                .expect("who waits");
+                if waits {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            sqlx::query("SET LOCAL lock_timeout = '2s'")
+                .execute(&mut *saving)
+                .await
+                .expect("a limit");
+            sqlx::query("UPDATE invoice_line SET description = 'Work done' WHERE id = $1")
+                .bind(line)
+                .execute(&mut *saving)
+                .await
+                .expect("the line is free");
+            saving.commit().await.expect("saved");
+        };
+        let (issued, ()) = tokio::join!(issuing, finishing);
+        issued.expect("issued after the save");
+        assert_eq!(
+            w.texts("invoice_line", line, &["description"]).await,
+            [Some("Work done".to_owned())]
+        );
+    });
+}
+
+// feature: A15-T2
+// regression: merging a quote into one the customer already had put lines on
+// it, and the totals of the one that stayed did not follow.
+#[test]
+fn merging_two_quotes_moves_lines_between_drafts_only() {
+    attome_testkit::run_shared(async {
+        let Some(w) = World::start().await else {
+            return;
+        };
+        let product = w.product(Some("100"), None).await;
+        let with_line = async |more: Value, quantity: i32| {
+            let quote = w.quote(more).await;
+            let line = json!({
+                "quote_ref": quote, "product_ref": product, "quantity": quantity,
+                "unit_price": 100,
+            });
+            w.create("quote_line", line).await.expect("a line");
+            quote
+        };
+        let merge = async |kept: Uuid, other: Uuid| {
+            let user = w.app.admin.id;
+            w.settled(attome_records::entity_crud::do_merge_core(
+                &w.state, &w.ctx, "quote", kept, other, user, None,
+            ))
+            .await
+        };
+        let lines_of = async |quote: Uuid| -> i64 {
+            sqlx::query_scalar("SELECT count(*) FROM quote_line WHERE quote_ref = $1")
+                .bind(quote)
+                .fetch_one(w.app.db())
+                .await
+                .expect("its lines")
+        };
+
+        let kept = with_line(json!({}), 1).await;
+        let other = with_line(json!({}), 2).await;
+        let merged = merge(kept, other).await.expect("two drafts");
+        assert_eq!(lines_of(kept).await, 2);
+        assert_eq!(
+            w.amounts("quote", kept, &QUOTE_TOTALS).await,
+            ["300", "0", "45", "345"]
+        );
+        // Undone at the version the merge left it at.
+        let version = w.version("quote", kept).await;
+        w.settled(attome_records::entity_crud::undo_merge(
+            &w.state,
+            &w.ctx,
+            w.app.admin.id,
+            merged.merge_log_id,
+            Some(version),
+        ))
+        .await
+        .expect("undone");
+        for (quote, totals) in [
+            (kept, ["100", "0", "15", "115"]),
+            (other, ["200", "0", "30", "230"]),
+        ] {
+            assert_eq!(lines_of(quote).await, 1);
+            assert_eq!(w.amounts("quote", quote, &QUOTE_TOTALS).await, totals);
+        }
+
+        // negative: dollars do not add up with riyals.
+        let dollars = with_line(json!({ "currency": "USD" }), 1).await;
+        let refused = merge(kept, dollars).await.map(drop);
+        assert!(is_refused(&refused), "two currencies: {refused:?}");
+        // negative: nor does a quote grow that a customer already has, or one
+        // give its lines away.
+        assert_eq!(w.submit(kept).await.expect("sent"), "sent");
+        for (stays, goes) in [(kept, other), (other, kept)] {
+            let refused = merge(stays, goes).await.map(drop);
+            assert!(is_refused(&refused), "a sent quote: {refused:?}");
+        }
+        assert_eq!((lines_of(kept).await, lines_of(other).await), (1, 1));
+        assert_eq!(
+            w.amounts("quote", kept, &QUOTE_TOTALS).await,
+            ["100", "0", "15", "115"]
+        );
+        // Without lines there is nothing to add up.
+        let empty = w.quote(json!({ "currency": "USD" })).await;
+        merge(other, empty)
+            .await
+            .expect("an empty quote in dollars");
     });
 }
 
@@ -818,7 +1109,7 @@ fn a_page_can_ask_for_a_price_and_the_vat_rates() {
             listed,
             json!({
                 "product_id": product, "currency": "SAR", "quantity": "2",
-                "unit_price": "100", "source": "price_list",
+                "unit_price": "99.999", "source": "price_list",
                 "vat_category": "zero_rated", "vat_rate": "0",
             })
         );
@@ -865,6 +1156,31 @@ fn a_page_can_ask_for_a_price_and_the_vat_rates() {
             let (status, body) = w.app.request(Method::GET, &query, None).await;
             assert_eq!(status, expected, "{query}: {body}");
         }
+        // regression: whoever could read products and accounts could ask what
+        // a customer pays.
+        // negative: GET /api/v1/sales/products/{id}/price
+        let reader = attome_testapp::seed_user(w.app.db(), "price-reader").await;
+        for right in ["product.read", "account.read"] {
+            sqlx::query(
+                "INSERT INTO user_account_mm_privilege (user_ref, privilege_ref) \
+                 SELECT $1, id FROM privilege WHERE key = $2",
+            )
+            .bind(reader.id)
+            .bind(right)
+            .execute(w.app.db())
+            .await
+            .expect("a right");
+        }
+        for query in [
+            format!("{path}?currency=SAR"),
+            format!("{path}?currency=SAR&account={}", w.account),
+        ] {
+            let (status, body) = w
+                .app
+                .request_as(&reader.cookie, Method::GET, &query, None)
+                .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{query}: {body}");
+        }
 
         let rates = async |day: &str| {
             let body = w
@@ -894,6 +1210,9 @@ fn what_the_server_works_out_is_read_only() {
         for (entity, worked_out, typed) in [
             ("quote_line", "line_total", "quantity"),
             ("order", "grand_total", "shipping_total"),
+            // regression: an order said to come from a shop, and then no
+            // price of its lines was worked out or guarded any more.
+            ("order", "source", "currency"),
             ("invoice", "vat_total", "amount"),
         ] {
             let schema = w

@@ -220,12 +220,14 @@ fn ordered(rows: Vec<QuoteLineRow>, discount_percent: Decimal, places: u32) -> V
         .zip(shares)
         .map(|((row, line), share)| {
             let net = line.net(places) - share;
+            let (unit_price, discount) = priced_to(line.quantity, line.unit_price, net, places);
             LineCopy {
                 product_ref: row.1,
                 description: None,
                 vat_category: row.2,
                 sold: SoldLine {
-                    discount: line.gross(places) - net,
+                    unit_price,
+                    discount,
                     tax: line.vat_on(net, places),
                     ..line
                 },
@@ -863,6 +865,25 @@ mod tests {
         assert_eq!(quote.grand_total, d("465.75"));
     }
 
+    // regression: the order of a quote whose prices are finer than the
+    // currency came to 5,000 where the customer had accepted 4,500.
+    #[test]
+    fn an_order_keeps_a_price_finer_than_the_currency() {
+        let of = |quantity: &str, price: &str| {
+            ordered(vec![quoted(quantity, price, None, "15")], Decimal::ZERO, 2)[0].sold
+        };
+        let line = of("100000", "0.045");
+        assert_eq!((line.unit_price, line.discount), (d("0.045"), d("0")));
+        assert_eq!((line.net(2), line.tax), (d("4500"), d("675")));
+        // A quote from before prices were kept to six decimals.
+        let line = of("1440", "0.69444444444444");
+        assert_eq!(line.unit_price, d("0.694444"));
+        assert_eq!(line.net(2), d("1000"));
+        let line = of("1440000", "0.69444444444444");
+        assert_eq!(line.net(2), d("1000000"));
+        assert!(line.unit_price.normalize().scale() <= 6, "{line:?}");
+    }
+
     #[test]
     fn a_deals_line_keeps_what_it_came_to() {
         let line = dealt(
@@ -927,8 +948,8 @@ mod tests {
 
         let rounded = ordered_line("3", Some("33.33"), None, Some("100"));
         let asked = request_line("SO-1", 0, &rounded, 2).unwrap();
-        assert_eq!(asked.unit_price.as_f64(), Some(33.34));
-        assert_eq!(asked.discount.and_then(|n| n.as_f64()), Some(0.02));
+        assert_eq!(asked.unit_price.as_f64(), Some(33.333));
+        assert!(asked.discount.is_none());
 
         let priced = ordered_line("2", Some("7.25"), None, None);
         let asked = request_line("SO-1", 1, &priced, 2).unwrap();

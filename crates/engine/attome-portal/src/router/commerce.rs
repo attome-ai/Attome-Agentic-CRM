@@ -16,7 +16,7 @@
 //!   badge (F8-T10); 404 while guests cannot check out.
 //! - `GET /{keyword}/api/v1/shop/shipping?country=&city=&total=`: the ways
 //!   to ship an order of that total to an address (F8-T7).
-//! - `POST /{keyword}/api/v1/shop/guest/start` `{phone, lines}` and
+//! - `POST /{keyword}/api/v1/shop/guest/start` `{phone, lines, locale?}` and
 //!   `POST /{keyword}/api/v1/shop/guest/confirm` (with `Idempotency-Key`):
 //!   checkout without a portal account, proved by a code texted to the
 //!   phone (`attome_sales::guest_checkout`), same-origin and limited per
@@ -159,7 +159,7 @@ pub struct CartQuantity {
         (status = 200, description = "The cart", body = Cart),
         (status = 401, description = "Not signed in to the portal", body = ErrorResponse),
         (status = 404, description = "The shop is off, or the product is not on sale to the account", body = ErrorResponse),
-        (status = 422, description = "Not a quantity", body = ErrorResponse),
+        (status = 422, description = "Not a quantity, or the cart holds as many different products as it may", body = ErrorResponse),
     ),
 )]
 async fn set_line(
@@ -461,6 +461,9 @@ async fn shipping(
 pub struct GuestStart {
     pub phone: String,
     pub lines: Vec<GuestLine>,
+    /// The language to text the code in, for example `ar-SA`; without it the deployment's own.
+    #[serde(default)]
+    pub locale: Option<String>,
 }
 
 /// Start a guest checkout
@@ -491,7 +494,14 @@ async fn guest_start(
 ) -> Result<Json<Started>, AppError> {
     let portal = guest_portal(&state, &keyword, &headers, connect).await?;
     Ok(Json(
-        attome_sales::guest_checkout::start(&state, portal.id, &body.phone, &body.lines).await?,
+        attome_sales::guest_checkout::start(
+            &state,
+            portal.id,
+            &body.phone,
+            &body.lines,
+            body.locale.as_deref(),
+        )
+        .await?,
     ))
 }
 

@@ -25,11 +25,13 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use attome_core::EngineState;
+use attome_core::money::readable;
 use attome_docgen::generate::PdfRenderer;
 use attome_html::escape_html;
 use attome_types::AppError;
 use chrono::NaiveDate;
 use object_store::{ObjectStoreExt, path::Path as ObjectPath};
+use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use crate::issue::IssueHook;
@@ -103,6 +105,15 @@ type LineRow = (
     Option<String>,
     Option<String>,
 );
+
+/// A stored number as the document writes it, with `places` decimals or as
+/// many as it needs. Pure.
+fn figure(stored: Option<&str>, places: u32) -> String {
+    stored
+        .and_then(|text| text.trim().parse::<Decimal>().ok())
+        .map(|number| readable(number, places))
+        .unwrap_or_default()
+}
 
 /// What the document shows.
 struct Invoice {
@@ -194,18 +205,20 @@ fn html(
     let (en_title, ar_title) = title(&inv.kind);
     let issued = inv.issued.map(|d| d.to_string()).unwrap_or_default();
     let due = inv.due.map(|d| d.to_string()).unwrap_or_default();
+    let places = crate::tax::minor_units(&inv.currency);
+    let money = |stored: &str| figure(Some(stored), places);
     let mut rows = String::new();
     for (description, quantity, price, rate, vat, total) in lines {
-        let cell = |v: &Option<String>| e(v.as_deref().unwrap_or(""));
+        let cell = |stored: &Option<String>, places| figure(stored.as_deref(), places);
         rows.push_str(&format!(
             "<tr><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}%</td>\
              <td class=\"n\">{}</td><td class=\"n\">{}</td></tr>",
-            cell(description),
-            cell(quantity),
-            cell(price),
-            cell(rate),
-            cell(vat),
-            cell(total)
+            e(description.as_deref().unwrap_or("")),
+            cell(quantity, 0),
+            cell(price, places),
+            cell(rate, 0),
+            cell(vat, places),
+            cell(total, places)
         ));
     }
     let both = |en: &str, ar: &str| {
@@ -264,12 +277,12 @@ fn html(
         total = both("Total", "الإجمالي"),
         rows = rows,
         net_label = both("Total excluding VAT", "الإجمالي غير شامل الضريبة"),
-        net = e(&inv.net),
+        net = money(&inv.net),
         currency = e(&inv.currency),
         vat_total_label = both("VAT total", "مجموع الضريبة"),
-        vat_total = e(&inv.vat),
+        vat_total = money(&inv.vat),
         grand_label = both("Total including VAT", "الإجمالي شامل الضريبة"),
-        grand = e(&inv.grand),
+        grand = money(&inv.grand),
     )
 }
 
@@ -543,9 +556,10 @@ mod tests {
             due: NaiveDate::from_ymd_opt(2026, 11, 17),
             buyer_vat: Some("300000000000003".into()),
             address: None,
-            net: "100".into(),
-            vat: "15".into(),
-            grand: "115".into(),
+            // As a money column hands them out.
+            net: "4500.000000".into(),
+            vat: "675.000000".into(),
+            grand: "5175.000000".into(),
             document: None,
             issuer: None,
             language: "ar_en".into(),
@@ -556,11 +570,11 @@ mod tests {
     fn the_document_is_bilingual_and_escapes_every_value() {
         let lines = vec![(
             Some("Setup & support".into()),
-            Some("1".into()),
-            Some("100".into()),
+            Some("100000".into()),
+            Some("0.045000".into()),
             Some("15".into()),
-            Some("15".into()),
-            Some("115".into()),
+            Some("675.000000".into()),
+            Some("5175.000000".into()),
         )];
         let doc = html(
             &invoice(),
@@ -578,5 +592,9 @@ mod tests {
         assert!(doc.contains("Setup &amp; support"));
         assert!(doc.contains("<div class=\"qr\"><svg id=\"qr\"></svg></div>"));
         assert_eq!(title("credit_note").1, "إشعار دائن");
+        // regression: a customer read "5175.000000 SAR".
+        assert!(doc.contains("<td class=\"n\">5,175.00 SAR</td>"), "{doc}");
+        assert!(doc.contains("<td class=\"n\">100,000</td><td class=\"n\">0.045</td>"));
+        assert!(!doc.contains(".000"), "{doc}");
     }
 }

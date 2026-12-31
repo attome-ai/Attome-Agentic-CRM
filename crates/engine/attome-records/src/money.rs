@@ -8,8 +8,9 @@
 //! has a total in dollars), else (an update) the one stored, else the
 //! deployment's base currency (`core.base_currency`), and is written with the
 //! amount when it was not already; the amount is rounded half away from zero
-//! to the code's decimals from the `currency` table (migration 0335). A code
-//! the table does not hold is refused. The lines of a document are in its
+//! to the code's decimals from the `currency` table (migration 0335), or to
+//! more where the attribute keeps more ([`attome_core::money::decimals_kept`]).
+//! A code the table does not hold is refused. The lines of a document are in its
 //! currency too (`quote_line` links to its `quote`), and a document that
 //! changes its currency takes the amounts it already has along, its lines'
 //! included: the same numbers, in the new currency.
@@ -30,7 +31,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::str::FromStr;
 
 use attome_core::fx::{self, Conversion, MissingRate, RateDate};
-use attome_core::money::{BASE_CURRENCY_SETTING, DEFAULT_BASE_CURRENCY, companion, is_code, round};
+use attome_core::money::{
+    BASE_CURRENCY_SETTING, DEFAULT_BASE_CURRENCY, companion, decimals_kept, is_code, round,
+};
 use attome_core::{AttrInfo, EngineState, FieldType, quote_ident};
 use attome_types::AppError;
 use attome_types::types::FieldError;
@@ -57,6 +60,13 @@ pub fn money_fields(attrs: &[AttrInfo]) -> Vec<(String, String)> {
                 .then(|| (a.logicalname.clone(), name))
         })
         .collect()
+}
+
+/// How many decimals the attribute `name` keeps an amount to whose currency
+/// has `currency` of them. Pure.
+fn kept(attrs: &[AttrInfo], name: &str, currency: u32) -> u32 {
+    let own = attrs.iter().find(|a| a.logicalname == name);
+    decimals_kept(own.and_then(|a| a.options.as_ref()), currency)
 }
 
 /// The field in which a document names the currency of its amounts.
@@ -108,7 +118,11 @@ fn document_currency<'a>(attrs: &[AttrInfo], obj: &'a Map<String, Value>) -> Opt
 }
 
 /// The document an entity's records are lines of, and the lines' link to it.
-fn document_of(state: &EngineState, entity: &str, attrs: &[AttrInfo]) -> Option<(String, String)> {
+pub(crate) fn document_of(
+    state: &EngineState,
+    entity: &str,
+    attrs: &[AttrInfo],
+) -> Option<(String, String)> {
     let registry = state.entities.load();
     let document = registry.get(entity.strip_suffix(LINE_SUFFIX)?)?;
     if !names_currency(&document.attrs) {
@@ -161,8 +175,8 @@ async fn line_currency(
 }
 
 /// Moves a document's lines to the currency it was given: the same numbers,
-/// rounded to what that currency has. A line counts as changed once, however
-/// many amounts of it move.
+/// rounded to what that currency has or the field keeps. A line counts as
+/// changed once, however many amounts of it move.
 async fn move_lines(
     conn: &mut PgConnection,
     state: &EngineState,
@@ -180,14 +194,20 @@ async fn move_lines(
         let Some((_, link)) = document_of(state, &line, &lines.attrs) else {
             return Ok(());
         };
-        (link, money_fields(&lines.attrs))
+        let fields: Vec<(String, String, u32)> = money_fields(&lines.attrs)
+            .into_iter()
+            .map(|(amount, companion)| {
+                let places = kept(&lines.attrs, &amount, places);
+                (amount, companion, places)
+            })
+            .collect();
+        (link, fields)
     };
     if fields.is_empty() {
         return Ok(());
     }
-    let places = i32::try_from(places).unwrap_or(2);
     let mut moved: BTreeSet<Uuid> = BTreeSet::new();
-    for (amount, companion) in &fields {
+    for (amount, companion, places) in &fields {
         let sql = format!(
             "UPDATE {line} SET {amount} = round({amount}, $3), {companion} = $2 \
               WHERE {link} = $1 AND is_active IS NOT FALSE \
@@ -201,7 +221,7 @@ async fn move_lines(
         let ids: Vec<Uuid> = sqlx::query_scalar(&attome_db::tag_dynamic("records.money", &sql))
             .bind(document)
             .bind(code)
-            .bind(places)
+            .bind(i32::try_from(*places).unwrap_or(2))
             .fetch_all(&mut *conn)
             .await
             .map_err(AppError::internal)?;
@@ -366,7 +386,7 @@ pub async fn apply(
     }
     let wanted: BTreeSet<&str> = codes.iter().map(|(_, _, c)| c.as_str()).collect();
     let decimals = currency_decimals(conn, &wanted.into_iter().collect::<Vec<_>>()).await?;
-    let failures = round_amounts(&mut out, &codes, &decimals);
+    let failures = round_amounts(&mut out, attrs, &codes, &decimals);
     if !failures.is_empty() {
         return Err(AppError::FieldValidation(failures));
     }
@@ -620,9 +640,11 @@ async fn convert_amounts(
 }
 
 /// Rounds each `(amount, companion, code)` amount in `body` to its code's
-/// `decimals`, and answers a failure for each code not among them. Pure.
+/// `decimals`, or to the ones its attribute keeps, and answers a failure for
+/// each code not among them. Pure.
 pub fn round_amounts(
     body: &mut Map<String, Value>,
+    attrs: &[AttrInfo],
     codes: &[CodedAmount],
     decimals: &HashMap<String, u32>,
 ) -> Vec<FieldError> {
@@ -636,7 +658,8 @@ pub fn round_amounts(
             });
             continue;
         };
-        if let Some(rounded) = body.get(amount).and_then(|v| round(v, *places)) {
+        let places = kept(attrs, amount, *places);
+        if let Some(rounded) = body.get(amount).and_then(|v| round(v, places)) {
             body.insert(amount.clone(), rounded);
         }
     }
@@ -720,22 +743,32 @@ mod money_currency {
             "total": 10.12345, "total_currency": "KWD",
             "fee": 99.5, "fee_currency": "JPY",
             "net": 7.45678, "net_currency": "SAR",
+            "piece": 0.0451239, "piece_currency": "SAR",
         }))
         .expect("body");
-        let codes: [CodedAmount; 3] = [
+        let codes: [CodedAmount; 4] = [
             ("total".into(), "total_currency".into(), "KWD".into()),
             ("fee".into(), "fee_currency".into(), "JPY".into()),
             ("net".into(), "net_currency".into(), "SAR".into()),
+            ("piece".into(), "piece_currency".into(), "SAR".into()),
         ];
+        let mut piece = attr("piece", FieldType::Currency);
+        piece.options = Some(json!({ "decimals": 6 }));
+        let attrs = [attr("total", FieldType::Currency), piece];
         let decimals = HashMap::from([
             ("KWD".to_owned(), 3),
             ("JPY".to_owned(), 0),
             ("SAR".to_owned(), 2),
         ]);
-        assert!(round_amounts(&mut body, &codes, &decimals).is_empty());
+        assert!(round_amounts(&mut body, &attrs, &codes, &decimals).is_empty());
         assert_eq!(body["total"], json!(10.123));
         assert_eq!(body["fee"], json!(100));
         assert_eq!(body["net"], json!(7.46));
+        assert_eq!(
+            body["piece"],
+            json!(0.045124),
+            "as fine as its field keeps it"
+        );
     }
 
     #[test]
@@ -789,7 +822,7 @@ mod money_currency {
         let mut body: Map<String, Value> =
             serde_json::from_value(json!({"total": 1.5, "total_currency": "XXX"})).expect("body");
         let codes: [CodedAmount; 1] = [("total".into(), "total_currency".into(), "XXX".into())];
-        let failures = round_amounts(&mut body, &codes, &HashMap::new());
+        let failures = round_amounts(&mut body, &[], &codes, &HashMap::new());
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].field, "total_currency");
         assert_eq!(body["total"], json!(1.5));
