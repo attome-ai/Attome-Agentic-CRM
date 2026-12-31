@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mockApi } from '../helpers/mock-api';
+import { mockApi, settled } from '../helpers/mock-api';
 
 /** B19-T3: no sideways scrolling at a phone, a tablet and a desktop width. */
 const SCREENS = ['/xrm/dashboard', '/xrm/me/settings', '/xrm/login', '/register', '/forgot-password'];
@@ -11,7 +11,7 @@ for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 800 });
       await mockApi(page);
       await page.goto(path);
-      await page.waitForLoadState('networkidle');
+      await settled(page);
       const overflowing = await page.evaluate(() =>
         [document.documentElement, ...document.querySelectorAll('.xrm-main, .xrm-nav')]
           .filter(e => e.scrollWidth > e.clientWidth + 1)
@@ -40,7 +40,7 @@ test('a page prints', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'only Chromium writes a PDF');
   await mockApi(page);
   await page.goto('/xrm/dashboard');
-  await page.waitForLoadState('networkidle');
+  await settled(page);
   await page.emulateMedia({ media: 'print' });
   const pdf = await page.pdf({ format: 'A4' });
   expect(pdf.subarray(0, 4).toString()).toBe('%PDF');

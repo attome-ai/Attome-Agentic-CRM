@@ -25,7 +25,7 @@ export interface DataColumn<T> {
   readonly currency?: (row: T) => string | null | undefined;
   /** A second, quieter line. */
   readonly note?: (row: T) => Shown;
-  /** The name it has in code, as such a line. */
+  /** The name it has in code, beside its own. */
   readonly codeName?: (row: T) => Shown;
   /** How many levels under another row this one sits, for rows given in the order of a tree; sorted or searched, they stand side by side. */
   readonly indent?: (row: T) => number;
@@ -162,7 +162,7 @@ export class PagerComponent {
                     @if (cellOf(column.key); as cell) {
                       <ng-container [ngTemplateOutlet]="cell" [ngTemplateOutletContext]="{ $implicit: row }" />
                     } @else {
-                      <span class="cell-body" [style.padding-inline-start.rem]="indentOf(column, row)">
+                      <span class="cell-body" [class.named]="column.codeName" [style.padding-inline-start.rem]="indentOf(column, row)">
                         @if (column.link?.(row); as link) {
                           <a class="cell-link" [routerLink]="$any(link | address)" dir="auto">{{ text(column, row) }}</a>
                         } @else if (column.kind === 'status') {
@@ -170,8 +170,8 @@ export class PagerComponent {
                         } @else {
                           <span dir="auto">{{ text(column, row) || '—' }}</span>
                         }
-                        @if (column.note?.(row); as note) { <span class="cell-muted" dir="auto">{{ note }}</span> }
                         @if (column.codeName?.(row); as name) { <code class="cell-muted">{{ name }}</code> }
+                        @if (column.note?.(row); as note) { <span class="cell-muted" dir="auto">{{ note }}</span> }
                       </span>
                     }
                   </td>

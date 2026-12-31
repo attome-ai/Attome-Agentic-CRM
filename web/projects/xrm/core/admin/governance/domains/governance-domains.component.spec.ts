@@ -195,10 +195,14 @@ describe('GovernanceDomainsComponent (L3-T7)', () => {
     expect(api.patch).toHaveBeenLastCalledWith('/api/v1/admin/entities/t-2', { master_data: { is_master: false, hub_style: null } });
   });
 
-  it('adds several record types at once', async () => {
-    const { api, fixture, click, submit, settle } = await open('c', 'types');
+  it('adds several record types at once, and offers none of the platform’s own', async () => {
+    const type = (logicalname: string, owner_layer: string) => ({ id: logicalname, logicalname, name: logicalname, owner_layer });
+    const { api, fixture, click, submit, settle } = await open('c', 'types', {
+      '/api/v1/admin/entities': [type('activity', 'platform'), type('invoice', 'project'), type('payment', 'project')],
+    });
     await click('[data-add-types]');
     const picker = fixture.debugElement.query(By.directive(TypesPickerComponent));
+    expect(picker.query(By.directive(TypePickerComponent)).componentInstance.options().map((one: { value: string }) => one.value)).toEqual(['invoice', 'payment']);
     picker.query(By.directive(TypePickerComponent)).triggerEventHandler('chosen', { value: 'invoice', label: 'Invoice' });
     picker.query(By.directive(TypePickerComponent)).triggerEventHandler('chosen', { value: 'payment', label: 'Payment' });
     picker.query(By.directive(TypePickerComponent)).triggerEventHandler('chosen', { value: 'invoice', label: 'Invoice' });

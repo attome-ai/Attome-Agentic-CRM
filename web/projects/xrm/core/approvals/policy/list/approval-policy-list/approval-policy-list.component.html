@@ -54,7 +54,7 @@
 
     <xrm-approval-steps [(steps)]="steps" />
 
-    <details [open]="!!condition()">
+    <details [open]="!!editing()?.condition">
       <summary>{{ 'approvalPolicies.advanced' | translate }}</summary>
       <label class="field">
         <span>{{ 'approvalPolicies.condition' | translate }}</span>

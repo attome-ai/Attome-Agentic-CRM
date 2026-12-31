@@ -298,6 +298,10 @@ export class BulkEditDialogComponent {
     this.step.set('edit');
   }
 
+  protected why({ reason, message }: BulkFailure): string {
+    return this.lang.translate(`recordList.edit.${reason === 'conflict' ? 'changedSince' : 'refused'}`, { message: this.lang.reasonText(message) });
+  }
+
   protected fieldOf(name: string): FieldSchema | null { return this.byName().get(name) ?? null; }
 
   protected labelOf(name: string): string { return this.byName().get(name)?.display_name || name; }

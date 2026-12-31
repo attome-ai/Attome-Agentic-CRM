@@ -109,7 +109,7 @@
               <li>
                 <span class="row-text">
                   @if (failure.recordId; as id) { <xrm-record-name link [entity]="entityName()" [id]="id" /> }
-                  <span class="row-note">{{ (failure.reason === 'conflict' ? 'recordList.edit.changedSince' : 'recordList.edit.refused') | translate: { message: failure.message } }}</span>
+                  <span class="row-note">{{ why(failure) }}</span>
                 </span>
               </li>
             }

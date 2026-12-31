@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { SdkService } from '@attome/base';
-import { of } from 'rxjs';
+import { SdkService, apiErrorOf } from '@attome/base';
+import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { pageProviders } from '../../../../testing/page-providers';
@@ -54,6 +54,14 @@ describe('TableHealthComponent (Y2-T15)', () => {
     expect(el.querySelector('[data-orphans]')?.textContent).toContain('Account');
     expect(el.querySelector('[data-testid="rows"]')?.textContent).toBe('1,200');
     expect(el.textContent).toContain('tableHealth.unindexedLookups Account');
+  });
+
+  it('has a table that is too large counted in the background', () => {
+    const answers = sdk.get.getMockImplementation() as (path: string) => unknown;
+    sdk.get.mockImplementation((path: string) => (path.endsWith('/orphans') ? throwError(() => apiErrorOf(409, { error: 'conflict', message: 'conflict: orphan_scan_required' }, null)) : answers(path)));
+    const { el } = render();
+    el.querySelector<HTMLButtonElement>('[data-count]')!.click();
+    expect(sdk.post).toHaveBeenCalledExactlyOnceWith('/api/v1/admin/data-step-runs/orphan-scans', { body: { entity_id: 'e1' } });
   });
 
   it('apply index calls POST', () => {

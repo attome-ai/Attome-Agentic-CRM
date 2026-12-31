@@ -981,15 +981,18 @@ td.actions > * + * { margin-inline-start: .375rem; }
 .data-table .sort > i { color: var(--color-border); font-size: .875rem; }
 .data-table [aria-sort] .sort > i { color: var(--color-accent); }
 .data-table .cell-body { display: grid; gap: .0625rem; min-inline-size: 0; }
+/* The name something has in code stands beside its name, and below it where the column is too narrow for both. */
+.data-table .cell-body.named { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .5rem; }
+.data-table .cell-body.named > span.cell-muted { flex-basis: 100%; }
 .data-table .num .cell-body { justify-items: end; }
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: .25rem; padding: .375rem .75rem; border-block-start: 1px solid var(--color-line); color: var(--color-text-secondary); font-size: var(--text-label); }
 .pager > :first-child { margin-inline-end: .5rem; font-variant-numeric: tabular-nums; }
 [dir='rtl'] .flip-rtl { transform: scaleX(-1); }
 
-/* On a phone a row is a small card: its first cell is the card's title. */
+/* On a phone a row is a small card: its first cell is the card's title, and every other cell says its own heading. */
 @media (max-width: 720px) {
   .cards-on-phone, .cards-on-phone tbody { display: block; }
-  .cards-on-phone thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cards-on-phone thead { display: none; }
   .cards-on-phone tbody > tr { display: block; padding: .75rem 1rem; border-block-end: 1px solid var(--color-line); }
   .cards-on-phone tbody > tr:last-child { border-block-end: 0; }
   .cards-on-phone tbody > tr > td { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .125rem 0; border: 0; text-align: end; }

@@ -96,7 +96,7 @@ export class TypePickerComponent extends ChoosesValue {
         }
       </ul>
     }
-    <xrm-type-picker adds [required]="required()" [label]="label()" [inputId]="inputId()" [testId]="testId()" (chosen)="add($event)" />
+    <xrm-type-picker adds [only]="only()" [required]="required()" [label]="label()" [inputId]="inputId()" [testId]="testId()" (chosen)="add($event)" />
   `,
   styles: ':host { display: grid; gap: .5rem; min-inline-size: 0; }',
 })
@@ -104,6 +104,8 @@ export class TypesPickerComponent {
   protected readonly types = inject(EntityNames);
 
   readonly names = model<readonly string[]>([]);
+  /** Only these record types, by API name; all of them when not given. */
+  readonly only = input<readonly string[] | null>(null);
   /** At least one is needed. */
   readonly required = input(false, { transform: booleanAttribute });
   readonly label = input('');

@@ -61,9 +61,9 @@ describe('editable grid model (B6-T1)', () => {
 describe('EditableGridComponent (B6-T1)', () => {
   const COLUMNS = [testListColumn('name'), testListColumn('employees', 'number'), testListColumn('owner', 'lookup')];
 
-  function setUp() {
+  function setUp(kind = 'version_conflict') {
     const update = vi.fn((_entity: string, id: string, ..._rest: unknown[]) =>
-      (id === 'b' ? throwError(() => ({ kind: 'conflict', status: 409, message: '' })) : of({})));
+      (id === 'b' ? throwError(() => ({ kind, status: 409, message: '' })) : of({})));
     const rows = [
       gridRow('a', 3, { name: 'Acme', employees: 10 }), gridRow('b', 5, { name: 'Beta', employees: 20 }), gridRow('c', 1, { name: 'Gamma', employees: 30 }),
     ];
@@ -94,6 +94,14 @@ describe('EditableGridComponent (B6-T1)', () => {
     fixture.detectChanges();
     expect(Object.keys(grid.pending())).toEqual(['b']);
     expect(el.querySelector('.row-message')?.textContent).toContain('recordList.grid.conflict');
+  });
+
+  it('blames nobody else’s change for a value that is taken', () => {
+    const { grid, fixture, el, edit } = setUp('conflict');
+    edit(1, 0, 'Acme');
+    grid.saveAll();
+    fixture.detectChanges();
+    expect(el.querySelector('.row-message')?.textContent).not.toContain('recordList.grid.conflict');
   });
 
   it('refuses what is no number, and forgets a value put back as it was', () => {

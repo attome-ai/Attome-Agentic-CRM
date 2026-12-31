@@ -103,6 +103,9 @@ export function copiedPercent(status: PartitionStatus | null): number | null {
         <h2>{{ 'tableHealth.orphans' | translate }}</h2>
         <p class="muted">{{ 'tableHealth.orphansHint' | translate }}</p>
         @if (errors()['orphans']; as message) { <p class="muted">{{ message }}</p> }
+        @if (mustCount()) {
+          <div class="btn-row-inline"><button type="button" class="btn btn-sm" [disabled]="busy()" (click)="count()" data-count>{{ 'tableHealth.count' | translate }}</button></div>
+        }
         <ul class="row-list" data-orphans>
           @for (o of orphans() ?? []; track o.attribute) {
             <li><span class="row-text">{{ nameOf(o.attribute) }}<span class="row-note">{{ o.target_entity | entityName }}</span></span>
@@ -169,6 +172,8 @@ export class TableHealthComponent {
 
   readonly health = signal<TableHealth | null>(null);
   readonly orphans = signal<OrphanCount[] | null>(null);
+  /** The table is too large to be counted while somebody waits, and nobody had it counted yet. */
+  readonly mustCount = signal(false);
   readonly keys = signal<LookupKeyRow[]>([]);
   readonly advice = signal<IndexAdvice | null>(null);
   readonly partition = signal<PartitionStatus | null>(null);
@@ -206,13 +211,14 @@ export class TableHealthComponent {
 
   load(id: string, lookups: readonly LookupField[]): void {
     this.errors.set({});
+    this.mustCount.set(false);
     this.sdk.get<TableHealth>(`${this.base(id)}/health`).subscribe({
       next: h => this.health.set(h),
       error: (e: ApiError) => this.fail('health', e),
     });
     this.sdk.get<{ items: OrphanCount[] }>(`${this.base(id)}/orphans`, { query: { page: 1, page_size: 100 } }).subscribe({
       next: page => this.orphans.set(page.items ?? []),
-      error: (e: ApiError) => this.fail('orphans', e),
+      error: (e: ApiError) => { this.mustCount.set(e.code === 'orphan_scan_required'); this.fail('orphans', e); },
     });
     this.sdk.get<IndexAdvice>(`${this.base(id)}/index-proposals`).subscribe({
       next: a => this.advice.set(a),
@@ -250,6 +256,10 @@ export class TableHealthComponent {
         this.actionError.set(this.lang.errorText(e));
       },
     });
+  }
+
+  count(): void {
+    this.act(this.sdk.post('/api/v1/admin/data-step-runs/orphan-scans', { body: { entity_id: this.entityId() } }), 'tableHealth.counting');
   }
 
   addKey(field: LookupField): void {

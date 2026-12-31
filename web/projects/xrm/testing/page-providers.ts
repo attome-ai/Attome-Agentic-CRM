@@ -23,6 +23,7 @@ export function pageProviders(api: Record<string, unknown>, me = 'u-9') {
     intlLocale: () => 'en-GB',
     isRtl: () => false,
     errorText: () => 'words for the error',
+    reasonText: (message: string) => message,
   };
   return [
     provideRouter([]),

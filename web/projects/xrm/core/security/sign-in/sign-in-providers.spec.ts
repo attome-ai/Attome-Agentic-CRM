@@ -42,6 +42,11 @@ describe('what is sent about a sign-in provider', () => {
     expect('body' in edit && ['client_secret', 'key', 'preset'].some(name => name in edit.body)).toBe(false);
   });
 
+  it('takes an Arabic name and a default role away that were emptied', () => {
+    const edit = bodyOf({ ...draftOf(provider()), display_name_ar: ' ', default_role_ref: null }, false);
+    expect('body' in edit && edit.body).toMatchObject({ display_name_ar: '', default_role_ref: null });
+  });
+
   it('is refused while something is missing or wrong', () => {
     const filled = { ...emptyDraft(), key: 'x', display_name: 'X', issuer: 'https://x', client_id: 'c', client_secret: 's' };
     expect('body' in bodyOf(filled, true)).toBe(true);

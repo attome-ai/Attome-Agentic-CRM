@@ -53,7 +53,7 @@ export interface ApprovalPolicy {
   name:        string;
   is_active:   boolean;
   action_type: string;
-  /** M45 expression string — schema-ready, never evaluated in this release. */
+  /** What has to be true of the request for the rule to apply; without one it always applies. */
   condition:   string | null;
   plan:        ApprovalPlan;
   row_version: number;

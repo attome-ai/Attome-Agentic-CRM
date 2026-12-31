@@ -109,7 +109,8 @@ export class ApprovalPolicyListComponent implements OnInit {
     const body = {
       name: this.name().trim() || this.words.of(action),
       is_active: this.active(),
-      condition: this.condition().trim() || null,
+      // An empty one takes the old one away; `null` would leave it.
+      condition: this.condition().trim(),
       plan: { steps: this.steps().map(stepOf) },
     };
     const editing = this.editing();

@@ -260,6 +260,17 @@ describe('LangService', () => {
       expect(arText).not.toBe(enText);
       expect(lang.errorText({ kind: 'validation', message: '', code: 'too_many_pages' })).toBe(arText);
     });
+
+    it('says why one item of an answer was refused, by its code when there is a text for it', async () => {
+      const lang = setUp();
+      expect(lang.reasonText('conflict: value_taken: unique constraint violated')).toBe(lang.translate('errors.value_taken'));
+      expect(lang.reasonText('conflict: nobody_knows: this one')).toBe('nobody_knows: this one');
+      expect(lang.reasonText('validation error: name is required')).toBe('name is required');
+      expect(lang.reasonText('')).toBe('');
+
+      await lang.set('ar');
+      expect(lang.reasonText('record_in_use: still referenced')).toBe('لا تزال سجلات أخرى تشير إلى هذا السجل. غيّرها أو احذفها أولًا.');
+    });
   });
 
   // NGB-3.5 / OD-10 — an ar-missing key renders English rather than its own raw

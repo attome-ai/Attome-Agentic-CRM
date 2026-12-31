@@ -9,6 +9,7 @@ import type { Translation } from '@jsverse/transloco';
 import { CATALOG_LOAD, EAGER_CATALOGS } from './i18n/catalogs';
 import { ATTOME_LANGUAGES, BASE_LANGUAGE, LanguageDef, fallbackChain } from './i18n/languages';
 import { LayerCatalog, LayerCatalogRegistry, layerLoader } from './i18n/layer-registry';
+import { refusalCode } from './api.service';
 import type { ApiError } from './types';
 
 /**
@@ -225,16 +226,21 @@ export class LangService {
 
     // A client-synthesised error carries its own catalog code
     // (`too_many_pages`, NGB-3.3) because no `kind` describes it.
-    const code = typeof err?.code === 'string' ? err.code : '';
-    if (code) {
-      const byCode = this.translate(`errors.${code}`);
-      // Empty while a catalog that may hold the code is still loading.
-      if (byCode && byCode !== `errors.${code}`) return byCode;
-    }
+    return this.errorNamed(err?.code) || this.errorNamed(kind) || this.translate('errors.unknown');
+  }
 
-    const key = `errors.${kind}`;
-    const text = this.translate(key);
-    return !text || text === key ? this.translate('errors.unknown') : text;
+  /**
+   * Why the server left one item of a larger answer alone (a record of a bulk edit, a change made offline). It keeps that
+   * in its own words, which are shown as they are unless they begin with a code the reader's language has a text for.
+   */
+  reasonText(message: string): string {
+    return this.errorNamed(refusalCode(message)) || message.replace(/^(?:conflict|validation error): /, '');
+  }
+
+  /** The text for a kind or a code; none while a catalog that may hold it is still loading, or when there is none. */
+  private errorNamed(code: string | null | undefined): string {
+    const text = code ? this.translate(`errors.${code}`) : '';
+    return text === `errors.${code}` ? '' : text;
   }
 
   private switchTo(lang: Lang, persist: boolean): Promise<void> {

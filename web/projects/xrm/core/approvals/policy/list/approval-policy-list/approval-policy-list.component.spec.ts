@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
-import { ApprovalStep } from '../../../services/approvals-admin.service';
+import { ApprovalPolicy, ApprovalStep } from '../../../services/approvals-admin.service';
 import { pageProviders } from '../../../../../testing/page-providers';
 import { draftOf, stepOf } from '../../approval-steps.component';
 import { ApprovalPolicyListComponent } from './approval-policy-list.component';
@@ -29,13 +29,14 @@ describe('approval rules', () => {
     expect(time(null)).toEqual([null, 'days']);
   });
 
-  function create() {
+  function create(...items: ApprovalPolicy[]) {
     const post = vi.fn((_url: string, _body: unknown) => of({}));
-    const get = vi.fn(() => of({ items: [], total: 0, page: 1, page_size: 200 }));
-    TestBed.configureTestingModule({ imports: [ApprovalPolicyListComponent], providers: pageProviders({ get, post }) });
+    const put = vi.fn((_url: string, _body: unknown) => of({}));
+    const get = vi.fn(() => of({ items, total: items.length, page: 1, page_size: 200 }));
+    TestBed.configureTestingModule({ imports: [ApprovalPolicyListComponent], providers: pageProviders({ get, post, put }) });
     const fixture = TestBed.createComponent(ApprovalPolicyListComponent);
     fixture.detectChanges();
-    return { page: fixture.componentInstance, post };
+    return { fixture, page: fixture.componentInstance, post, put };
   }
 
   it('asks for what is missing before it sends anything', () => {
@@ -56,8 +57,23 @@ describe('approval rules', () => {
     page.steps.set([{ ...draftOf(null), approvers: ['owner'], time: 4, unit: 'hours' }]);
     page.save();
     expect(post).toHaveBeenCalledWith('/api/v1/admin/approval-policies', {
-      name: 'Billing issue', is_active: true, condition: null, action_type: 'billing.issue',
+      name: 'Billing issue', is_active: true, condition: '', action_type: 'billing.issue',
       plan: { steps: [{ mode: 'any', threshold: null, approvers: ['owner'], sla_minutes: 240, on_timeout: 'escalate' }] },
     });
+  });
+
+  // regression: an emptied condition was sent as nothing, which the server reads as "leave it as it is".
+  it('takes a condition away that was emptied, and stays open while it is', () => {
+    const { fixture, page, put } = create({
+      id: 'p-1', name: 'Large amounts', is_active: true, action_type: 'billing.write_off', condition: 'amount > 10000', plan: { steps: [STEP] },
+      row_version: 4, created_at: '2026-12-01T08:00:00Z', updated_at: '2026-12-01T08:00:00Z', created_by: 'u-1',
+    });
+    page.edit(page.items()[0]);
+    fixture.detectChanges();
+    page.condition.set(' ');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('details')?.open).toBe(true);
+    page.save();
+    expect(put).toHaveBeenCalledWith('/api/v1/admin/approval-policies/p-1', expect.objectContaining({ condition: '', row_version: 4 }));
   });
 });

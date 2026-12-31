@@ -10,9 +10,10 @@ import { type Filling, answerOf } from './api-shapes';
  */
 export type MockRoutes = Record<string, unknown>;
 
-/** The page has said what it has to say: nothing on it still loads. */
+/** The page has said what it has to say: nothing on it still loads, and the top bar has its tools, which come last. */
 export async function settled(page: Page): Promise<void> {
   await page.waitForLoadState('networkidle');
+  if (await page.locator('xrm-shell').count()) await expect(page.getByTestId('profile-menu')).toBeVisible();
   await expect.soft(page.getByTestId('message-loading').filter({ visible: true }), 'still loading').toHaveCount(0);
 }
 

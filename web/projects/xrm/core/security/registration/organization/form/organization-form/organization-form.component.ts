@@ -6,9 +6,10 @@ import { RelatedGridComponent } from '@attome/xrm/core/entity/tabs';
 import type { XrmFormTabDef } from '@attome/xrm/core/entity';
 
 /**
- * The form of an organisation, with its teams and its people. Its parent is
- * left out on purpose: the parent decides who sees which records, and it is
- * set by an administrator's tool or over the API, not by hand on this page.
+ * The form of an organisation, with its teams and its people. Its parent
+ * decides who sees which records, so a record write never changes it: a new
+ * organisation goes under the one of whoever makes it, and no route moves it
+ * afterwards.
  */
 @Component({
   selector:   'xrm-organization-form',

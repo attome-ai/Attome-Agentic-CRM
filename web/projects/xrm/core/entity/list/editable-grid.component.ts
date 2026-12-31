@@ -423,7 +423,7 @@ export class EditableGridComponent {
         map((): RowSave => ({ id, ok: true })),
         catchError((error: ApiError) => {
           refusals.set(id, error);
-          return of<RowSave>({ id, ok: false, error: error.status === 409 ? this.lang.translate('recordList.grid.conflict') : this.lang.errorText(error) });
+          return of<RowSave>({ id, ok: false, error: error.kind === 'version_conflict' ? this.lang.translate('recordList.grid.conflict') : this.lang.errorText(error) });
         }),
       )),
       toArray(),

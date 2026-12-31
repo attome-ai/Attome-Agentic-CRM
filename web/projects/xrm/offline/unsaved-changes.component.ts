@@ -94,7 +94,8 @@ export class UnsavedChangesComponent {
 
   protected why({ result }: SyncProblem): string {
     if (result.status === 'conflict') return this.lang.translate('offline.unsaved.why.conflict');
-    return KNOWN.includes(result.code ?? '') ? this.lang.translate(`offline.unsaved.why.${result.code}`) : result.message || this.lang.translate('errors.unknown');
+    if (KNOWN.includes(result.code ?? '')) return this.lang.translate(`offline.unsaved.why.${result.code}`);
+    return this.lang.reasonText(result.message ?? '') || this.lang.translate('errors.unknown');
   }
 
   protected toCorrect({ result }: SyncProblem): boolean {

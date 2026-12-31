@@ -73,7 +73,7 @@ export function bodyOf(draft: OidcDraft, creating: boolean): { body: Record<stri
   return {
     body: {
       display_name: draft.display_name.trim(),
-      display_name_ar: draft.display_name_ar.trim() || null,
+      display_name_ar: draft.display_name_ar.trim(),
       issuer: draft.issuer.trim(),
       client_id: draft.client_id.trim(),
       scopes: words(draft.scopes, /\s+/),

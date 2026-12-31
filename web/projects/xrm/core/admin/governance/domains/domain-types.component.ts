@@ -2,8 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output, si
 import { TranslatePipe } from '@attome/base';
 import { DialogService } from '@attome/base/dialog';
 import { type DataColumn, DataTableComponent, MenuComponent, ModalComponent, RowActionsDirective } from '@attome/base/ui';
-import { AdminService } from '@attome/xrm/core/admin/data';
+import { AdminService, ChangesetContextService } from '@attome/xrm/core/admin/data';
 import { TypesPickerComponent } from '@attome/xrm/core/entity/pickers';
+import { isLockedLayer } from '@attome/xrm/core/generic/components';
 import { EntityNames } from '@attome/xrm/core/shipped-names';
 import { firstValueFrom } from 'rxjs';
 
@@ -42,7 +43,7 @@ import { type DataDomain, type DomainReport, type DomainType, DomainsService } f
     <base-modal side testId="domain-types-form" [open]="adding()" [heading]="'governanceDomains.addTypes' | translate" (closed)="adding.set(false)">
       <form id="domain-types-form" class="field-stack" (submit)="$event.preventDefault(); add()">
         <div class="field"><label for="domain-types">{{ 'governanceDomains.tab.types' | translate }}</label>
-          <xrm-types-picker required inputId="domain-types" testId="domain-add-type" [(names)]="types" /></div>
+          <xrm-types-picker required inputId="domain-types" testId="domain-add-type" [only]="offered()" [(names)]="types" /></div>
         <p class="hint">{{ 'governanceDomains.typesHint' | translate }}</p>
         @if (failed(); as text) { <p class="notice" data-tone="danger" role="alert"><i class="las la-exclamation-circle" aria-hidden="true"></i>{{ text }}</p> }
       </form>
@@ -56,6 +57,7 @@ import { type DataDomain, type DomainReport, type DomainType, DomainsService } f
 export class DomainTypesComponent {
   private readonly service = inject(DomainsService);
   private readonly admin = inject(AdminService);
+  private readonly changesets = inject(ChangesetContextService);
   private readonly dialogs = inject(DialogService);
   protected readonly names = inject(EntityNames);
   private readonly words = inject(DomainWords);
@@ -72,6 +74,8 @@ export class DomainTypesComponent {
   protected readonly canDecide = computed(() => this.domain().owners.length + this.domain().stewards.length > 0);
   protected readonly adding = signal(false);
   protected readonly types = signal<readonly string[]>([]);
+  /** The record types a domain can take: one that belongs to the platform itself is not changed here. */
+  protected readonly offered = signal<readonly string[] | null>(null);
   protected readonly busy = signal(false);
   protected readonly done = signal<string | null>(null);
   protected readonly failed = signal<string | null>(null);
@@ -86,6 +90,11 @@ export class DomainTypesComponent {
     this.types.set([]);
     this.failed.set(null);
     this.adding.set(true);
+    this.admin.listEntities().subscribe({
+      next: all => this.offered.set(all.filter(type => !isLockedLayer(this.changesets, type.owner_layer)).map(type => type.logicalname)),
+      // The picker says itself that the list could not be read.
+      error: () => this.offered.set(null),
+    });
   }
 
   protected add(): void {
